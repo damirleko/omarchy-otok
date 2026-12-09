@@ -114,7 +114,10 @@ Item {
   Column {
     id: people
     width: parent.width - facts.width
-    move: Transition { enabled: !Style.reduceMotion && (keyedAsks.moving || keyedWorks.moving); NumberAnimation { properties: "y"; duration: Style.duration(220); easing.type: Easing.OutCubic } }
+    move: Transition { enabled: !Style.reduceMotion; NumberAnimation { properties: "y"; duration: (keyedAsks.moving || keyedWorks.moving) ? Style.duration(220) : 0; easing.type: Easing.OutCubic }
+      // A row still fading in when the card widens is moved, and that stops its fade: this ends it whole.
+      // Always on for that, also at the first opening; only rows that change places slide.
+      NumberAnimation { property: "opacity"; to: 1; duration: Style.duration(220); easing.type: Easing.OutCubic } }
     add: Transition { enabled: !Style.reduceMotion; NumberAnimation { property: "opacity"; from: 0; to: 1; duration: Style.duration(220); easing.type: Easing.OutCubic } }
     Column {
       visible: view.otok.film.some
@@ -132,12 +135,14 @@ Item {
     }
     KeyedModel { id: keyedAsks; source: view.asks }
     Repeater {
+      id: askRows
       model: keyedAsks
       Column {
         id: ask
         required property string rid
         required property int index
         readonly property var modelData: keyedAsks.row(rid) || ({ id: rid, kind: "need", jobs: [{}] })
+        readonly property real wanted: asking.wanted + 2 * asking.x
         width: people.width
         topPadding: Style.space(index ? 0 : 8)
         Item {
@@ -157,10 +162,14 @@ Item {
       visible: view.works.length > 0 || !view.asks.length || view.more > 0  // a third question is only in "još"
       Item { visible: view.works.length > 0 || !view.asks.length; x: view.pad + Style.space(2); width: parent.width - 2 * x; height: Style.space(26); Head { sign: "\u{F0493}"; text: "Radi sada" } }  // with nobody at work, no empty head
       Small { visible: !view.works.length && !view.asks.length; x: view.pad + Style.space(6); height: Style.space(28); verticalAlignment: Text.AlignVCenter; text: "Nitko ne radi"; color: view.soft }
-      move: Transition { enabled: !Style.reduceMotion && keyedWorks.moving; NumberAnimation { properties: "y"; duration: Style.duration(220); easing.type: Easing.OutCubic } }
+      move: Transition { enabled: !Style.reduceMotion; NumberAnimation { properties: "y"; duration: keyedWorks.moving ? Style.duration(220) : 0; easing.type: Easing.OutCubic }
+        // A row still fading in when the card widens is moved, and that stops its fade: this ends it whole.
+        // Always on for that, also at the first opening; only rows that change places slide.
+        NumberAnimation { property: "opacity"; to: 1; duration: Style.duration(220); easing.type: Easing.OutCubic } }
       add: Transition { enabled: !Style.reduceMotion; NumberAnimation { property: "opacity"; from: 0; to: 1; duration: Style.duration(220); easing.type: Easing.OutCubic } }
       KeyedModel { id: keyedWorks; source: view.works }
       Repeater {
+        id: workRows
         model: keyedWorks
         Item {
           id: work
@@ -168,6 +177,7 @@ Item {
           readonly property var modelData: keyedWorks.row(rid) || ({ id: rid, jobs: [{ since: 0 }] })
           readonly property var job: (view.fresh[modelData.id] || modelData).jobs[0]
           readonly property real ran: Math.max(0, view.otok.now - job.since)
+          readonly property real wanted: workFace.x + workFace.width + Style.space(11) + Math.max(who.implicitWidth + Style.space(8) + time.implicitWidth, about.implicitWidth) + view.pad
           width: people.width
           height: words.implicitHeight + Style.space(12)
           Rectangle {
@@ -188,7 +198,7 @@ Item {
               Plain { id: who; anchors { left: parent.left; right: time.left; rightMargin: Style.space(8) } font.pixelSize: Style.font.body; font.bold: true; text: work.job.name + " radi" }
               Small { id: time; anchors { right: parent.right; verticalCenter: parent.verticalCenter } elide: Text.ElideNone; text: view.otok.duration(work.ran); color: work.ran > view.otok.longMs ? view.otok.ink(Commons.Color.warning) : view.soft }
             }
-            Small { width: parent.width; text: work.job.text; visible: text !== "" }
+            Small { id: about; width: parent.width; text: work.job.text; visible: text !== ""; wrapMode: Text.Wrap; maximumLineCount: 2 }
             Small { width: parent.width; text: work.job.said || ""; visible: text !== ""; color: view.soft; wrapMode: Text.Wrap; maximumLineCount: view.rows.length > 2 ? 2 : 3 }
           }
           MouseArea { id: workMouse; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: view.otok.openJob(work.job) }
@@ -212,11 +222,20 @@ Item {
   }
 
 
-  // The right side grows with its words, so titles and limits are whole, but within bounds
-  // (Damir 9.12.2026.: "prilagodljivi otok", ne pretjerivati). The left side keeps its width.
-  readonly property real leftWidth: Style.space(420)
+  // Both sides grow with their words, so titles and limits are whole, but within bounds
+  // (Damir 9.12.2026.: "prilagodljivi otok", ne pretjerivati; then: more room where it reads clearer).
+  // What is longer still takes two lines or ends in "…".
+  property real leftWidth: leftMin
+  readonly property real leftMin: Style.space(420)
+  readonly property real leftMost: Style.space(520)
   readonly property real factsMin: Style.space(300)
-  readonly property real factsMost: Style.space(400)
+  readonly property real factsMost: Style.space(460)
+  // Taken right after the rows are there, once, like the right side.
+  function measureLeft() {
+    var most = 0
+    ;[askRows, workRows].forEach(function(r) { for (var i = 0; i < r.count; i++) if (r.itemAt(i)) most = Math.max(most, r.itemAt(i).wanted) })
+    leftWidth = Math.max(leftMin, Math.min(leftMost, Math.ceil(most)))
+  }
   FontMetrics { id: plainFont; font.family: Style.font.family; font.pixelSize: Style.font.bodySmall }
   FontMetrics { id: boldFont; font.family: Style.font.family; font.pixelSize: Style.font.bodySmall; font.bold: true }
   FontMetrics { id: signFont; font.family: Style.font.family; font.pixelSize: Style.font.title }
@@ -247,6 +266,7 @@ Item {
     factsWidth = Math.max(factsMin, Math.min(factsMost, factsNeed))
     var room = factsWidth - 2 * (pad + Style.space(2))
     limitsWhole = otok.limits.length > 0 && otok.limits.every(function(l) { return limitWidth(l, true) <= room })
+    Qt.callLater(measureLeft)
   }
   readonly property real wanted: leftWidth + factsWidth
 
