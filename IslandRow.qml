@@ -54,6 +54,12 @@ Item {
   readonly property bool went: reply === "sent"
   readonly property bool busy: sending || went
   readonly property bool showExtra: big || replying || typing || (reply !== "" && !busy)
+  // As wide as it needs to say its title and its one line whole, and for its buttons side by side; the
+  // card grows to it within bounds (Island.qml), what is longer still takes two lines (Damir 9.12.2026.).
+  // A big one's line already has three lines, so it does not widen the card.
+  readonly property real wanted: Math.max(
+      inset + faces.width + Style.space(11) + Math.max(title.implicitWidth, line.visible && !big ? line.implicitWidth : 0) + Style.space(10) + end.width + Style.space(overview ? 5 : 12),
+      buttons.visible ? extra.anchors.leftMargin + buttons.implicitWidth + extra.anchors.rightMargin : 0)
   height: top.height + (showExtra ? extra.implicitHeight + Style.space(overview ? 8 : replying ? 9 : 12) : 0)
   Behavior on height { NumberAnimation { duration: Style.duration(220); easing.type: Easing.OutCubic } }
 
@@ -110,11 +116,14 @@ Item {
       anchors { left: faces.right; leftMargin: Style.space(11); right: end.left; rightMargin: Style.space(10); verticalCenter: parent.verticalCenter }
       spacing: Style.space(1)
       Plain {
+        id: title
         width: parent.width
         opacity: row.step(0)
         transform: Enter {}
         font.pixelSize: Style.font.body
         font.bold: true
+        wrapMode: Text.Wrap
+        maximumLineCount: 2
         color: row.overview ? row.otok.ink(row.tint) : Commons.Color.popups.text
         text: {
           var o = row.otok
@@ -127,6 +136,7 @@ Item {
         }
       }
       Plain {
+        id: line
         // Not twice: a question of Claude is all it says.
         visible: !row.big || row.ask === "" || !!row.job.where || row.ask.replace(/\s+/g, " ").indexOf(String(row.job.text || "").replace(/…$/, "")) !== 0
         width: parent.width
@@ -134,8 +144,8 @@ Item {
         transform: Enter { n: 1 }
         font.pixelSize: Style.font.bodySmall
         color: row.otok.dim(0.8)
-        wrapMode: row.big ? Text.Wrap : Text.NoWrap
-        maximumLineCount: row.overview ? 1 : row.big ? 3 : 1
+        wrapMode: Text.Wrap
+        maximumLineCount: row.big && !row.overview ? 3 : 2
         text: row.acting && !row.big ? row.act : row.many || row.kind === "sum" ? row.otok.names(row.jobs) : row.kind === "done" && row.big ? row.otok.doneAbout(row.job) : row.big ? row.job.where || row.job.text
             : row.kind === "done" ? row.otok.doneText(row.job) : row.kind === "start" ? row.otok.startText(row.job, 40) : row.job.text
       }
@@ -238,7 +248,7 @@ Item {
       font.pixelSize: Style.font.bodySmall
       color: row.otok.dim(row.ask !== "" ? 0.65 : 0.85)
       wrapMode: Text.Wrap
-      maximumLineCount: row.kind === "done" && !row.otok.looking ? 3 : row.kind === "need" ? 40 : 14
+      maximumLineCount: row.kind === "done" && !row.otok.looking ? 6 : row.kind === "need" ? 40 : 14
       text: row.said
     }
     Column {
@@ -309,6 +319,7 @@ Item {
     }
     // The one thing to do here. For a question it turns into the answers.
     Row {
+      id: buttons
       visible: row.big && !row.replying && !row.typing && !row.busy && !row.talked
       spacing: Style.space(6)
       Rectangle {

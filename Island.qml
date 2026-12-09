@@ -32,6 +32,15 @@ PanelWindow {
   function findSpout() { if (drips && mini && mini.withClock) spout = mini.spout() }  // the capsule stretches meanwhile
   onFlowChanged: findSpout()
   property bool drawn: false  // laid out, so from now on it moves
+  // How wide its rows want the card, the most since it opened. It does not grow under the mouse, so
+  // nothing moves there; it catches up once the mouse leaves (Damir 9.12.2026.: prilagodljiviji prozori).
+  property real widest: 0
+  function measure() {
+    if (otok.hovered && out) return
+    var m = limitsRow.visible ? limitsRow.wanted : 0
+    for (var i = 0; i < list.count; i++) { var r = list.itemAt(i); if (r) m = Math.max(m, r.wanted) }
+    widest = Math.max(widest, Math.ceil(m))
+  }
 
   readonly property string lead: rows.length ? rows[0].kind : ""
   readonly property bool asks: lead === "need" || lead === "error" || (lead === "sum" && rows[0].jobs[0].ms === undefined)
@@ -52,8 +61,8 @@ PanelWindow {
   visible: !otok.locked && !otok.full(Hyprland.monitorFor(modelData))
   color: "transparent"
   anchors { top: true; left: true; right: true }
-  // Room for 8 rows with answers open; the empty part lets clicks through (mask).
-  implicitHeight: Style.space(960)
+  // As high as its screen, so a long card is cut only there; the empty part lets clicks through (mask).
+  implicitHeight: modelData.height
   exclusionMode: ExclusionMode.Ignore
   WlrLayershell.layer: WlrLayer.Overlay
   // The keyboard only while Damir types an answer here. Exclusive: OnDemand gives it straight
@@ -128,10 +137,12 @@ PanelWindow {
     function onActiveChanged() { Qt.callLater(win.refill) }
     function onPrsChanged() { Qt.callLater(win.refill) }
     function onTypingKeyChanged() { Qt.callLater(win.refill) }
+    function onHoveredChanged() { Qt.callLater(win.measure) }
   }
   onWantedChanged: {
     if (wanted) {
       gone.stop()
+      if (!up) { widest = 0; Qt.callLater(measure) }  // the same rows keep their items, which then do not tell
       take()  // before it arrives: its color is of its rows
       if (up) { rehome(); drawn = true; if (out) arrive(); else out = true; return }
       findHome()
@@ -253,7 +264,10 @@ PanelWindow {
       var j = r.jobs[0]
       return r === win.rows[0] && r.big === true && r.kind === "need" && [j.ask || "", j.said || ""].concat(j.options || [], j.notes || []).join("").length > 450
     })
-    readonly property real rowsWidth: Style.space(wordy ? 600 : 360)
+    // From 360 (600 for a long question) to as wide as its rows need, within 640 and the screen.
+    readonly property real rowsLeast: Style.space(wordy ? 600 : 360)
+    readonly property real rowsMost: Math.max(rowsLeast, Math.min(Style.space(640), win.modelData.width - Style.space(48)))
+    readonly property real rowsWidth: Math.min(rowsMost, Math.max(rowsLeast, win.widest))
     readonly property real openWidth: win.all ? (overview.item ? overview.item.wanted : Style.space(720)) : rowsWidth
     readonly property real openY: Style.bar.sizeHorizontal + Style.space(6)
     // Never past the bottom of the screen: what does not fit is scrolled.
@@ -333,7 +347,10 @@ PanelWindow {
       Loader { active: win.before; visible: active; width: parent.width; sourceComponent: LiveRows { otok: win.otok; inset: Style.space(16) } }
       Loader { active: win.limited && !!win.otok.music; visible: active; width: parent.width; sourceComponent: Music { otok: win.otok } }
       // Rows that stay slide to their new place; only a new one fades in (Pomocnik 9.12.2026., Apple's HIG).
-      move: Transition { enabled: !Style.reduceMotion && keyedRows.moving; NumberAnimation { properties: "y"; duration: Style.duration(220); easing.type: Easing.OutCubic } }
+      move: Transition { enabled: !Style.reduceMotion; NumberAnimation { properties: "y"; duration: keyedRows.moving ? Style.duration(220) : 0; easing.type: Easing.OutCubic }
+        // A row still fading in when the card widens is moved, and that stops its fade: this ends it whole.
+        // Always on for that, also at the first opening; only rows that change places slide.
+        NumberAnimation { property: "opacity"; to: 1; duration: Style.duration(220); easing.type: Easing.OutCubic } }
       add: Transition { enabled: !Style.reduceMotion; NumberAnimation { property: "opacity"; from: 0; to: 1; duration: Style.duration(220); easing.type: Easing.OutCubic } }
       KeyedModel { id: keyedRows; source: win.all ? [] : win.rows }
       Repeater {
@@ -347,6 +364,8 @@ PanelWindow {
           otok: win.otok; live: win.up; come: win.come
           kind: modelData.kind; big: modelData.big === true
           jobs: (win.fresh[modelData.id] || modelData).jobs
+          onWantedChanged: Qt.callLater(win.measure)
+          Component.onCompleted: Qt.callLater(win.measure)
         }
       }
       Plain {
@@ -366,7 +385,14 @@ PanelWindow {
         height: Style.space(34)
         Chip { anchors.centerIn: parent; text: "Sve pročitano"; onClicked: win.otok.settleAll() }
       }
-      LimitsRow { visible: win.limited && win.otok.limits.length > 0; width: parent.width; otok: win.otok }
+      LimitsRow {
+        id: limitsRow
+        visible: win.limited && win.otok.limits.length > 0
+        width: parent.width
+        otok: win.otok
+        onWantedChanged: Qt.callLater(win.measure)
+        onVisibleChanged: Qt.callLater(win.measure)
+      }
       // What the job under the mouse said last. Always as high, so nothing jumps from row to row.
       Item {
         visible: win.otok.peeking
@@ -444,5 +470,6 @@ PanelWindow {
     flow = 0
     rowsShown = 0
     drawn = false
+    widest = 0
   }
 }

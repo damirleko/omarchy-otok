@@ -8,7 +8,7 @@ Item {
   required property var otok
   property real inset: Style.space(16)
   readonly property var player: otok.music
-  height: Style.space(52)
+  height: Math.max(Style.space(52), info.implicitHeight + Style.space(18))  // a long title takes a second line
   Rectangle {
     id: art
     x: row.inset
@@ -27,9 +27,10 @@ Item {
     }
   }
   Column {
+    id: info
     anchors { left: art.right; leftMargin: Style.space(11); right: buttons.left; rightMargin: Style.space(10); verticalCenter: parent.verticalCenter }
     spacing: Style.space(1)
-    Plain { width: parent.width; font.pixelSize: Style.font.body; font.bold: true; text: row.player ? row.player.trackTitle || "" : "" }
+    Plain { width: parent.width; font.pixelSize: Style.font.body; font.bold: true; wrapMode: Text.Wrap; maximumLineCount: 2; text: row.player ? row.player.trackTitle || "" : "" }
     Plain { width: parent.width; font.pixelSize: Style.font.bodySmall; color: row.otok.dim(0.72); text: row.player ? [row.player.trackArtist, row.player.identity].filter(Boolean).join(" · ") : "" }
   }
   component Key: Plain {
