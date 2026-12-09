@@ -1,0 +1,838 @@
+#!/usr/bin/env python3
+"""Follow Orca's bots and workers and Damir's own Claude sessions; print one JSON line
+whenever something changed.
+
+Orca writes its databases only when something happens, so their modification times
+(never their contents) say when to ask the Orca CLI again. An idle Orca costs a few
+stat calls a second. Claude Code (terminal and Claude Desktop) keeps a small status file
+per session in ~/.claude/sessions; only those .json files are read there.
+Lines on stdin: "seen <key>". Ends when stdin closes.
+"""
+import hashlib, json, os, re, select, subprocess, sys, time
+from concurrent.futures import ThreadPoolExecutor
+
+HOME = os.path.expanduser("~")
+CLI = HOME + "/.local/bin/orca-ide"
+ENV = {"HOME": HOME, "PATH": "/usr/bin:/bin"}
+ORCA = HOME + "/.config/orca/"
+SESSIONS = HOME + "/.claude/sessions/"
+SEEN = HOME + "/.cache/otok/seen.json"
+DONE = HOME + "/.cache/otok/done.json"  # what was done today, for the overview
+ASKS = HOME + "/.cache/otok/ask/"  # questions of Claude that ask.py can answer
+# What to ask again when a file changes.
+WATCHED = {"agent-session-domain.db-wal": "turns", "bot-items.sqlite-wal": "items",
+           "orchestration.db-wal": "work", "bot-work.sqlite-wal": "work"}
+TICK, GAP, SLOW, FULL, DAY = 0.1, 3, 8, 60, 86400000  # GAP: a card with a question; SLOW: the rest
+STUCK = 300  # s: failing this long is not slowness
+WAIT, BEAT = 8, 30  # s: for an answer of Orca; between two lines at most, or the island takes this for hanging
+AVATARS = ("Doktor", "Dizajner", "Pomocnik", "Pregled")
+LABELS = {"Pomocnik": "Pomoćnik", "Cistac": "Čistač"}
+GOES_ON = "Nastavlja posao"  # mail without a subject
+
+
+RUNNING = set()  # process groups of CLI calls still going, ended with watch.py
+
+
+def run(*args):
+    """What the Orca CLI answers, or None"""
+    try:
+        # A group of its own: what it started can hold the pipe open after it is gone.
+        with subprocess.Popen([CLI, *args, "--json"], stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True,
+                              cwd="/tmp", env=ENV, start_new_session=True) as p:
+            RUNNING.add(p.pid)
+            try:
+                d = json.loads(p.communicate(timeout=WAIT)[0])
+            except subprocess.TimeoutExpired:
+                os.killpg(p.pid, 9)
+                return None
+            finally:
+                RUNNING.discard(p.pid)
+        if d.get("ok"):
+            return d.get("result")
+        err = d.get("error") or {}
+        print("orca %s: %s" % (" ".join(args), clip(err.get("message"), 200)), file=sys.stderr, flush=True)
+        # A refusal is an answer (asking again will not help); anything else may pass.
+        return {} if err.get("code") == "invalid_argument" else None
+    except Exception as e:
+        print("orca %s: %s" % (" ".join(args), clip(repr(e), 200)), file=sys.stderr, flush=True)
+        return None
+
+
+def orca_up():
+    """Whether Orca runs: its runtime file names a living process. Costs no CLI call."""
+    try:
+        with open(ORCA + "orca-runtime.json") as f:
+            os.kill(int(json.load(f)["pid"]), 0)
+        return True
+    except PermissionError:
+        return True
+    except Exception:
+        return False
+
+
+def clip(v, n=90):
+    v = re.sub(r"\s+", " ", re.sub(r"[\x00-\x1f]", " ", str(v or ""))).strip()
+    return v if len(v) <= n else v[: n - 1] + "…"
+
+
+SAID = 300  # how much of a last reply the island shows
+ASK, NOTE = 2000, 800  # a question and the line under an answer: the card grows with them
+ASK_NEAR = 5000  # ms
+SAID_EVERY = 30000  # ms between reads of a chat that keeps working
+UUID = r"^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}\Z"
+
+
+BEST = r"\s*\((recommended|preporu\w*)\)\s*$"  # how an offered answer says it is the advised one
+
+
+def short(label):
+    """An offered answer as its button shows it."""
+    return clip(re.sub(BEST, "", str(label), flags=re.I), 300)
+
+
+def extras(options):
+    """What the buttons show besides the answers: the line under each, and which one is advised (-1: none)."""
+    pairs = [(o.get("label"), o.get("description")) if isinstance(o, dict) else (o, "") for o in options]
+    pairs = [(l, d) for l, d in pairs if l]
+    best = next((i for i, (l, _) in enumerate(pairs) if re.search(BEST, str(l), flags=re.I)), -1)
+    return {"notes": [plain(d, NOTE) for _, d in pairs], "best": best}
+
+
+def plain(text, n=SAID):
+    """A reply as the island shows it: one line of words, without Markdown marks."""
+    t = re.sub(r"\[([^\]]*)\]\([^)]*\)", r"\1", str(text or ""))
+    t = re.sub(r"^[ \t]*```.*$", "", t, flags=re.M)  # a code fence with its language
+    t = re.sub(r"^[ \t]*(?:>[ \t]*)+", "", t, flags=re.M)  # > and # are marks only where a line begins:
+    t = re.sub(r"^[ \t]*#{1,6}[ \t]+", "", t, flags=re.M)  # "PR #42" and "x > 5" stay
+    t = re.sub(r"\*{2,}|`+", "", t)
+    t = re.sub(r"(?<![\w*])\*(?![\s*])([^*\n]+)(?<!\s)\*(?![\w*])", r"\1", t)  # *slanted*, not *.tmp
+    t = re.sub(r"(?<!\w)_+|_+(?!\w)", "", t)  # not the _ inside a word
+    t = re.sub(r"^\s*[-•]\s+", "", t, flags=re.M)
+    t = clip(t, n)
+    return "" if t == "NO_REPLY" else t
+
+
+def paras(text, n):
+    """As plain, but an empty line between paragraphs stays, for what is long enough to need them."""
+    parts = (plain(p, n) for p in re.split(r"\n[ \t]*\n", str(text or "")))
+    t = "\n\n".join(p for p in parts if p)
+    return t if len(t) <= n else t[: n - 1] + "…"
+
+
+def chat_said(chat):
+    """The last thing an Orca chat (bot or Damir's own) said, or None when Orca did not answer."""
+    r = run("agent", "read", chat, "--limit", "12")
+    if r is None:
+        return None
+    for e in reversed((r or {}).get("entries") or []):
+        if e.get("kind") == "message" and e.get("role") == "assistant" and e.get("text"):
+            return plain(e["text"])
+    return ""
+
+
+def transcript(d):
+    """Where Claude Code keeps a session's conversation."""
+    cwd, sid = str(d.get("cwd") or ""), str(d.get("sessionId") or "")
+    if not cwd or not re.match(r"^[A-Za-z0-9-]{1,80}$", sid):
+        return ""
+    return "%s/.claude/projects/%s/%s.jsonl" % (HOME, re.sub(r"[^A-Za-z0-9]", "-", cwd), sid)
+
+
+files_said = {}  # transcript -> (its time and size, what it said last)
+
+
+def file_said(path):
+    """The last text reply in a Claude Code transcript, read again only when it changed."""
+    try:
+        s = os.stat(path)
+    except (OSError, TypeError):
+        return ""
+    if files_said.get(path, (0,))[0] != (s.st_mtime_ns, s.st_size):
+        if len(files_said) > 50:
+            files_said.clear()
+        files_said[path] = (s.st_mtime_ns, s.st_size), read_said(path)
+    return files_said[path][1]
+
+
+def read_said(path):
+    """Only the end of it is read."""
+    try:
+        with open(path, "rb") as f:
+            f.seek(0, 2)
+            f.seek(max(0, f.tell() - 262144))
+            data = f.read()
+    except OSError:
+        return ""
+    for line in reversed(data.split(b"\n")):
+        if b'"assistant"' not in line:
+            continue
+        try:
+            d = json.loads(line)
+        except ValueError:
+            continue
+        c = (d.get("message") or {}).get("content") if d.get("type") == "assistant" else None
+        if isinstance(c, list):
+            t = " ".join(str(x.get("text") or "") for x in c if isinstance(x, dict) and x.get("type") == "text").strip()
+            if t:
+                return plain(t)
+    return ""
+
+
+# ---- what a turn of Claude did, for the card of what is done: only counts, never what is in a file
+
+EDITS = ("Edit", "Write", "MultiEdit", "NotebookEdit")
+TESTS = re.compile(r"\b(pytest|unittest|artisan test|(?:npm|pnpm|yarn|bun) (?:run )?test|vitest|jest|phpunit|pest|cargo (?:test|nextest)|go test)\b")
+TURN = 4 << 20  # bytes of a transcript's end in which the start of the turn is looked for
+
+
+def is_prompt(d):
+    """What begins a turn: a message, not a tool's result or a note about a task in the background"""
+    if d.get("type") != "user" or d.get("isMeta") or d.get("isSidechain") or (d.get("origin") or {}).get("kind") == "task-notification":
+        return False
+    c = (d.get("message") or {}).get("content")
+    if isinstance(c, str):
+        return True
+    kinds = [x.get("type") for x in c or [] if isinstance(x, dict)]
+    return "tool_result" not in kinds and "text" in kinds
+
+
+def test_result(text):
+    """What the output of a test run says, or "" when it does not say it clearly"""
+    if re.search(r"^FAILED \(|\b[1-9]\d* failed\b|test result: FAILED", text, re.M):
+        return "testovi padaju"
+    n = re.search(r"^Ran (\d+) tests?\b.*?^OK\b", text, re.M | re.S) or re.search(r"\b([1-9]\d*) passed\b", text)
+    return "testovi prošli (%s)" % n[1] if n else ""
+
+
+def files_text(n):
+    few = 1 < n % 10 < 5 and not 11 < n % 100 < 15
+    return "%d %s" % (n, "datoteka" if n % 10 == 1 and n % 100 != 11 else "datoteke" if few else "datoteka")
+
+
+def turn_facts(path):
+    """"3 datoteke · testovi prošli (72)" of the last turn in a transcript; "" when there is nothing to say.
+    Files changed by a shell command are not counted."""
+    try:
+        with open(path, "rb") as f:
+            f.seek(0, 2)
+            f.seek(max(0, f.tell() - TURN))
+            data = f.read()
+    except (OSError, TypeError):
+        return ""
+    files, results, tests = set(), {}, ""
+    for line in reversed(data.split(b"\n")):
+        try:
+            d = json.loads(line)
+            if d.get("isSidechain"):
+                continue
+            if is_prompt(d):
+                return " · ".join(p for p in (files_text(len(files)) if files else "", tests) if p)
+            c = (d.get("message") or {}).get("content")
+            for x in reversed(c if isinstance(c, list) else []):
+                if x.get("type") == "tool_result":
+                    r = x.get("content")
+                    r = "\n".join(str(p.get("text") or "") for p in r if isinstance(p, dict)) if isinstance(r, list) else str(r or "")
+                    results[x.get("tool_use_id")] = bool(x.get("is_error")), r
+                elif x.get("type") == "tool_use" and x.get("id") in results:
+                    failed, out = results[x["id"]]
+                    given = x.get("input") or {}
+                    target = str(given.get("file_path") or given.get("notebook_path") or "")
+                    if x.get("name") in EDITS and not failed and target and not target.startswith("/tmp/"):
+                        files.add(target)
+                    elif x.get("name") == "Bash" and not tests and TESTS.search(str(given.get("command") or "")):
+                        tests = test_result(out)
+        except (ValueError, AttributeError, TypeError):
+            continue
+    return ""  # the turn began before what was read: a part of the count would mislead
+
+
+def is_mail(prompt):
+    """From Orca or another agent, not written by Damir"""
+    return prompt.startswith(("────", "[Orca"))
+
+
+def topic(prompt):
+    """What a turn is about; mail between agents shows its subject, not its envelope."""
+    p = str(prompt or "")
+    if is_mail(p):
+        m = re.search(r'\(item \d+ "([^"]+)"?', p) or re.search(r"Subject: (?:Re: )?(.+?)(?: {2}|\n|$)", p)
+        return clip(m.group(1)) if m else GOES_ON
+    return clip(p)
+
+
+def told_topic(prompt, name="", generic=()):
+    """What an event says a turn is about: never Damir's own message, "" when there is only that."""
+    p, name = str(prompt or ""), clip(name, 60)
+    if is_mail(p):
+        return topic(p)
+    # A chat can be named after the message itself, cut short.
+    return "" if name in ("", *generic) or clip(p).startswith(name[:30].rstrip("….")) else name
+
+
+def who(name):
+    return {"app": "orca", "name": clip(LABELS.get(name, name), 30), "avatar": name if name in AVATARS else ""}
+
+
+def chat_key(w, a):
+    return "bot:%s:%s" % (w["bot"], a.get("orcaSessionId") or a.get("paneKey"))
+
+
+def read_turns(ps, now):
+    """(bots and Damir's own agents working now, those stopped at a prompt)"""
+    active, blocked = {}, {}
+    for w in (ps.get("worktrees") or [])[:500]:
+        # An agent under another one is its worker or helper, not a turn of its own.
+        agents = [a for a in (w.get("agents") or [])[:20] if not a.get("parentPaneKey")]
+        if not (w.get("bot") and w.get("botHome")):
+            for a in agents:
+                read_own(a, w, active, blocked, now)
+            continue
+        job = dict(who(str(w["bot"])), bot=str(w["bot"]), selector="")
+        turn = [a for a in agents if a.get("state") in ("working", "blocked", "waiting")]  # still in its turn while it asks
+        # A helper or worker in the bot's home can stop at a prompt too.
+        stuck = [a for a in (w.get("agents") or [])[:20] if a.get("state") in ("blocked", "waiting")]
+        for a in turn:  # each chat is a job of its own, so one that ends is told while another goes on
+            key = chat_key(w, a)
+            active[key] = dict(job, key=key, text=topic(a.get("prompt")), topic=told_topic(a.get("prompt")), since=a.get("stateStartedAt") or now,
+                               chat=str(a.get("orcaSessionId") or ""))
+        for a in stuck:
+            k = "%s:%s" % (chat_key(w, a), a.get("stateStartedAt"))
+            blocked[k] = dict(job, key=k, kind="need", text="Čeka tvoj odgovor u chatu",
+                              chat=str(a.get("orcaSessionId") or ""))
+    return active, blocked
+
+
+workers = set()  # sessions once given an Orca task; the work list reports those
+
+
+def read_own(a, w, active, blocked, now):
+    """Claude Code that Damir started himself in an Orca workspace"""
+    sid, prompt = str(a.get("orcaSessionId") or a.get("paneKey") or ""), str(a.get("prompt") or "")
+    if prompt.startswith("You are working inside Orca") or is_mail(prompt):
+        workers.add(sid)
+    if a.get("agentType") != "claude" or not sid or sid in workers:
+        return
+    wid = str(w.get("worktreeId") or "")
+    job = {"app": "orca", "name": "Claude Code", "avatar": "", "bot": "", "chat": "", "key": "own:" + sid,
+           "text": topic(prompt) or clip(w.get("displayName")),
+           "topic": told_topic(prompt, a.get("conversationName"), ("Claude", "Claude Code")), "since": a.get("stateStartedAt") or now,
+           "selector": "id:" + wid if wid and not wid.startswith("folder:") else ""}
+    if a.get("state") in ("working", "blocked", "waiting"):
+        active[job["key"]] = job  # still in its turn while it asks
+    if a.get("state") in ("blocked", "waiting"):
+        k = "%s:%s" % (job["key"], a.get("stateStartedAt"))
+        blocked[k] = dict(job, key=k, kind="need", text="Čeka tvoj odgovor u chatu")
+
+
+def parents(pid):
+    """pid and the processes above it, to find the window it runs in"""
+    out = []
+    while pid > 1 and len(out) < 20:
+        out.append(pid)
+        try:
+            with open("/proc/%d/stat" % pid) as f:
+                pid = int(f.read().rsplit(")", 1)[1].split()[1])
+        except (OSError, ValueError, IndexError):
+            break
+    return out
+
+
+def in_orca(pids):
+    """Orca reports its own agents, also one started with ~/.claude as its home."""
+    for p in pids:
+        try:
+            exe = os.readlink("/proc/%d/exe" % p)
+        except OSError:
+            continue
+        if os.path.basename(exe).startswith("orca") or "/.mount_orca" in exe or "/orca/appimage/" in exe:
+            return True
+    return False
+
+
+orca_sessions = {}  # (pid, start) -> whether it runs in Orca
+
+
+def session_files():
+    out = {}
+    for folder, names in ((SESSIONS, r"^\d+\.json$"), (ASKS, r"^[0-9a-fA-F-]{36}\.json$")):
+        try:
+            for e in os.scandir(folder):
+                if re.match(names, e.name):
+                    out[folder + e.name] = e.stat().st_mtime_ns
+        except OSError:
+            pass
+    return out
+
+
+def watching():
+    """Whether a watch.py runs that shows the questions and clears them."""
+    try:
+        with open(ASKS + "pid") as f, open("/proc/%d/cmdline" % int(f.read()), "rb") as c:
+            return b"watch.py" in c.read()
+    except (OSError, ValueError):
+        return False
+
+
+bound = {}  # question id -> since when its session waits for it
+
+
+def read_ask(sid, waiting, since, now):
+    """What ask.py can answer of a session, in this state since then; a question no longer asked is removed."""
+    try:
+        with open(ASKS + sid + ".json") as f:
+            a = json.load(f)
+        near = abs(a["at"] - since) < ASK_NEAR  # the hook and Claude's own question start together
+        if waiting and near and bound.setdefault(a["id"], since) == since:
+            return {"to": "ask:" + a["id"], "options": a["options"], "notes": a.get("notes") or [], "best": a.get("best", -1), "text": plain(a["question"], 90), "ask": paras(a["question"], ASK), "said": ""}
+        if a["id"] in bound or now - a["at"] > ASK_NEAR or (not waiting and since > a["at"]):
+            bound.pop(a["id"], None)
+            with open(ASKS + sid + ".json") as f:
+                same = json.load(f).get("id") == a["id"]  # ask.py may have put a newer one there meanwhile
+            if same:
+                os.remove(ASKS + sid + ".json")
+    except (OSError, ValueError, KeyError, TypeError):
+        pass
+    return {}
+
+
+def read_sessions(files, now):
+    """(sessions in a turn, sessions asking Damir, keys of those that are idle)"""
+    active, needs, idle = {}, {}, set()
+    left = {p[len(ASKS):-5] for p in files if p.startswith(ASKS)}
+    for path in files:
+        if not path.startswith(SESSIONS):
+            continue
+        try:
+            with open(path) as f:
+                d = json.load(f)
+            pid, sid = int(d["pid"]), str(d["sessionId"])
+            # The same pid can be another program by now.
+            with open("/proc/%d/stat" % pid) as f:
+                started = f.read().rsplit(")", 1)[1].split()[19]
+        except (OSError, ValueError, KeyError, IndexError, TypeError):
+            continue
+        if d.get("kind") != "interactive" or str(d.get("procStart") or started) != started:
+            continue
+        desktop = d.get("entrypoint") == "claude-desktop"
+        if not desktop:
+            if (pid, started) not in orca_sessions:
+                orca_sessions[pid, started] = d.get("entrypoint") == "orca" or in_orca(parents(pid))
+            if orca_sessions[pid, started]:
+                continue
+        key, at, status = "cc:" + sid, d.get("statusUpdatedAt") or now, d.get("status")
+        if status == "waiting" and d.get("waitingFor") == "dialog open":
+            status = "idle"  # a menu Damir opened himself
+        ask = read_ask(sid, status == "waiting", at, now) if sid in left else {}
+        left.discard(sid)
+        if status not in ("busy", "waiting"):
+            idle.add(key)
+            continue
+        job = {"app": "claude" if desktop else "terminal", "name": "Claude Desktop" if desktop else "Claude Work", "avatar": "",
+               "bot": "", "selector": "", "chat": str(d.get("hostSessionId") or ""), "key": key, "since": at,
+               "text": clip(d.get("name") or os.path.basename(str(d.get("cwd") or ""))),
+               "pids": [] if desktop else parents(pid), "tx": transcript(d)}
+        job["said"] = file_said(job["tx"])
+        active[key] = job  # still in its turn while it asks
+        if status == "waiting":
+            k = "%s:%s" % (key, at)
+            needs[k] = dict(job, key=k, kind="need") | ask
+            if ask:
+                needs[k]["where"] = job["text"]  # which session asks: the question takes its "text"
+    for sid in left:
+        read_ask(sid, False, 0, now)  # its session is gone
+    return active, needs, idle
+
+
+def read_items(items):
+    """Cards, the only questions of Orca answered from the island ("to"): a chat stopped at a prompt
+    would queue the message behind that very prompt, so its row only opens the chat."""
+    out = {}
+    for i in items:
+        if i.get("status") != "needs_you":
+            continue
+        bot, q = str((i.get("owner") or {}).get("name") or ""), i.get("question")
+        tag = hashlib.sha1(json.dumps(q, sort_keys=True).encode()).hexdigest()[:10]
+        k = "item:%s:%s" % (i.get("uid"), tag)
+        chat = str((i.get("chat") or {}).get("id") or "")
+        prompt, opts = ask_of(q)
+        more = extras(offered(q)[1]) if opts else {}
+        out[k] = dict(who(bot), key=k, kind="need", bot=bot, selector="", text=clip(i.get("title")), chat=chat,
+                      ask=paras(prompt, ASK), said=paras(explain(q, prompt), ASK),
+                      to=chat if re.match(UUID, chat) else "", options=opts,
+                      # What the bot reads with the answer, as on its card.
+                      about="stavku #%s%s" % (i.get("number"), ": " + clip(prompt, 120) if prompt else "") if i.get("number") else "") | more
+    return out
+
+
+def explain(q, prompt):
+    """What a card says about its question, without the question and the offered answers."""
+    if not isinstance(q, dict):
+        return ""
+    if prompt and isinstance(q.get("ask"), dict) and q["ask"].get("context"):
+        return q["ask"]["context"]
+    lines = str(q.get("text") or "").splitlines()
+    while prompt and lines and (not lines[-1].strip() or re.match(r"^\s*[-•]\s+\S", lines[-1])):
+        lines.pop()
+    return "\n".join(l for l in lines if not l.strip() or l.strip() != prompt.strip())
+
+
+def offered(q):
+    """(the question, its offered answers as the card has them); answers only when it asks one thing."""
+    if not isinstance(q, dict):
+        return "", []
+    asks = ((q.get("ask") or {}).get("questions") if isinstance(q.get("ask"), dict) else None) or q.get("questions") or []
+    if isinstance(asks, list) and len(asks) == 1 and isinstance(asks[0], dict):
+        a = asks[0]
+        return str(a.get("prompt") or ""), (a.get("options") or [])[:5]
+    if asks:
+        return "", []
+    # Written out: a question line, then its answers as "- " lines.
+    lines = str(q.get("text") or "").splitlines()
+    for n in range(len(lines) - 1, -1, -1):
+        if lines[n].rstrip().endswith("?"):
+            opts = [re.sub(r"^\s*[-•]\s+", "", l) for l in lines[n + 1:] if re.match(r"^\s*[-•]\s+\S", l)]
+            if 1 < len(opts) <= 5 and len(opts) == len([l for l in lines[n + 1:] if l.strip()]):
+                return lines[n].strip(), opts
+            break
+    return "", []
+
+
+def ask_of(q):
+    """(the question, its offered answers) of a card, as the island shows them."""
+    prompt, options = offered(q)
+    labels = [o.get("label") if isinstance(o, dict) else o for o in options]
+    return prompt, [short(l) for l in labels if l]
+
+
+def read_work(works, ps, now):
+    """{id: job with its state} of each bot's workers from the last day"""
+    paths = {str(w.get("displayName")): str(w.get("worktreeId") or "") for w in ps.get("worktrees") or []}
+    out = {}
+    for bot, work in works.items():
+        for it in work[:200]:
+            wid = paths.get(str(it.get("workspace") or ""), "")
+            k = "work:%s" % (it.get("dispatchId") or it.get("id"))
+            out[k] = {"key": k, "app": "orca", "name": "Radnik", "avatar": bot if bot in AVATARS else "", "worker": True, "bot": bot, "chat": "", "text": clip(it.get("title")),
+                      "selector": "id:" + wid if wid and not wid.startswith("folder:") else "",
+                      "since": it.get("startedAt") or now, "state": work_state(it.get("state"))}
+    return out
+
+
+WORK_STATES = {"dispatched": "running", "running": "running", "working": "running", "active": "running",
+               "completed": "done", "succeeded": "done",
+               "failed": "failed", "circuit_broken": "failed", "timed_out": "failed"}
+
+
+def work_state(s):
+    # Queued, stopped, abandoned, waiting on its coordinator: nothing to announce.
+    return WORK_STATES.get(str(s or "").lower(), "other")
+
+
+class Tracker:
+    """Turns two snapshots into events: start, done, need, error."""
+
+    def __init__(self, seen):
+        self.seen = seen  # one list for all trackers
+        self.active, self.wait, self.first = {}, {}, True
+
+    def update(self, turns, needs, work, now, idle=None):
+        active = dict(turns)
+        active.update({k: j for k, j in work.items() if j["state"] == "running"})
+        wait = dict(needs)
+        for k, j in work.items():
+            # The list says when a worker started, not when it failed: one followed until it
+            # failed counts however long it ran, others only from the last day.
+            if j["state"] == "failed" and (k in self.active or k in self.wait or now - j["since"] <= DAY):
+                wait[k] = dict(j, kind="error")
+        wait = {k: j for k, j in wait.items() if k not in self.seen}
+        events = []
+        if not self.first:
+            asking = {j["chat"] for j in wait.values() if j["chat"]}
+            for k, j in active.items():
+                if k not in self.active:
+                    events.append({"k": "start", "job": j})
+            for k, j in self.active.items():
+                if k in active:
+                    continue
+                # A bot that ended its turn with a question needs Damir, it is not "done".
+                ended = (k in idle if k.startswith("cc:") else j["chat"] not in asking if k.startswith(("bot:", "own:"))
+                         else work.get(k, {}).get("state") == "done")
+                if ended:
+                    events.append({"k": "done", "job": dict(j, ms=max(0, now - j["since"]))})
+            events += [{"k": "alert", "job": j} for k, j in wait.items() if k not in self.wait]
+        # A turn keeps the time it began, through the questions in it.
+        for k, j in active.items():
+            if k in self.active:
+                active[k] = dict(j, since=min(j["since"], self.active[k]["since"]))
+        # A new reply in a turn that goes on, or a way to answer, changes only what a row shows.
+        said = lambda d: {k: (j.get("said"), j.get("to")) for k, j in d.items()}
+        changed = (self.first or bool(events) or set(active) != set(self.active) or set(wait) != set(self.wait)
+                   or said(active) != said(self.active) or said(wait) != said(self.wait))
+        self.active, self.wait, self.first = active, wait, False
+        return changed, events
+
+    def mark(self, key):
+        # Also before the first snapshot: a click can arrive while this restarts.
+        self.wait.pop(key, None)
+        self.seen[:] = ([k for k in self.seen if k != key] + [key])[-300:]
+
+
+def load_seen():
+    try:
+        with open(SEEN) as f:
+            return [str(k) for k in json.load(f)][-300:]
+    except Exception:
+        return []
+
+
+def load_done():
+    try:
+        with open(DONE) as f:
+            return [j for j in json.load(f) if isinstance(j, dict) and all(isinstance(j.get(k), t) for k, t in
+                    (("at", int), ("ms", int), ("name", str), ("text", str)))][:50]
+    except Exception:
+        return []
+
+
+def save(path, data):
+    try:
+        os.makedirs(os.path.dirname(path), mode=0o700, exist_ok=True)
+        with open(path + ".tmp", "w") as f:
+            json.dump(data, f)
+        os.replace(path + ".tmp", path)
+    except OSError as e:
+        print("otok: %s se ne da spremiti: %s" % (path, e), file=sys.stderr, flush=True)
+
+
+def add_done(done, job, now):
+    """The jobs done, newest first. Several turns on one thing are one job, with their time together."""
+    text = job.get("topic") or job.get("text") or ""
+    if not text or text == GOES_ON:
+        return done
+    day = time.localtime(now / 1000)[:3]
+    done = [j for j in done if time.localtime(j["at"] / 1000)[:3] == day]
+    same = next((j for j in done if (j["name"], j["text"]) == (job["name"], text)), None)
+    new = {k: job.get(k) for k in ("key", "app", "name", "avatar", "bot", "chat", "selector", "pids")}
+    new.update(text=text, at=now, ms=job.get("ms", 0) + (same["ms"] if same else 0))
+    return [new, *(j for j in done if j is not same)][:50]
+
+
+def bot_list(names):
+    """The bots Damir can write to, the ones with a picture first"""
+    names = sorted(names, key=lambda b: (AVATARS.index(b) if b in AVATARS else len(AVATARS), b))
+    return [{"bot": b, "name": who(b)["name"], "avatar": who(b)["avatar"]} for b in names]
+
+
+def stamps():
+    out = {}
+    for name in WATCHED:
+        try:
+            s = os.stat(ORCA + name)
+            out[name] = (s.st_mtime_ns, s.st_size)
+        except OSError:
+            out[name] = None
+    return out
+
+
+def main():
+    seen = load_seen()
+    tracker, claude = Tracker(seen), Tracker(seen)  # apart, so a closed Orca does not touch Claude's sessions
+    data, seen_files, said_by, said_at = {"ps": {}, "items": {}, "work": {}}, {}, {}, {}
+    sessions, sessions_at = None, 0
+    done, bots = load_done(), []
+
+    def report(events):
+        nonlocal done
+        ended = [e["job"] for e in events if e["k"] == "done"]
+        for j in ended:
+            done = add_done(done, j, int(time.time() * 1000))
+        if ended:
+            save(DONE, done)
+        print(json.dumps({"active": [*tracker.active.values(), *claude.active.values()],
+                          "wait": [*tracker.wait.values(), *claude.wait.values()], "events": events,
+                          "done": done, "bots": bot_list(bots)}), flush=True)
+
+    dirty, last, full, buf = {"turns", "items", "work"}, 0, 0, b""
+    misses = partial = 0  # failed readings in a row: Orca itself, or one bot
+    down, fails = False, {}  # Orca closed; (what, bot) -> since when its answers fail
+    failing = 0  # since when Orca's answers fail
+    os.umask(0o077)  # done.json holds the topics of Damir's chats
+    try:
+        os.chmod(os.path.dirname(DONE), 0o700)
+    except OSError:
+        pass
+    os.makedirs(ASKS, mode=0o700, exist_ok=True)
+    for e in os.scandir(ASKS):
+        try:
+            if e.name.endswith((".answer", ".tmp")) and time.time() - e.stat().st_mtime > 60:
+                os.remove(e.path)
+        except OSError:
+            pass  # just taken
+    with open(ASKS + "pid", "w") as f:
+        f.write(str(os.getpid()))
+    # Orca is asked beside the loop, one step a tick: its CLI takes a while, and Claude's sessions
+    # are looked at meanwhile. All that changes anything still runs here, in one thread.
+    pool = ThreadPoolExecutor(max_workers=3)
+
+    def until(answers):
+        while not all(a.done() for a in answers):
+            yield
+
+    def read_orca(want):
+        nonlocal tracker, dirty, bots, misses, partial, last, down, failing
+        if not orca_up():
+            # Closed: ask nothing (Damir 6.12.2026.), say it once, and start afresh when it is back.
+            last, dirty = time.monotonic(), dirty | want
+            misses = 6
+            if not down:
+                down = True
+                print("otok: Orca je ugašena, ne pitam je dok se ne upali", file=sys.stderr, flush=True)
+                if not tracker.first:
+                    tracker, dirty, bots = Tracker(seen), {"turns", "items", "work"}, []
+                    report([])
+            return
+        ps = pool.submit(run, "worktree", "ps")
+        yield from until([ps])
+        if down and ps.result() is not None:
+            down, misses = False, 0
+            print("otok: Orca je opet upaljena", file=sys.stderr, flush=True)
+        if ps.result() is not None:
+            bots = sorted({str(w["bot"]) for w in ps.result().get("worktrees") or [] if w.get("botHome") and w.get("bot")})
+        asked = {}  # (what, bot) -> its answer
+        for b in bots if ps.result() is not None else []:
+            if "items" in want:
+                asked["items", b] = pool.submit(run, "bot", "item", "list", "--status", "needs-you", "--bot", b)
+            if "work" in want:
+                asked["work", b] = pool.submit(run, "bot", "work", "list", "--bot", b)
+        yield from until(asked.values())
+        last = time.monotonic()
+        now = int(time.time() * 1000)
+        if ps.result() is None:
+            # Running but slow: ask again later and keep what is known, so nothing that happens
+            # meanwhile is lost (a fresh tracker would take it all in silently). Failing for
+            # minutes is not slowness: then start afresh, or old cards would stay forever.
+            dirty |= want
+            misses = min(misses + 1, 6)
+            failing = failing or time.monotonic()
+            if time.monotonic() - failing > STUCK and not tracker.first:
+                tracker, dirty, bots, failing = Tracker(seen), {"turns", "items", "work"}, [], 0
+                report([])
+            return
+        failing = 0
+        data["ps"] = ps.result()
+        failed = set()
+        for (what, b), answer in asked.items():
+            if answer.result() is None:
+                failed.add(what)
+                fails.setdefault((what, b), time.monotonic())
+                if time.monotonic() - fails[what, b] > STUCK:
+                    data[what].pop(b, None)  # an old card of a bot that keeps failing would stay forever
+            else:
+                fails.pop((what, b), None)
+                data[what][b] = answer.result().get("items") or []
+        misses, partial = 0, partial + 1 if failed else 0
+        if partial < 3:
+            dirty |= failed  # else one bot keeps failing: leave it to the next full reading, the rest goes on
+        if tracker.first and 0 < partial < 3:
+            return  # the first picture has to be whole, or old news would look new
+        turns, needs = read_turns(data["ps"], now)
+        needs.update(read_items(i for b in bots for i in data["items"].get(b, [])))
+        # What each chat said last: for the row Damir looks closer at, and the line under "done".
+        # Each read costs a CLI call, so a chat that keeps working is read again only every
+        # SAID_EVERY; one that just ended or asks is read at once.
+        ended = [j for k, j in tracker.active.items() if k not in turns and said_id(j)]  # not the workers
+        if "turns" in want or ended:
+            want_ids = []
+            for j in [*ended, *([*needs.values(), *turns.values()] if "turns" in want else [])]:
+                c = said_id(j)
+                if not c or str(j.get("key")).startswith("item:") or c in want_ids:
+                    continue
+                fresh = now - said_at.get(c, 0) < SAID_EVERY
+                if j in ended or (j in needs.values() and c not in said_by) or not fresh:
+                    want_ids.append(c)
+            want_ids = want_ids[:6]
+            got = {c: pool.submit(chat_said, c) for c in want_ids}
+            yield from until(got.values())
+            for c, f in got.items():
+                if f.result() is not None:
+                    said_by[c], said_at[c] = f.result(), now
+            keep = {said_id(j) for j in [*turns.values(), *needs.values(), *ended]}
+            for c in list(said_by):
+                if c not in keep:
+                    said_by.pop(c, None)
+                    said_at.pop(c, None)
+        for j in [*turns.values(), *needs.values()]:
+            if said_id(j) in said_by and not j.get("said"):
+                j["said"] = said_by[said_id(j)]
+        changed, events = tracker.update(turns, needs, read_work({b: data["work"].get(b, []) for b in bots}, data["ps"], now), now)
+        for e in events:
+            if e["k"] == "done" and said_id(e["job"]) in said_by:
+                e["job"] = dict(e["job"], said=said_by[said_id(e["job"])])
+        if changed:
+            report(events)
+
+    reading, runtime_at = None, None
+    beat = time.monotonic()
+    while True:
+        if time.monotonic() - beat > BEAT:
+            beat = time.monotonic()
+            print('{"beat": true}', flush=True)
+        if select.select([0], [], [], TICK)[0]:
+            chunk = os.read(0, 4096)
+            if not chunk:
+                for g in list(RUNNING):
+                    try:
+                        os.killpg(g, 9)
+                    except OSError:
+                        pass
+                os._exit(0)  # not waiting for the Orca calls still in the pool
+            buf += chunk
+            *lines, buf = buf.split(b"\n")
+            for line in lines:
+                cmd, _, key = line.decode("utf-8", "replace").partition(" ")
+                if cmd == "seen" and key:
+                    tracker.mark(key)
+                    claude.mark(key)
+                    save(SEEN, seen)
+        # A session that was killed leaves its file as it was, so look at all of them now and then.
+        found, t = session_files(), time.monotonic()
+        if found != sessions or (t - sessions_at > 5 and (claude.active or any(p.startswith(ASKS) for p in found))):
+            sessions, sessions_at, now = found, t, int(time.time() * 1000)
+            active, needs, idle = read_sessions(found, now)
+            changed, events = claude.update(active, needs, {}, now, idle)
+            for e in events:
+                if e["k"] == "done" and e["job"].get("tx"):
+                    e["job"] = dict(e["job"], said=file_said(e["job"]["tx"]) or e["job"].get("said", ""), facts=turn_facts(e["job"]["tx"]))
+            if changed:
+                report(events)
+        files = stamps()
+        try:
+            rt = os.stat(ORCA + "orca-runtime.json").st_mtime_ns
+        except OSError:
+            rt = None
+        if rt != runtime_at:
+            runtime_at, misses = rt, 0  # Orca started or stopped: look at once, not after the wait
+        dirty |= {WATCHED[n] for n in files if files[n] != seen_files.get(n)}
+        seen_files = files
+        t = time.monotonic()
+        if t - full > FULL:
+            dirty |= {"turns", "items", "work"}
+        gap = GAP if "items" in dirty else SLOW  # a bot that writes changes its database all the time
+        if not reading and dirty and t - last >= min(FULL, gap * 2 ** misses):  # slower while Orca does not answer
+            if len(dirty) == 3:
+                full = t
+            reading, dirty = read_orca(dirty), set()
+        if reading and next(reading, True):
+            reading = None
+
+
+def said_id(job):
+    """The Orca session a job's words can be read from: a bot's chat, or Damir's own agent."""
+    k = str(job.get("key") or "")
+    c = job.get("chat") or (k[4:] if k.startswith("own:") else "")
+    c = str(c).rsplit(":", 1)[0] if k.startswith("own:") and not job.get("chat") else str(c)
+    return c if re.match(UUID, c) else ""
+
+
+if __name__ == "__main__":
+    main()

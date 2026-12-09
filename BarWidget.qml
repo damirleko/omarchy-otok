@@ -1,0 +1,223 @@
+import QtQuick
+import Quickshell
+import qs.Commons
+import qs.Commons as Commons
+import qs.Ui
+
+// The small island: one capsule around Omarchy's clock and, beside it, who works on what.
+// The clock stays the bar's own widget, with its calendar, hotkey and settings. This one, right
+// after it, draws the capsule behind it and never hides it.
+// Anywhere else on the bar it is a pill alone.
+BarWidget {
+  id: root
+  moduleName: "damir.otok"
+  readonly property var otok: bar && bar.shell ? bar.shell.serviceFor("damir.otok") : null
+  readonly property string screenName: QsWindow.window && QsWindow.window.screen ? QsWindow.window.screen.name : ""
+
+  // ---- the clock's place on the bar, if it is just before this one
+
+  property Item slot: null
+  property Item clockSlot: null
+  readonly property bool withClock: !vertical && !!otok && !!slot && !!clockSlot && clockSlot.x < slot.x && clockSlot.width > 0
+      && slot.x - clockSlot.x - clockSlot.width < 2
+  readonly property var clock: withClock ? clockSlot.activeItem : null
+  readonly property bool calendarOpen: !!clock && clock.opened === true
+  function findClock() {
+    var s = root.parent
+    while (s && !("widgetKey" in s && "moduleName" in s)) s = s.parent
+    slot = s
+    var c = null, all = s && s.parent ? s.parent.children : []
+    for (var i = 0; i < all.length; i++) if ("widgetKey" in all[i] && all[i].moduleName === "omarchy.clock") c = all[i]
+    clockSlot = c
+  }
+  // The bar builds and moves its widgets one by one.
+  Timer { id: look; interval: 50; onTriggered: root.findClock() }
+  Connections { target: root.slot ? root.slot.parent : null; function onChildrenChanged() { look.restart() } }
+  Connections { target: root.clockSlot; function onModuleNameChanged() { look.restart() } }
+  onSlotChanged: if (!slot) look.restart()
+  onClockSlotChanged: if (!clockSlot) look.restart()
+  onBarChanged: { look.restart(); registerHit() }
+
+  // Half of the free space after the capsule goes before it, so the capsule is in the very middle.
+  readonly property real gap: withClock ? Style.space(6) : 0
+  Translate { id: shift; x: root.gap + root.side }
+  property Item moved: null
+  readonly property Item toMove: withClock ? clockSlot : null
+  // Only this one's, whatever else moves the clock.
+  function moveBack() { if (moved) moved.transform = Array.from(moved.transform).filter(function(t) { return t !== shift }) }
+  onToMoveChanged: {
+    moveBack()
+    moved = toMove
+    if (moved) moved.transform = Array.from(moved.transform).concat([shift])
+  }
+
+  // ---- sizes
+
+  // Under the mouse it stands still.
+  property var face: null
+  Binding { target: root; property: "face"; when: !!root.otok && !root.otok.opening && !root.otok.looking && !hit.hovered; value: root.otok ? root.otok.face : null; restoreMode: Binding.RestoreNone }
+  readonly property real clockWidth: withClock ? slot.x - clockSlot.x : 0
+  // It stretches and shrinks like the island of a phone (Damir, 6.12.2026.). The bar keeps its
+  // middle section centered, so the clock and the weather make way to both sides.
+  property real stretch: words.implicitWidth
+  component Spring: SpringAnimation { spring: 2.4; damping: 0.42; epsilon: 0.25 }  // it leaves calmly
+  // The same both ways: a spring that asks which way it goes is set only after it has started (measured).
+  Behavior on stretch { enabled: !Style.reduceMotion; Spring { spring: 3; damping: 0.3 } }  // the calm one of Island.qml
+  readonly property real room: Math.max(0, 2 * Math.round(stretch / 2))  // even, so the middle stays on whole pixels
+  // What is before the clock: the recording and reminders. It does not move under the open calendar.
+  property real wanted: 0
+  Binding { target: root; property: "wanted"; when: !root.calendarOpen; value: before.implicitWidth; restoreMode: Binding.RestoreNone }
+  property real grown: wanted
+  Behavior on grown { enabled: !Style.reduceMotion; Spring {} }
+  readonly property real side: vertical ? 0 : 2 * Math.round(grown / 2)
+  readonly property bool filled: !vertical && !!otok && (withClock || room + side > 0)
+
+  implicitWidth: !filled ? 0 : side + room + Style.space(12)
+  implicitHeight: barSize
+  visible: filled
+
+  // Where the capsule is on its screen: the bar spans it, so the bar's coordinates are the screen's.
+  function box() { var p = pill.mapToItem(null, 0, 0); return Qt.rect(p.x, p.y, pill.width, pill.height) }
+
+  readonly property color edge: face ? face.edge : otok ? otok.edge : Commons.Color.popups.border
+  // Where the open island drips from: the middle of the capsule's lower line, but under the clock,
+  // not under what is beside it.
+  function spout() { var b = box(); return Qt.point(b.x + Math.max(side + Style.space(30), Math.min(b.width / 2, side + clockWidth - Style.space(30))), b.y + b.height - 0.5) }
+
+  // A click presses the capsule in for a moment. The bar passes on only the click, not the button held down.
+  property real squeeze: 1
+  function bump() { if (!Style.reduceMotion) push.restart() }
+  SequentialAnimation {
+    id: push
+    NumberAnimation { target: root; property: "squeeze"; to: 0.94; duration: Style.duration(90); easing.type: Easing.OutCubic }
+    // A SpringAnimation does not move in a sequence, it jumps (measured), so this swings back past 1 instead.
+    NumberAnimation { target: root; property: "squeeze"; to: 1; duration: Style.duration(320); easing.type: Easing.OutBack; easing.overshoot: 1.2 }
+  }
+  component Press: Scale { origin.y: Style.space(10); xScale: root.squeeze; yScale: root.squeeze }
+
+  property var joined: null
+  function join() {
+    if (joined) joined.removeMini(root)
+    joined = otok
+    if (joined) joined.addMini(root)
+  }
+  onOtokChanged: join()
+  Component.onCompleted: { if (joined !== otok) join(); look.restart(); registerHit() }
+  Component.onDestruction: {
+    if (joined && (hit.hovered || beforeHit.hovered)) joined.unlook()
+    if (joined) joined.removeMini(root)
+    moveBack()
+    unregisterHit()
+  }
+
+  Rectangle {
+    id: pill
+    parent: root.withClock ? root.clockSlot : root
+    z: -1  // behind the clock's text
+    x: root.withClock ? -root.side : Style.space(6)
+    y: Math.round((root.barSize - height) / 2)
+    width: root.side + root.clockWidth + root.room
+    height: Style.space(20)
+    radius: height / 2
+    color: Commons.Color.background
+    border.width: 1
+    border.color: root.edge
+    transform: Press { origin.x: pill.width / 2 }
+  }
+  PillFace {
+    id: words
+    light: !!root.otok && root.otok.light
+    live: !!root.otok && !root.otok.covered
+    width: root.room
+    x: (root.withClock ? root.gap : pill.x) + root.side
+    y: pill.y
+    face: root.face
+    divider: root.withClock || root.side > 0
+    opacity: root.room === 0 ? 0 : 1  // an empty clip does not cut everything off
+    // Around the middle of the capsule, which is before this when it holds the clock.
+    transform: Press { origin.x: (root.withClock ? root.gap - root.clockWidth : pill.x) + pill.width / 2 - words.x }
+  }
+  LiveFace {
+    id: before
+    parent: pill
+    width: root.side
+    live: root.otok ? root.otok.film : null
+    hidden: !!root.otok && root.otok.filmHidden && root.otok.filmAt === root.screenName  // the other screens have no drop
+    edge: root.edge
+    divider: root.withClock
+  }
+  // A place to click, as high as the bar.
+  // The bar lays its own mouse area over every widget and shows the hand only over click
+  // targets registered with it, so these are registered (as WidgetButton is); the bar then
+  // calls triggerPress for the left button, and the right one still comes here.
+  component Spot: MouseArea {
+    id: spot
+    property bool pressable: width > 0
+    property double lastPress: 0
+    readonly property alias hovered: over.hovered
+    signal press(int button)
+    signal hover()
+    function triggerPress(button) { lastPress = Date.now(); press(button) }
+    enabled: pressable
+    height: root.barSize
+    cursorShape: Qt.PointingHandCursor
+    acceptedButtons: Qt.LeftButton | Qt.RightButton
+    // One press is one click, whichever of the two areas got it.
+    onClicked: function(e) { if (Date.now() - lastPress > 400) press(e.button) }
+    // As large as what can be clicked, so that whoever clicked also leaves.
+    HoverHandler { id: over; enabled: spot.pressable; onHoveredChanged: spot.hover() }
+  }
+  // A click there opens its card, never more than that.
+  Spot {
+    id: beforeHit
+    parent: pill
+    z: 10
+    y: -pill.y
+    width: root.side
+    onPress: function(button) {
+      if (!root.otok) return
+      root.bump()
+      if (button === Qt.RightButton) root.otok.toggleAll(root.screenName, hovered)
+      else root.otok.toggleLive(root.screenName, hovered)
+    }
+    onHover: if (!hovered && root.otok) root.otok.unlook()
+  }
+  // Not for a mouse that only passes by.
+  Timer { id: rest; interval: 200; onTriggered: if (root.otok && root.face) root.otok.look(root.face.line, root.screenName) }
+  // Beside the clock.
+  Spot {
+    id: hit
+    pressable: root.room > 0
+    x: root.gap + (root.withClock ? root.side : pill.x + root.side)
+    width: root.withClock ? root.room : root.width - x
+    onPress: function(button) {
+      rest.stop()
+      if (!root.otok) return
+      root.bump()
+      root.otok.miniClicked(button, root.screenName, hovered)
+      root.face = root.otok.face  // what was clicked may be settled, and the mouse is still here
+    }
+    onHover: { if (hovered) rest.restart(); else { rest.stop(); if (root.otok) root.otok.unlook() } }
+  }
+  // On the clock a right click opens the overview too, also when there is nothing beside it. What it
+  // does in Omarchy, another way to write the date, is a button there: the bar has no keyboard, so
+  // it does not see Shift.
+  MouseArea {
+    parent: root.withClock ? root.clockSlot : root
+    visible: root.withClock
+    z: 10
+    width: root.clockWidth
+    height: root.barSize
+    acceptedButtons: Qt.RightButton
+    hoverEnabled: true  // keeps away the clock's hint, which tells what a right click did before
+    onClicked: { root.bump(); root.otok.miniClicked(Qt.RightButton, root.screenName, false) }
+  }
+  property var clickBar: null
+  readonly property var spots: [hit, beforeHit]
+  function unregisterHit() { if (clickBar && clickBar.unregisterClickTarget) spots.forEach(function(s) { clickBar.unregisterClickTarget(s) }) }
+  function registerHit() {
+    unregisterHit()
+    clickBar = root.bar
+    if (clickBar && clickBar.registerClickTarget) spots.forEach(function(s) { clickBar.registerClickTarget(s) })
+  }
+}

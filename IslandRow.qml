@@ -1,0 +1,382 @@
+import QtQuick
+import qs.Commons
+import qs.Commons as Commons
+
+// One row of the open island: who, what, and a mark. An alert row can be clicked.
+// Under the mouse nothing in it moves: its mark turns into what can be done to it, and what its job
+// said last comes at the bottom of the card (Island.qml).
+// A question first says what it is about; "Odgovori" brings its offered answers and a field for
+// a few words.
+Item {
+  id: row
+  required property var otok
+  required property string kind  // start, done, sum, need, error, limit, prdone, prfail, prwait, or work in the list of all
+  required property var jobs
+  required property bool live  // on screen, so its mark may move
+  property real come: 1  // how far an event's lines have come in, one after the other
+  function step(n) { return 1 - Math.pow(1 - Math.max(0, Math.min(1, (come * 440 - n * 90) / 260)), 3) }
+  component Enter: Translate { property int n: 0; y: Style.space(6) * (1 - row.step(n)) }
+  property bool big: false  // all of it, and a way there: a question that comes, or what the mouse on the small island asked for
+  property real inset: Style.space(9)  // what is in it begins here
+  property bool overview: false  // a question in the overview: shorter, its buttons side by side
+  readonly property var job: jobs[0]
+  readonly property bool many: jobs.length > 1
+  readonly property bool pr: kind.indexOf("pr") === 0
+  readonly property bool clickable: alert || pr || kind === "work" || kind === "sum" || (!many && (kind === "start" || kind === "done"))
+  readonly property bool alert: kind === "need" || kind === "error"
+  readonly property bool asksToo: kind === "sum" && job.ms === undefined  // those who ask are first
+  readonly property color tint: kind === "need" || asksToo ? otok.attention : kind === "error" || kind === "prfail" || job.critical ? Commons.Color.urgent
+      : kind === "limit" ? Commons.Color.warning : Commons.Color.accent
+  readonly property string said: many ? "" : String(job.said || "")
+  readonly property bool hovered: hover.hovered
+  readonly property bool canPeek: hovered && !many && !big && !pr && kind !== "limit" && !showExtra
+  onCanPeekChanged: if (canPeek) otok.peekAt(job); else if (hovered) otok.unpeek(); else otok.passBy(job)
+  onJobChanged: if (canPeek) otok.peekAt(job)
+  // What a click on its mark does.
+  readonly property string act: many || typing || busy ? "" : alert ? "Za 10 min" : kind !== "work" ? "" : pinnedHere ? "Otkvači" : "Prikvači uz sat"
+  readonly property bool acting: act !== "" && mark.containsMouse
+  readonly property bool pinnedHere: kind === "work" && otok.pinKey === job.key
+  // Answerable here: a need with somewhere to send the answer, or the chat of what is done.
+  readonly property bool talks: kind === "done" && big && !many && otok.canTalk(job)
+  readonly property var to: talks ? otok.talk(job) : job
+  readonly property bool talked: talks && otok.talked === to.key
+  readonly property bool answerable: talks || (kind === "need" && !many && !!job.to)
+  readonly property var options: answerable ? (job.options || []) : []
+  readonly property string ask: String(job.ask || "")
+  readonly property bool replying: answerable && (otok.replyKey === to.key || busy)
+  readonly property string picked: otok.picks[to.key] || ""
+  readonly property bool own: went && options.indexOf(picked) < 0  // his own words
+  function arrives() { return !Style.reduceMotion && Date.now() - otok.replyAt < 300 }
+  readonly property string openText: pr ? "Otvori PR" : job.app === "terminal" ? "Otvori prozor" : "Otvori chat"
+  readonly property bool typing: answerable && otok.typingKey === to.key
+  readonly property string reply: otok.replies[to.key] || ""
+  readonly property bool sending: reply === "sending"
+  readonly property bool went: reply === "sent"
+  readonly property bool busy: sending || went
+  readonly property bool showExtra: big || replying || typing || (reply !== "" && !busy)
+  height: top.height + (showExtra ? extra.implicitHeight + Style.space(overview ? 8 : replying ? 9 : 12) : 0)
+  Behavior on height { NumberAnimation { duration: Style.duration(220); easing.type: Easing.OutCubic } }
+
+  HoverHandler { id: hover }
+
+  Rectangle {
+    anchors.fill: parent
+    anchors.margins: Style.space(4)
+    radius: Math.min(height / 2, Style.space(20))
+    color: Util.alpha(Commons.Color.popups.text, 0.07)
+    visible: row.clickable && !row.overview && !row.big  // all of a big one is not a button
+    opacity: row.hovered ? 1 : 0
+    Behavior on opacity { NumberAnimation { duration: Style.duration(160); easing.type: Easing.OutCubic } }
+  }
+
+  Item {
+    id: top
+    width: parent.width
+    height: Math.max(Style.space(row.replying ? 40 : 48), texts.implicitHeight + Style.space(row.replying ? 10 : 18))
+
+    // Under the buttons, so they take their own clicks.
+    MouseArea {
+      anchors.fill: parent
+      cursorShape: row.clickable && !row.overview && !row.big ? Qt.PointingHandCursor : Qt.ArrowCursor
+      acceptedButtons: Qt.LeftButton | Qt.RightButton
+      onClicked: function(e) {
+        if (!row.clickable) return
+        if (row.kind === "sum") row.otok.toggleAll("", false)
+        else if (e.button === Qt.LeftButton) row.otok.openJob(row.job)
+        else if (row.pr) row.otok.seenPr(row.job)
+        else if (row.alert) row.otok.settle(row.job, false)
+      }
+    }
+    Row {
+      id: faces
+      x: row.inset
+      anchors.verticalCenter: parent.verticalCenter
+      spacing: -Style.space(12)
+      Repeater {
+        model: row.jobs.slice(0, 3)
+        Face {
+          required property var modelData
+          readonly property bool gemini: modelData.group === "Gemini"
+          avatar: modelData.avatar || ""
+          worker: modelData.worker === true
+          sign: row.pr ? "\u{F04C2}" : gemini ? "✦" : "✻"
+          claude: !row.pr && !gemini && row.otok.isClaude(modelData)
+          ink: row.pr ? Commons.Color.popups.text : gemini ? "#74A8C7" : "#D97757"
+        }
+      }
+    }
+    Column {
+      id: texts
+      anchors { left: faces.right; leftMargin: Style.space(11); right: end.left; rightMargin: Style.space(10); verticalCenter: parent.verticalCenter }
+      spacing: Style.space(1)
+      Plain {
+        width: parent.width
+        opacity: row.step(0)
+        transform: Enter {}
+        font.pixelSize: Style.font.body
+        font.bold: true
+        color: row.overview ? row.otok.ink(row.tint) : Commons.Color.popups.text
+        text: {
+          var o = row.otok
+          if (row.kind === "sum") return o.sumTitle(row.jobs)
+          if (row.job.title) return row.job.title
+          if (row.alert) return o.alertTitle(row.job)
+          if (row.kind === "work") return row.job.name + " radi"
+          if (row.kind === "start") return o.startTitle(row.jobs)
+          return o.doneTitle(row.jobs)
+        }
+      }
+      Plain {
+        // Not twice: a question of Claude is all it says.
+        visible: !row.big || row.ask === "" || !!row.job.where || row.ask.replace(/\s+/g, " ").indexOf(String(row.job.text || "").replace(/…$/, "")) !== 0
+        width: parent.width
+        opacity: row.step(1)
+        transform: Enter { n: 1 }
+        font.pixelSize: Style.font.bodySmall
+        color: row.otok.dim(0.8)
+        wrapMode: row.big ? Text.Wrap : Text.NoWrap
+        maximumLineCount: row.overview ? 1 : row.big ? 3 : 1
+        text: row.acting && !row.big ? row.act : row.many || row.kind === "sum" ? row.otok.names(row.jobs) : row.kind === "done" && row.big ? row.otok.doneAbout(row.job) : row.big ? row.job.where || row.job.text
+            : row.kind === "done" ? row.otok.doneText(row.job) : row.kind === "start" ? row.otok.startText(row.job, 40) : row.job.text
+      }
+    }
+    Row {
+      id: end
+      anchors { right: parent.right; rightMargin: Style.space(row.overview ? 5 : 12); verticalCenter: parent.verticalCenter }
+      spacing: Style.space(4)
+      visible: !row.overview || row.busy
+      Plain {
+        readonly property real ran: row.kind === "work" || row.kind === "prwait" ? Math.max(0, row.otok.now - row.job.since) : 0
+        anchors.verticalCenter: parent.verticalCenter
+        elide: Text.ElideNone
+        font.pixelSize: Style.font.bodySmall
+        color: row.alert || row.kind === "prfail" ? row.otok.ink(row.tint) : ran > row.otok.longMs ? row.otok.ink(Commons.Color.warning) : row.otok.dim(0.6)
+        text: row.sending ? "Šaljem…" : row.talked || row.went ? "Poslano" : row.acting && row.big ? row.act
+            : row.kind === "need" ? (row.big || row.replying || row.typing ? "" : "Odgovori") : row.kind === "error" ? (row.big ? "" : "Pogledaj")
+            : row.kind === "prfail" ? "Pogledaj" : row.kind === "work" || row.kind === "prwait" ? row.otok.duration(ran)
+            : ""
+        visible: text !== ""
+        // "Odgovori" is a small button like those in the overview, not underlined words.
+        leftPadding: answerIt.enabled ? Style.space(10) : 0
+        rightPadding: leftPadding
+        Rectangle {
+          z: -1
+          visible: answerIt.enabled
+          anchors { fill: parent; topMargin: -Style.space(4); bottomMargin: -Style.space(4) }
+          radius: height / 2
+          color: Util.alpha(Commons.Color.popups.text, answerIt.containsMouse ? 0.16 : 0.03)
+          border { width: 1; color: Util.alpha(Commons.Color.popups.text, 0.16) }
+          Behavior on color { ColorAnimation { duration: Style.duration(140) } }
+        }
+        MouseArea {
+          id: answerIt
+          anchors { fill: parent; margins: -Style.space(4) }
+          enabled: row.kind === "need" && !row.busy
+          hoverEnabled: enabled
+          cursorShape: Qt.PointingHandCursor
+          onClicked: row.otok.startReply(row.job)
+        }
+      }
+      // Its mark; under the mouse, what can be done to it, in the same place.
+      Rectangle {
+        id: slot
+        readonly property bool offers: row.act !== "" && (row.hovered || row.pinnedHere)
+        width: Style.space(26); height: width; radius: width / 2
+        anchors.verticalCenter: parent.verticalCenter
+        color: Util.alpha(Commons.Color.popups.text, row.acting ? 0.14 : 0)
+        Behavior on color { ColorAnimation { duration: Style.duration(140) } }
+        Item {
+          anchors.fill: parent
+          opacity: slot.offers ? 0 : 1
+          Behavior on opacity { NumberAnimation { duration: Style.duration(160) } }
+          Gauge { visible: row.kind === "limit" || row.kind === "prwait"; pct: row.kind === "prwait" ? 28 : row.job.pct || 0; tint: row.kind === "prwait" ? Commons.Color.warning : row.tint; anchors.centerIn: parent }
+          Ring { visible: row.kind !== "limit" && row.kind !== "prwait"; kind: row.went ? "done" : ({ work: "start", prdone: "done", prfail: "error", sum: row.asksToo ? "need" : "done" })[row.kind] || row.kind; tint: row.tint; live: row.live; wait: row.kind === "done" && !row.big ? 1400 : 120; anchors.centerIn: parent }
+        }
+        Plain {
+          anchors.centerIn: parent
+          opacity: slot.offers ? 1 : 0
+          Behavior on opacity { NumberAnimation { duration: Style.duration(160) } }
+          elide: Text.ElideNone
+          font.pixelSize: Style.font.title
+          color: row.pinnedHere ? Commons.Color.accent : Commons.Color.popups.text
+          text: row.alert ? "\u{F0150}" : row.pinnedHere ? "\u{F0403}" : "\u{F0931}"  // clock, pin, pin outline
+        }
+        MouseArea {
+          id: mark
+          anchors.fill: parent
+          enabled: row.act !== ""
+          hoverEnabled: enabled
+          cursorShape: Qt.PointingHandCursor
+          onClicked: if (row.alert) row.otok.snooze(row.job); else row.otok.pin(row.job)
+        }
+      }
+    }
+  }
+
+  // The answers: offered ones as buttons, or a few words; then whether it went.
+  Column {
+    id: extra
+    visible: row.showExtra
+    opacity: row.step(2)
+    transform: Enter { n: 2 }
+    anchors { top: top.bottom; left: parent.left; leftMargin: row.overview ? Style.space(50) : row.inset; right: parent.right; rightMargin: row.overview ? Style.space(9) : row.inset }
+    spacing: Style.space(row.replying ? 4 : 6)
+    Plain {
+      visible: row.ask !== "" && (row.big || row.replying)
+      width: parent.width
+      font.pixelSize: Style.font.subtitle
+      wrapMode: Text.Wrap
+      maximumLineCount: row.overview && !row.replying ? 3 : 40
+      bottomPadding: Style.space(more.visible || row.replying ? 0 : 4)
+      text: row.ask
+    }
+    Plain {
+      id: more
+      bottomPadding: Style.space(4)
+      visible: row.big && !row.overview && row.said !== "" && row.said !== row.job.text
+      width: parent.width
+      font.pixelSize: Style.font.bodySmall
+      color: row.otok.dim(row.ask !== "" ? 0.65 : 0.85)
+      wrapMode: Text.Wrap
+      maximumLineCount: row.kind === "done" && !row.otok.looking ? 3 : row.kind === "need" ? 40 : 14
+      text: row.said
+    }
+    Column {
+      width: parent.width
+      spacing: Style.space(3)
+      visible: row.replying && !row.typing
+      Repeater {
+        model: row.replying && !row.typing ? (row.own ? [row.picked] : row.options) : []
+        Answer {
+          required property var modelData
+          required index
+          width: parent.width
+          text: modelData
+          note: row.own ? "" : (row.job.notes || [])[index] || ""
+          best: !row.own && row.job.best === index
+          number: row.otok.keys && !row.own ? index + 1 : ""
+          tint: row.tint
+          filledInk: row.otok.filledInk
+          from: main.width
+          arrives: row.arrives()
+          enabled: !row.busy
+          picked: row.busy && modelData === row.picked
+          onClicked: row.otok.click(row.job, modelData)
+        }
+      }
+      // Not answers: as a pair of their own under them.
+      Row {
+        id: others
+        visible: !row.own
+        topPadding: Style.space(2)
+        width: parent.width
+        spacing: Style.space(4)
+        enabled: !row.busy
+        Chip { width: (others.width - others.spacing) / 2; height: Style.space(26); number: row.otok.keys ? row.options.length + 1 : ""; text: "Drugo…"; onClicked: row.otok.startTyping(row.job) }
+        Chip { width: (others.width - others.spacing) / 2; height: Style.space(26); text: row.openText; onClicked: row.otok.openJob(row.job) }
+      }
+    }
+    Field {
+      visible: row.typing
+      lit: true
+      tint: row.tint
+      TextInput {
+        id: field
+        anchors { fill: parent; leftMargin: Style.space(12); rightMargin: Style.space(12) }
+        verticalAlignment: TextInput.AlignVCenter
+        font.family: Style.font.family
+        font.pixelSize: Style.font.bodySmall
+        color: Commons.Color.popups.text
+        selectionColor: Util.alpha(row.tint, 0.4)
+        clip: true
+        maximumLength: 2000
+        readOnly: row.sending
+        // Focus comes with the keyboard the island takes for typing.
+        onVisibleChanged: { if (visible) { text = ""; forceActiveFocus() } }
+        onActiveFocusChanged: row.otok.keyed = activeFocus
+        onTextChanged: if (row.typing) row.otok.typed = text
+        Keys.onReturnPressed: row.otok.answer(row.to, text)
+        Keys.onEnterPressed: row.otok.answer(row.to, text)
+        Keys.onEscapePressed: row.otok.leaveField(text)
+        Plain {
+          anchors.verticalCenter: parent.verticalCenter
+          visible: field.text === ""
+          font.pixelSize: Style.font.bodySmall
+          color: row.otok.dim(0.65)
+          text: "Odgovor, Enter šalje, Esc odustaje"
+        }
+      }
+    }
+    // The one thing to do here. For a question it turns into the answers.
+    Row {
+      visible: row.big && !row.replying && !row.typing && !row.busy && !row.talked
+      spacing: Style.space(6)
+      Rectangle {
+        id: main
+        readonly property bool strong: row.alert
+        readonly property color ink: strong ? row.otok.filledInk : Commons.Color.popups.text
+        // In the overview every question's buttons start on one line, whatever its first one says (Damir 7.12.2026.).
+        width: Math.max(mainRow.implicitWidth + Style.space(26), row.overview && row.kind === "need" ? widest.implicitWidth + Style.space(26) : 0)
+        height: Style.space(30)
+        Row {
+          id: widest  // the longest it says, measured like mainRow
+          visible: false
+          spacing: Style.space(7)
+          Plain { elide: Text.ElideNone; font.pixelSize: Style.font.body; text: "\u{F0365}" }
+          Plain { elide: Text.ElideNone; font.pixelSize: Style.font.bodySmall; font.bold: true; text: "Otvori chat" }
+        }
+        radius: height / 2
+        color: strong ? (mainMouse.containsMouse ? Qt.lighter(row.tint, 1.15) : row.tint) : Util.alpha(Commons.Color.popups.text, mainMouse.containsMouse ? 0.16 : 0.09)
+        scale: mainMouse.pressed ? 0.96 : 1
+        Behavior on color { ColorAnimation { duration: Style.duration(140) } }
+        Behavior on scale { NumberAnimation { duration: Style.duration(120); easing.type: Easing.OutCubic } }
+        Row {
+          id: mainRow
+          anchors.centerIn: parent
+          spacing: Style.space(7)
+          Plain {
+            anchors.verticalCenter: parent.verticalCenter
+            elide: Text.ElideNone
+            font.pixelSize: Style.font.body
+            color: main.ink
+            text: row.kind === "need" || row.talks ? "\u{F0365}" : row.kind === "error" ? "\u{F05D6}" : "\u{F0054}"
+            // It leans towards the words under the mouse.
+            transform: Translate { x: mainMouse.containsMouse ? Style.space(2) : 0; Behavior on x { NumberAnimation { duration: Style.duration(160); easing.type: Easing.OutCubic } } }
+          }
+          Plain {
+            anchors.verticalCenter: parent.verticalCenter
+            elide: Text.ElideNone
+            font.pixelSize: Style.font.bodySmall
+            font.bold: main.strong
+            color: main.ink
+            text: row.talks ? "Odgovori" : row.kind === "need" ? (row.answerable ? "Odgovori" : row.openText) : row.kind === "error" ? "Pogledaj" : row.openText
+          }
+        }
+        MouseArea {
+          id: mainMouse
+          anchors.fill: parent
+          hoverEnabled: true
+          cursorShape: Qt.PointingHandCursor
+          onClicked: if (row.kind === "need" || row.talks) row.otok.startReply(row.to); else row.otok.openJob(row.job)
+        }
+      }
+      Chip { visible: row.talks; height: main.height; pad: Style.space(13); text: row.openText; onClicked: row.otok.openJob(row.job) }
+      Chip {
+        visible: row.kind === "done" && !row.many && row.said !== ""
+        height: main.height; pad: Style.space(13)
+        text: copied.running ? "Kopirano" : row.talks ? "Kopiraj" : "Kopiraj sažetak"
+        onClicked: { row.otok.copy(row.job); copied.restart() }
+        Timer { id: copied; interval: 2000 }
+      }
+      Chip { visible: row.overview; height: main.height; pad: Style.space(13); text: "Za 10 min"; onClicked: row.otok.snooze(row.job) }
+      Chip { visible: row.overview; height: main.height; pad: Style.space(13); text: "Pročitano"; ink: row.otok.dim(0.7); onClicked: row.otok.settle(row.job, false) }
+    }
+    Plain {
+      visible: row.reply !== "" && !row.busy
+      width: parent.width
+      font.pixelSize: Style.font.bodySmall
+      color: row.otok.ink(Commons.Color.urgent)
+      text: "Nije poslano: " + row.reply
+    }
+  }
+}

@@ -1,0 +1,448 @@
+import QtQuick
+import Quickshell
+import Quickshell.Hyprland
+import Quickshell.Wayland
+import qs.Commons
+import qs.Commons as Commons
+
+// The open island. Each screen has one, and it shows on the screen Damir works on (otok.at). The window is
+// always there: making and destroying one for every event may be what froze the bar (Pregled, 7.12.2026.).
+// The clock always stays (Damir, 6.12.2026.): the
+// island drips from its capsule and goes back into it (Drop.qml). Without the clock's capsule, or
+// with animations off, it fades in and out.
+PanelWindow {
+  id: win
+  required property var otok
+  required property var modelData  // its screen
+  readonly property bool wanted: !!otok.shown && otok.at === modelData.name
+  property bool up: false  // open, or on its way there or back
+  property bool out: false  // open shape (true) or start/end shape
+  // Kept while closing, so the rows do not vanish before the island does.
+  property var rows: []
+  property var fresh: ({})  // id -> the same row with what is new in it, so that its item can stay
+  property int more: 0
+  property bool listed: false  // the rows are of the list of all
+  property bool limited: false  // and the limits come after them
+  property bool all: false  // the overview
+  property bool before: false  // the recording and reminders
+  property var mini: null  // the clock's capsule on this screen
+  property bool drips: false  // it comes out of the clock's capsule
+  property real flow: 0  // how far: 0 in the capsule, 800 the card
+  property point spout: Qt.point(0, 0)
+  function findSpout() { if (drips && mini && mini.withClock) spout = mini.spout() }  // the capsule stretches meanwhile
+  onFlowChanged: findSpout()
+  property bool drawn: false  // laid out, so from now on it moves
+
+  readonly property string lead: rows.length ? rows[0].kind : ""
+  readonly property bool asks: lead === "need" || lead === "error" || (lead === "sum" && rows[0].jobs[0].ms === undefined)
+  readonly property bool alarm: asks || lead === "prfail" || (lead === "limit" && rows[0].jobs[0].critical === true)
+  readonly property color tone: asks ? otok.waitColor : Commons.Color.urgent
+  // The same glass as the system's popups, their color and how see-through (Damir, 7.12.2026.): Hyprland blurs
+  // what is behind it, within its shape (ignore_alpha of damir-otok in hyprland.lua). Only while it is open:
+  // blur all the time costs 5 W. Under 0.5 there would be no blur.
+  readonly property color ground: Commons.Color.popups.background
+  readonly property real glass: Math.max(0.55, ground.a)
+  readonly property color edge: alarm ? otok.edgeOf(tone) : otok.edge
+
+  BackgroundEffect.blurRegion: Region { item: win.up ? behind : null }
+  Item { id: behind; x: pill.x; width: pill.width; height: pill.y + pill.height }
+
+  screen: modelData
+  // Not over fullscreen, which then goes to the screen directly.
+  visible: !otok.locked && !otok.full(Hyprland.monitorFor(modelData))
+  color: "transparent"
+  anchors { top: true; left: true; right: true }
+  // Room for 8 rows with answers open; the empty part lets clicks through (mask).
+  implicitHeight: Style.space(960)
+  exclusionMode: ExclusionMode.Ignore
+  WlrLayershell.layer: WlrLayer.Overlay
+  // The keyboard only while Damir types an answer here. Exclusive: OnDemand gives it straight
+  // back to the window under the mouse (tried 6.12.2026.). It ends with Enter, Esc, the island
+  // closing, the mouse away from an empty field, or a while without typing (Service.qml).
+  readonly property bool typing: (otok.typingKey !== "" || otok.keys) && wanted
+  WlrLayershell.keyboardFocus: typing ? WlrKeyboardFocus.Exclusive : WlrKeyboardFocus.None
+  onTypingChanged: if (!typing) otok.keyed = false
+  WlrLayershell.namespace: "damir-otok"
+  // A drop that comes by itself does not take clicks yet.
+  readonly property bool solid: out && (!drips || flow > 640 || !otok.soft)
+  mask: Region { item: win.solid ? pill : null }
+
+  function findHome() {
+    mini = otok.miniOn(modelData.name)
+    drips = !!mini && !Style.reduceMotion && mini.spout().y < pill.openY
+    findSpout()
+  }
+  // Not under Damir's hands: new rows would empty the field he types in, unless that is the one for a message.
+  function refill() { if (wanted && (otok.typingKey === "" || otok.typingKey === otok.newKey) && (otok.shown.k === "alert" || otok.browsing)) fill() }
+  property var filled: null  // what the rows are of
+  function take() { if (!wanted || filled === otok.shown) return false; fill(); return true }
+  function fill() {
+    var s = otok.shown
+    if (!s) return
+    var same = filled === s, l, most = 3
+    filled = s
+    listed = s.k === "list"
+    before = s.k === "live"
+    limited = listed && !otok.looking
+    if (all !== (s.k === "all")) { rows = []; all = !all; rowsShown = 0 }  // the new words come in as it changes its width
+    if (all) {
+      var last = otok.wait.slice(-2).reverse()
+      if (otok.asked && last.indexOf(otok.asked) < 0) last = [otok.asked, last[0]]  // the one Damir is answering stays
+      var asks = last.map(function(j) { return { kind: j.kind, jobs: [j] } })
+      var works = otok.busy.slice(0, 4 - asks.length).map(function(j) { return { kind: "work", jobs: [j] } })
+      l = asks.concat(works)
+      more = otok.wait.length + otok.busy.length - l.length
+    } else {
+      if (listed) { l = otok.listRows(); most = 8 }
+      else if (before) l = []
+      else if (s.k === "alert") l = otok.wait.slice().reverse().map(function(j) { return { kind: j.kind, jobs: [j], big: true } })
+      else if (s.k === "limit" || s.k === "pr") l = s.jobs.map(function(j) { return { kind: j.kind, jobs: [j] } })
+      else l = [{ kind: s.k, jobs: s.jobs, big: s.k === "done" && s.jobs.length === 1 && !!s.jobs[0].said }]
+    }
+    // A question with its answers open stays where it is: what is new comes under it, never between
+    // the mouse and its buttons.
+    if (otok.replyKey !== "" && rows.some(function(r) { return r.jobs[0].key === otok.replyKey })) {
+      var was = rows.map(function(r) { return r.jobs[0].key })
+      var pos = function(r) { var i = was.indexOf(r.jobs[0].key); return i < 0 ? was.length : i }
+      l = l.map(function(r, i) { return [pos(r), i, r] }).sort(function(a, b) { return a[0] - b[0] || a[1] - b[1] }).map(function(x) { return x[2] })
+    }
+    if (!all) {
+      more = Math.max(0, l.length - most)
+      l = l.slice(0, most)
+    }
+    // The same rows with news in them stay as they are, also under the mouse.
+    var f = {}
+    l.forEach(function(r) { r.id = r.kind + (r.big ? "!" : "") + r.jobs.map(function(j) { return j.key }).join(); f[r.id] = r })
+    if (!same || l.length !== rows.length || l.some(function(r, i) { return r.id !== win.rows[i].id })) {
+      // A row that moved up under the mouse takes no click at once.
+      if (rows.length && l.length && l[0].id !== rows[0].id) { otok.moved(); scroll.contentY = 0 }
+      else if (!rows.length) scroll.contentY = 0
+      fresh = ({}); rows = l
+    } else fresh = f
+    if (otok.peeking && !rows.some(function(r) { return r.jobs.some(function(j) { return j.key === otok.peekJob.key }) })) otok.unpeek()
+  }
+  Connections {
+    target: win.otok
+    function onShownChanged() { if (win.take() && win.out) { win.arrive(); if (pour.running) win.drip() } }  // a click hurries a drop on its way
+    function onWaitChanged() { Qt.callLater(win.refill) }
+    function onActiveChanged() { Qt.callLater(win.refill) }
+    function onPrsChanged() { Qt.callLater(win.refill) }
+    function onTypingKeyChanged() { Qt.callLater(win.refill) }
+  }
+  onWantedChanged: {
+    if (wanted) {
+      gone.stop()
+      take()  // before it arrives: its color is of its rows
+      if (up) { rehome(); drawn = true; if (out) arrive(); else out = true; return }
+      findHome()
+      up = true
+      grow.restart()
+    } else if (up) goHome()
+  }
+  // The clock may have come or gone meanwhile.
+  function rehome() {
+    var dripped = drips
+    findHome()
+    if (dripped !== drips) { pour.stop(); drain.stop(); flow = drips && out ? 800 : 0 }
+  }
+  function goHome() {
+    var whole = !drips || flow >= 800
+    rehome()
+    if (!out || (!drips && !whole)) { up = false; return }  // no card yet that could go
+    out = false
+    gone.interval = drips ? drain.duration + 80 : Style.duration(120) + 20
+    gone.restart()
+  }
+  // Its rows are laid out, and the window is there (fullscreen may just have ended), before the shape starts to move.
+  Timer { id: grow; interval: 50; onTriggered: if (win.backingWindowVisible) { win.drawn = true; win.out = true } }
+  onBackingWindowVisibleChanged: if (backingWindowVisible && up && wanted) grow.restart()
+  Timer { id: gone; onTriggered: win.up = false }
+
+  // Out and back, from wherever it is.
+  NumberAnimation { id: pour; target: win; property: "flow"; to: 800 }
+  NumberAnimation { id: drain; target: win; property: "flow"; to: 0 }
+  readonly property real pace: otok.soft ? 1.4 : 0.55  // ms for each step of `flow`
+  function drip() {
+    pour.stop()
+    drain.stop()
+    if (!drips) return
+    if (out) {
+      pour.duration = (800 - flow) * pace
+      pour.start()
+    } else {
+      drain.duration = flow * pace * 0.9  // home a little faster
+      drain.start()
+    }
+  }
+
+  property real rowsShown: 0
+  property real come: 1  // an event's lines, one after the other
+  property int dry: 0  // the words wait until the drop is wide enough
+  component Fade: NumberAnimation { target: win; property: "rowsShown"; easing.type: Easing.OutCubic }
+  ParallelAnimation {
+    id: leave
+    SequentialAnimation {
+      PropertyAction { target: win; property: "come"; value: win.otok.soft ? 0 : 1 }
+      PauseAnimation { duration: win.dry }
+      NumberAnimation { target: win; property: "come"; to: 1; duration: Style.duration(win.otok.soft ? 560 : 0) }
+    }
+    SequentialAnimation {
+      PauseAnimation { duration: Style.duration(win.dry || 60) }
+      Fade { to: 1; duration: Style.duration(win.dry ? 120 : 180) }
+    }
+  }
+  Fade { id: comeHome; to: 0; duration: Style.duration(90) }
+  function arrive() {
+    comeHome.stop()
+    wash.stop()
+    dry = drips ? Math.max(0, 720 - flow) * pace : 0
+    leave.restart()
+    if (otok.soft && alarm && !Style.reduceMotion) wash.restart()
+  }
+  onOutChanged: {
+    if (out) arrive(); else { leave.stop(); wash.stop(); comeHome.start() }
+    drip()
+  }
+  onDrawnChanged: if (drawn) Qt.callLater(otok.opened)
+
+  Drop {
+    id: drop
+    readonly property real part: card(at)
+    function blend(a, b) { return Qt.rgba(mix(a.r, b.r, part), mix(a.g, b.g, part), mix(a.b, b.b, part), 1) }
+    at: win.drips ? win.flow : 0
+    x: mix(win.spout.x, win.width / 2, part)
+    rootY: win.spout.y
+    cardY: pill.y + 0.5
+    half: (pill.width - 1) / 2
+    tall: pill.height - 1
+    // Solid while it hangs on the capsule, which is solid too; glass once it is a ball.
+    fill: Util.alpha(win.ground, mix(1, win.glass, Math.max(0, Math.min(1, (at - 300) / 200))))
+    edge: blend(win.mini ? win.mini.edge : win.edge, win.edge)
+  }
+
+  FilmDrop {
+    at: win.otok.filmAt === win.modelData.name ? win.otok.filmFlow : 0
+    blinks: visible && win.otok.filmBlinks
+    x: win.otok.filmSpout.x
+    rootY: win.otok.filmSpout.y
+    edge: win.otok.face.edge
+  }
+
+  // The keyboard while no field has it (Service.qml, "by keyboard").
+  Item {
+    focus: true
+    readonly property bool mine: win.typing && win.otok.typingKey === ""
+    onMineChanged: if (mine) forceActiveFocus()
+    Keys.onPressed: function(e) {
+      if (e.key === Qt.Key_Escape && win.typing) { e.accepted = true; win.otok.giveUp(); return }
+      if (!mine || e.isAutoRepeat) return
+      var n = "123456".indexOf(e.text)
+      if (e.key === Qt.Key_Tab && win.otok.bots.length) win.otok.startNew()
+      else if (e.text !== "" && n >= 0) win.otok.pick(n + 1)
+      else return
+      e.accepted = true
+    }
+  }
+
+  Rectangle {
+    id: pill
+    // The drop draws the card until it is whole.
+    readonly property bool wet: win.drips && win.flow < 800
+    // A question with much to read: a wider card, so that it stays low (Damir, 7.12.2026.).
+    readonly property bool wordy: win.rows.some(function(r) {
+      var j = r.jobs[0]
+      return r === win.rows[0] && r.big === true && r.kind === "need" && [j.ask || "", j.said || ""].concat(j.options || [], j.notes || []).join("").length > 450
+    })
+    readonly property real rowsWidth: Style.space(wordy ? 600 : 360)
+    readonly property real openWidth: win.all ? (overview.item ? overview.item.wanted : Style.space(720)) : rowsWidth
+    readonly property real openY: Style.bar.sizeHorizontal + Style.space(6)
+    // Never past the bottom of the screen: what does not fit is scrolled.
+    readonly property real mostHeight: Math.min(win.height, win.modelData.height) - openY - Style.space(24)
+    readonly property real openHeight: Math.max(Style.space(48), Math.min(win.all ? overview.height : rowsColumn.implicitHeight, mostHeight))
+    readonly property int fade: Style.duration(win.out ? 180 : 120)
+
+    x: Math.round((win.width - width) / 2)
+    y: openY - (win.out || win.drips ? 0 : Style.space(6))
+    width: openWidth
+    height: openHeight
+    radius: Style.space(24)
+    scale: win.out || win.drips ? 1 : 0.97
+    opacity: win.up && (win.out || win.drips) ? 1 : 0
+    clip: true
+    color: wet ? "transparent" : Util.alpha(win.ground, win.glass)
+    border.width: wet ? 0 : 1
+    border.color: win.edge
+
+    // Moves only between its shapes, never while it is being laid out.
+    readonly property bool moving: win.drawn
+    component Morph: NumberAnimation { duration: pill.fade; easing.type: Easing.Bezier; easing.bezierCurve: Style.easeOut }
+    Behavior on y { enabled: pill.moving; Morph {} }
+    // Its size springs: calmly for an event, quicker for what Damir does himself.
+    component Spring: SpringAnimation { spring: win.otok.soft ? 3 : 5; damping: win.otok.soft ? 0.3 : 0.38; epsilon: 0.25 }  // the same two as BarWidget.qml
+    Behavior on width { enabled: pill.moving && !Style.reduceMotion; Spring {} }
+    Behavior on height { enabled: pill.moving && !Style.reduceMotion; Spring {} }
+    Behavior on scale { enabled: pill.moving; Morph {} }
+    Behavior on opacity { enabled: pill.moving; Morph {} }
+
+    // The color goes through once when something needs Damir or failed.
+    Rectangle {
+      id: wave
+      property real part: 1
+      x: 1; y: 1
+      width: Math.max(0, pill.width - 2) * part; height: pill.height - 2
+      radius: pill.radius - 1
+      color: win.tone
+      visible: wash.running
+    }
+    SequentialAnimation {
+      id: wash
+      PropertyAction { target: wave; property: "part"; value: 0 }
+      PauseAnimation { duration: win.dry ? win.dry + 80 : 0 }
+      PropertyAction { target: wave; property: "opacity"; value: 0.25 }
+      NumberAnimation { target: wave; property: "part"; from: 0; to: 1; duration: Style.duration(400); easing.type: Easing.OutCubic }
+      NumberAnimation { target: wave; property: "opacity"; to: 0; duration: Style.duration(500); easing.type: Easing.OutCubic }
+    }
+
+    Flickable {
+      id: scroll
+      anchors.fill: parent
+      contentWidth: width
+      contentHeight: win.all ? overview.height : rowsColumn.implicitHeight
+      readonly property bool over: contentHeight > pill.mostHeight + 1
+      interactive: over
+      boundsBehavior: Flickable.StopAtBounds
+      onContentHeightChanged: returnToBounds()
+    Loader {
+      id: overview
+      active: win.all && win.up
+      x: Math.round((scroll.width - width) / 2)
+      width: item ? item.wanted : Style.space(720)
+      opacity: win.rowsShown
+      sourceComponent: Overview { otok: win.otok; rows: win.rows; fresh: win.fresh; more: win.more; live: win.up }
+    }
+    Column {
+      visible: !win.all
+      id: rowsColumn
+      x: Math.round((scroll.width - width) / 2)
+      width: pill.rowsWidth
+      opacity: win.rowsShown
+      // Away from the round corners, unless it is one line.
+      readonly property bool tall: win.rows.length !== 1 || win.rows[0].big === true || win.limited
+      topPadding: Style.space(tall ? 5 : 0)
+      bottomPadding: topPadding
+      Loader { active: win.before; visible: active; width: parent.width; sourceComponent: LiveRows { otok: win.otok; inset: Style.space(16) } }
+      Loader { active: win.limited && !!win.otok.music; visible: active; width: parent.width; sourceComponent: Music { otok: win.otok } }
+      // Rows that stay slide to their new place; only a new one fades in (Pomocnik 9.12.2026., Apple's HIG).
+      move: Transition { enabled: !Style.reduceMotion && keyedRows.moving; NumberAnimation { properties: "y"; duration: Style.duration(220); easing.type: Easing.OutCubic } }
+      add: Transition { enabled: !Style.reduceMotion; NumberAnimation { property: "opacity"; from: 0; to: 1; duration: Style.duration(220); easing.type: Easing.OutCubic } }
+      KeyedModel { id: keyedRows; source: win.all ? [] : win.rows }
+      Repeater {
+        id: list
+        model: keyedRows
+        IslandRow {
+          required property string rid
+          readonly property var modelData: keyedRows.row(rid) || ({ id: rid, kind: "work", jobs: [{}] })
+          width: rowsColumn.width
+          inset: Style.space(16)  // in one line with the limits, and the same in every card (Dizajner 9.12.2026.)
+          otok: win.otok; live: win.up; come: win.come
+          kind: modelData.kind; big: modelData.big === true
+          jobs: (win.fresh[modelData.id] || modelData).jobs
+        }
+      }
+      Plain {
+        visible: win.more > 0
+        width: parent.width
+        height: Style.space(22)
+        horizontalAlignment: Text.AlignHCenter
+        verticalAlignment: Text.AlignVCenter
+        font.pixelSize: Style.font.bodySmall
+        color: win.otok.dim(0.6)
+        text: "još " + win.more
+      }
+      // In the list of all: clear every question and error at once.
+      Item {
+        visible: win.listed && win.otok.wait.length > 1 && (!win.otok.looking || !!win.otok.lookJob)
+        width: parent.width
+        height: Style.space(34)
+        Chip { anchors.centerIn: parent; text: "Sve pročitano"; onClicked: win.otok.settleAll() }
+      }
+      LimitsRow { visible: win.limited && win.otok.limits.length > 0; width: parent.width; otok: win.otok }
+      // What the job under the mouse said last. Always as high, so nothing jumps from row to row.
+      Item {
+        visible: win.otok.peeking
+        width: parent.width
+        height: Style.space(84)
+        Rectangle { x: Style.space(16); width: parent.width - 2 * x; height: 1; color: Util.alpha(Commons.Color.popups.text, 0.12) }
+        Plain { id: lastWord; x: Style.space(16); y: Style.space(9); font.pixelSize: Style.font.bodySmall; color: win.otok.dim(0.65); text: "Zadnja poruka" }
+        Plain {
+          id: said
+          anchors { top: lastWord.bottom; topMargin: Style.space(2) }
+          x: Style.space(16)
+          width: parent.width - 2 * x
+          font.pixelSize: Style.font.bodySmall
+          color: win.otok.dim(0.9)
+          wrapMode: Text.Wrap
+          maximumLineCount: 3
+          text: win.otok.peekJob ? win.otok.peekJob.said || "Još nema poruke" : ""
+          Behavior on text {
+            enabled: win.otok.peeking
+            SequentialAnimation {
+              NumberAnimation { target: said; property: "opacity"; to: 0; duration: Style.duration(100) }
+              PropertyAction {}
+              NumberAnimation { target: said; property: "opacity"; to: 1; duration: Style.duration(140) }
+            }
+          }
+        }
+      }
+    }
+    }
+    // A long question: its two buttons stay in view while they are further down, over a fade that
+    // says there is more.
+    Column {
+      id: stuck
+      readonly property var first: list.count ? list.itemAt(0) : null
+      readonly property var job: win.rows.length ? win.rows[0].jobs[0] : null
+      readonly property color solidGround: Qt.rgba(win.ground.r, win.ground.g, win.ground.b, 1)
+      visible: scroll.over && !win.all && !!first && !!job && win.otok.replyKey === job.key && win.otok.typingKey === ""
+          && scroll.contentY + scroll.height < first.y + first.height - Style.space(8)
+      anchors { left: parent.left; right: parent.right; bottom: parent.bottom; margins: 1 }
+      Rectangle { width: parent.width; height: Style.space(34); gradient: Gradient { GradientStop { position: 0; color: Util.alpha(win.ground, 0) } GradientStop { position: 1; color: stuck.solidGround } } }
+      Rectangle {
+        width: parent.width; height: Style.space(40); color: stuck.solidGround
+        bottomLeftRadius: pill.radius - 1; bottomRightRadius: pill.radius - 1
+        Row {
+          x: Style.space(16); y: Style.space(4); spacing: Style.space(4)
+          readonly property real half: (parent.width - 2 * x - spacing) / 2
+          Chip { width: parent.half; height: Style.space(26); number: win.otok.keys && stuck.job ? (stuck.job.options || []).length + 1 : ""; text: "Drugo…"; onClicked: { win.otok.startTyping(stuck.job); toEnd.restart() } }
+          Chip { width: parent.half; height: Style.space(26); text: "Otvori chat"; onClicked: win.otok.openJob(stuck.job) }
+        }
+      }
+    }
+    // The field for his own words is at the end.
+    Timer { id: toEnd; interval: 300; onTriggered: scroll.contentY = Math.max(0, scroll.contentHeight - scroll.height) }
+    // Where in a long card one is.
+    Rectangle {
+      visible: scroll.over
+      anchors { right: parent.right; rightMargin: Style.space(5) }
+      width: Style.space(3)
+      radius: width / 2
+      y: Style.space(20) + scroll.visibleArea.yPosition * (pill.height - Style.space(40))
+      height: scroll.visibleArea.heightRatio * (pill.height - Style.space(40))
+      color: Util.alpha(Commons.Color.popups.text, 0.35)
+    }
+    HoverHandler {
+      // The mouse may be there since before the island closed and opened again: then only its move tells.
+      function tell() { if (win.wanted) win.otok.hovered = hovered && win.out }
+      onHoveredChanged: tell()
+      onPointChanged: if (hovered) tell()
+    }
+  }
+  onUpChanged: {
+    if (up) return
+    out = false
+    ;[grow, gone, wash, leave, comeHome, pour, drain].forEach(function(a) { a.stop() })
+    flow = 0
+    rowsShown = 0
+    drawn = false
+  }
+}

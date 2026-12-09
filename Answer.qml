@@ -1,0 +1,110 @@
+import QtQuick
+import qs.Commons
+import qs.Commons as Commons
+
+// One offered answer: as wide as the card, all of them under each other; a long one takes more lines.
+// A number before it (the key that picks it), a line about it
+// under it, and a mark on the advised one (Damir, 7.12.2026.).
+// Right after "Odgovori" that button widens into the first one and the others come under it.
+Rectangle {
+  id: answer
+  property string text
+  property string number: ""  // the key that picks it
+  property int index: 0
+  property string note: ""
+  property bool best: false
+  property bool picked: false
+  property color tint
+  property color filledInk: Qt.rgba(Commons.Color.popups.background.r, Commons.Color.popups.background.g, Commons.Color.popups.background.b, 1)  // words on it when it is lit (Service.filledInk)
+  property real from: width  // how wide the button was
+  property bool arrives: false
+  scale: mouse.pressed ? 0.98 : 1  // gives a little under the click, like Chip
+  Behavior on scale { NumberAnimation { duration: Style.duration(120); easing.type: Easing.OutCubic } }
+  property real come: 1
+  readonly property real glow: picked ? 1 : index === 0 ? 1 - come : 0
+  readonly property bool lit: picked || glow > 0.5
+  signal clicked()
+  height: Math.max(Style.space(28), words.implicitHeight + Style.space(8))
+  radius: Style.space(13)
+  color: "transparent"
+  opacity: (index === 0 ? 1 : come) * (enabled || picked ? 1 : 0.4)
+  transform: Translate { y: answer.index === 0 ? 0 : -Style.space(8) * (1 - answer.come) }
+  Component.onCompleted: if (arrives) { come = 0; arrive.start() }
+  SequentialAnimation {
+    id: arrive
+    PauseAnimation { duration: Style.duration(50 * answer.index) }
+    NumberAnimation { target: answer; property: "come"; to: 1; duration: Style.duration(280); easing.type: Easing.OutCubic }
+  }
+  Rectangle {
+    width: answer.index === 0 ? answer.from + (answer.width - answer.from) * answer.come : answer.width
+    height: parent.height
+    radius: answer.radius
+    color: Qt.tint(Util.alpha(Commons.Color.popups.text, mouse.containsMouse ? 0.16 : 0.03), Util.alpha(answer.tint, answer.glow))
+    Behavior on color { ColorAnimation { duration: Style.duration(140) } }  // like Chip
+    border.width: 1
+    border.color: Util.alpha(Commons.Color.popups.text, 0.11)
+  }
+  Rectangle {
+    x: Style.space(5)
+    // Beside the title, however much is under it.
+    y: words.y + (head.height - height) / 2
+    width: Style.space(16)
+    height: width
+    radius: width / 2
+    color: Util.alpha(words.ink, 0.12)
+    opacity: answer.come
+    Plain {
+      anchors.centerIn: parent
+      font.pixelSize: Style.font.caption
+      font.bold: true
+      color: words.ink
+      text: answer.number !== "" ? answer.number : String(answer.index + 1)  // the key that picks it, also when the keyboard is off
+    }
+  }
+  Column {
+    id: words
+    readonly property color ink: answer.lit ? answer.filledInk : Commons.Color.popups.text
+    x: Style.space(28)
+    anchors.verticalCenter: parent.verticalCenter
+    width: parent.width - x - Style.space(9)
+    spacing: 0
+    opacity: answer.come * answer.come
+    Item {
+      id: head
+      width: parent.width
+      height: Math.max(title.implicitHeight, mark.visible ? mark.height : 0)
+      Plain {
+        id: title
+        anchors.verticalCenter: parent.verticalCenter
+        width: parent.width - (mark.visible ? mark.width + Style.space(8) : 0)
+        font.pixelSize: Style.font.bodySmall
+        font.bold: answer.note !== ""
+        color: words.ink
+        wrapMode: Text.Wrap
+        maximumLineCount: 8
+        text: answer.text
+      }
+      Rectangle {
+        id: mark
+        visible: answer.best
+        anchors { right: parent.right; verticalCenter: parent.verticalCenter }
+        width: advised.implicitWidth + Style.space(12)
+        height: advised.implicitHeight
+        radius: height / 2
+        color: Util.alpha(answer.lit ? words.ink : answer.tint, answer.lit ? 0.12 : 0.22)
+        Plain { id: advised; anchors.centerIn: parent; font.pixelSize: Style.font.caption; color: words.ink; text: "Preporučeno" }
+      }
+    }
+    Plain {
+      visible: answer.note !== ""
+      width: parent.width
+      font.pixelSize: Style.font.caption
+      color: words.ink
+      opacity: 0.9  // small letters on glass: at 0.82 they read badly (Dizajner 9.12.2026.)
+      wrapMode: Text.Wrap
+      maximumLineCount: 20
+      text: answer.note
+    }
+  }
+  MouseArea { id: mouse; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: answer.clicked() }
+}

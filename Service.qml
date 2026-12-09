@@ -1,0 +1,952 @@
+import QtQuick
+import Quickshell
+import Quickshell.Hyprland
+import Quickshell.Io
+import Quickshell.Services.Mpris
+import Quickshell.Wayland
+import qs.Commons
+import qs.Commons as Commons
+
+// What the island shows and when. One copy for all monitors: watch.py reports what
+// happens in Orca, Island.qml draws the open island, BarWidget.qml the small one.
+Item {
+  id: root
+  property var shell: null
+  property var manifest: null
+
+  // Text less strong than the rest, and text in a color. In a light theme both are darker, or they are too weak to read.
+  readonly property bool light: Commons.Color.background.hslLightness > 0.5
+  // Words on a button filled with a color: dark on a dark theme, white on a light one, the same everywhere.
+  // Solid: the popup background carries the theme's see-through (background-alpha).
+  readonly property color filledInk: light ? "#FFFFFF" : Qt.rgba(Commons.Color.popups.background.r, Commons.Color.popups.background.g, Commons.Color.popups.background.b, 1)
+  function dim(part) { return Util.alpha(Commons.Color.popups.text, light ? Math.max(0.9, part) : part) }
+  function ink(color) { return light ? Qt.darker(color, 1.7) : color }
+
+  // Red-yellow "needs Damir", the same as the ✻ of damir.claude-sesije.
+  readonly property color attention: "#FF5A1F"
+  readonly property var holdMs: ({ start: 6000, done: 8000, pr: 7000, limit: 8000, alert: 10000, sum: 10000, list: 10000, live: 10000, all: 15000 })
+  readonly property var rank: ({ start: 1, done: 2, pr: 3, limit: 4, alert: 5, sum: 5, list: 6, live: 6, all: 6 })
+
+  property var active: []
+  property var wait: []       // needs Damir, until he clicks it or answers in Orca
+  property var shown: null    // { k, jobs } while the island is open
+  property var pending: ({})  // k -> { jobs, at }
+  property var buffer: []
+  property var told: ({})     // keys that already had a notification
+  property double since: 0
+  property int hold: 0
+  property bool hovered: false
+  property bool demo: false
+  readonly property bool waitIsError: wait.length > 0 && wait.every(function(j) { return j.kind === "error" })
+  readonly property color waitColor: waitIsError ? Commons.Color.urgent : attention
+
+  function plural(n, one, few, many) {
+    if (n % 10 === 1 && n % 100 !== 11) return one
+    return n % 10 > 1 && n % 10 < 5 && (n % 100 < 12 || n % 100 > 14) ? few : many
+  }
+  function needText(n) { return n + " te " + plural(n, "treba", "trebaju", "treba") }
+  function doneTitle(jobs) {
+    var n = jobs.length
+    return n > 1 ? n + " " + plural(n, "posao je gotov", "posla su gotova", "poslova je gotovo") : jobs[0].name + " je gotov"
+  }
+  function startTitle(jobs) {
+    var n = jobs.length
+    return n > 1 ? n + " " + plural(n, "posao je počeo", "posla su počela", "poslova je počelo") : jobs[0].name + " je počeo"
+  }
+  function alertTitle(j) { return j.name + (j.kind === "error" ? " je zapeo" : " te pita") }
+
+  // ---- the second line of an event (sketch B, Damir, 6.12.2026.): short, and never Damir's own message
+
+  // Cut at the first comma or full stop after a few words, or else after a whole word.
+  function brief(text, most) {
+    var t = String(text || "").trim()
+    if (t.length <= most) return t
+    var part = t.slice(0, most + 1).match(/^(?:(.{12,}?)[,;:]|(.{8,}?[^\s\d.]{4})\.)\s/)  // not "6." or "npr."
+    if (part) return part[1] || part[2]
+    var cut = t.slice(0, most), end = cut.lastIndexOf(" ")
+    return (end > 8 ? cut.slice(0, end) : cut.slice(0, most - 1)).replace(/[\s,.;:–-]+$/, "") + "…"
+  }
+  function about(j) { return j.topic !== undefined ? j.topic : j.text }
+  function names(jobs) {
+    var l = jobs.map(function(j) { return j.name }).filter(function(n, i, all) { return all.indexOf(n) === i })
+    // Four names do not fit the card: two and how many more (Dizajner 9.12.2026.).
+    return l.length > 3 ? l.slice(0, 2).join(", ") + " i još " + (l.length - 2) : l.length > 1 ? l.slice(0, -1).join(", ") + " i " + l[l.length - 1] : l[0]
+  }
+  function startText(j, most) { return brief(about(j), most) || "Radi na tvojoj poruci" }
+  // What was done, when its last message is under it.
+  function doneAbout(j) { var t = brief(about(j), 30); return (t ? t + " · " : "") + duration(j.ms || 0) + (j.facts ? "\n" + j.facts : "") }
+  // "Kopiraj sažetak" on that card.
+  function copyText(j) { return [doneTitle([j]), doneAbout(j), j.said].filter(Boolean).join("\n") }
+  function copy(j) { if (!demo) Quickshell.execDetached(["wl-copy", "--", copyText(j)]) }
+  // Claude Desktop and Claude Code wear the app's icon.
+  function isClaude(j) { return !j.avatar && (j.app === "claude" || j.app === "terminal" || j.name === "Claude Code") }
+  function doneText(j) {
+    var time = " · " + duration(j.ms || 0), most = 40 - time.length
+    var said = String(j.said || "").replace(/^[\s\u2000-\u2BFF\uD800-\uDFFF\uFE0F]+/, "").match(/^(.{8,}?[^\s\d.]{4})[.!?](\s|$)/)
+    return (said && said[1].length <= most ? said[1] : brief(about(j), most) || "Odgovor je u chatu") + time
+  }
+  // One way to write how long, everywhere in the island: 40 s, 12 min, 1 h 5 min, 1 d 10 h, 6 d.
+  function duration(ms) {
+    var m = Math.floor(ms / 60000), h = Math.floor(m / 60), d = Math.floor(h / 24)
+    return m < 1 ? Math.max(1, Math.round(ms / 1000)) + " s" : m < 60 ? m + " min"
+      : h < 24 ? h + " h" + (m % 60 ? " " + m % 60 + " min" : "")
+      : h < 48 ? d + " d" + (h % 24 ? " " + h % 24 + " h" : "") : Math.round(ms / 86400000) + " d"
+  }
+  // One way to name a limit and say how it stands, in the card and in the overview.
+  function percent(n) { return n + "\u202F%" }
+  function limitLabel(l) { return l.group.replace("Claude Google", "Google").replace("Claude Fable", "Fable") + (l.short === "5h" ? " 5 h" : " tj.") }
+  function limitVerdict(l) { return l.stale ? "staro" : l.pct >= 100 ? "potrošeno" : l.pct >= 95 ? "pri kraju" : l.pct >= 80 ? "pazi" : "" }
+  readonly property string waitText: wait.length ? needText(wait.length) : ""
+  // Working now; one that asks in the middle of its turn counts as the question only.
+  readonly property var busy: active.filter(function(a) { return !root.wait.some(function(q) { return q.key.indexOf(a.key + ":") === 0 }) })
+
+  // ---- what plays (Damir, 7.12.2026.): the one that plays now, or else the one that played last, paused
+
+  readonly property var playing: Mpris.players.values.find(function(p) { return p.isPlaying && !!p.trackTitle && String(p.dbusName).indexOf("playerctld") < 0 }) || null
+  property var played: null
+  onPlayingChanged: if (playing) played = playing
+  property var demoMusic: null
+  readonly property var music: demo ? demoMusic : playing || (played && Mpris.players.values.indexOf(played) >= 0 && played.trackTitle ? played : null)
+
+  // ---- the screen recording and reminders, before the clock (sketch B, Damir, 7.12.2026.)
+
+  // While the screen is recorded nothing opens by itself and the small island does not stretch: it would be in the film.
+  readonly property alias film: film
+  Live { id: film; demo: root.demo; awake: !root.locked; script: root.script("live.py"); onSomeChanged: root.closeEmpty() }
+  readonly property bool filming: film.rec > 0
+  // It starts with a drop (FilmDrop.qml) on the screen Damir works on, which is in the film if that screen is.
+  // The dot and the time come into the small island as the drop goes back in.
+  property real filmFlow: 0  // as Drop.at
+  property string filmAt: ""
+  property point filmSpout: Qt.point(0, 0)
+  property bool filmHidden: false
+  readonly property bool filmBlinks: filmRest.running
+  onFilmingChanged: {
+    if (!filming) { filmBack(); return }
+    var name = Hyprland.focusedMonitor ? Hyprland.focusedMonitor.name : ""
+    // Not for one that has run for long, when the bar starts anew.
+    if (Style.reduceMotion || covered || calendar || !miniOn(name) || Date.now() - film.rec > 5000
+        || islands.instances.some(function(i) { return i.up })) return
+    filmOut.stop()
+    if (filmAt !== name) filmFlow = 0
+    filmAt = name
+    filmHidden = true
+    filmIn.duration = (440 - filmFlow) * 1.4  // from where the last one was on its way back
+    filmIn.start()
+  }
+  function filmBack() {
+    if (!filmHidden || filmOut.running) return
+    filmIn.stop()
+    filmRest.stop()
+    filmOut.duration = filmFlow * 1.26
+    filmOut.start()
+  }
+  onFilmFlowChanged: {
+    if (filmOut.running && filmFlow < 130) filmHidden = false
+    // Near the start of the capsule, where the dot will be, but past its round end. Once the capsule grows for the dot it stays.
+    var m = filmHidden ? miniOn(filmAt) : null
+    if (m) { var b = m.box(); filmSpout = Qt.point(b.x + Style.space(42), b.y + b.height - 0.5) }
+  }
+  NumberAnimation { id: filmIn; target: root; property: "filmFlow"; to: 440; onFinished: filmRest.start() }
+  Timer { id: filmRest; interval: 1200; onTriggered: root.filmBack() }
+  NumberAnimation { id: filmOut; target: root; property: "filmFlow"; to: 0; onFinished: root.filmHidden = false }
+  // The small island there, if it is around the clock.
+  function miniOn(name) { return minis.find(function(m) { return m.withClock && m.screenName === name }) || null }
+  // The small island never stops a recording, only the button in the card does.
+  function stopFilm() { close(); film.stop() }
+  function dropReminder(r) { if (shown && shown.k === "live" && !filming && film.reminders.length < 2) close(); film.drop(r) }
+  function toggleLive(screenName, there) {
+    if (shown && shown.k === "live") { close(); return }
+    if (!film.some || covered || calendar) return
+    if (typingKey !== "") stopTyping()
+    openFor("live", screenName, there)
+  }
+
+  // ---- limits and pull requests (news.py)
+
+  property var limits: []
+  property var prs: []  // failed ones not looked at, then those whose checks run
+  property var openPrs: []  // every open one, for the overview
+  property var lastNews: ({})
+  function takeNews(n) {
+    queue(n.events)
+    limits = (n.limits || []).slice(0, 10)
+    prs = (n.prs || []).slice(0, 20)
+    openPrs = (n.open || []).slice(0, 20)
+    closeEmpty()
+  }
+  function limitTint(pct) { return pct >= 95 ? Commons.Color.urgent : pct >= 80 ? Commons.Color.warning : Commons.Color.accent }
+  readonly property bool hasList: wait.length + busy.length + prs.length + limits.length > 0
+  function openPr(job) {
+    seenPr(job)
+    if (!demo && /^https:\/\/github\.com\/[A-Za-z0-9-]+\/(?!\.\.?\/)[A-Za-z0-9._-]+\/pull\/[0-9]+$/.test(job.url || "")) Quickshell.execDetached(["xdg-open", job.url])
+    close()
+  }
+  function seenPr(job) {
+    if (job.kind !== "prfail") return
+    if (!demo) { unsentPrs = unsentPrs.concat([job.url]); sendSeenPrs() }
+    prs = prs.filter(function(p) { return p.key !== job.key || p.kind !== "prfail" })
+    closeEmpty()
+  }
+  // Like unsent: a click made while news.py restarts waits for it.
+  property var unsentPrs: []
+  function sendSeenPrs() {
+    if (!news.running) return
+    unsentPrs.forEach(function(u) { news.write("seen " + u + "\n") })
+    unsentPrs = []
+  }
+  Process {
+    id: news
+    command: ["python3", "-I", root.script("news.py")]
+    running: true
+    stdinEnabled: true
+    stdout: SplitParser {
+      onRead: function(line) {
+        try {
+          var n = JSON.parse(line)
+          root.lastNews = { limits: n.limits, prs: n.prs, open: n.open }
+          if (!root.demo) root.takeNews(n)
+        } catch (e) { console.warn("damir.otok:", e) }
+      }
+    }
+    stderr: SplitParser { onRead: function(line) { console.warn("damir.otok:", line) } }
+    onStarted: root.sendSeenPrs()
+    onExited: newsAgain.restart()
+  }
+  Timer { id: newsAgain; interval: 30000; onTriggered: news.running = true }
+
+  // ---- what the small island says (sketch A, Damir, 6.12.2026.)
+
+  // The first of these that there is: who needs Damir, failed checks, the pinned job, who works,
+  // checks that run. The rest are small marks at its end.
+  // No limits: one can stay full for days. The open island tells each once, and lists them (Damir, 7.12.2026.).
+  // Its lines take turns: each who asks, each who works.
+  property double minute: Date.now()
+  Timer {
+    interval: 60000; repeat: true; triggeredOnStart: true
+    running: !root.covered && (root.busy.length > 0 || root.prs.length > 0)
+    onTriggered: root.minute = Date.now()
+  }
+  property int turn: 0
+  // Two who work or ask are both there as circles, so they do not change places.
+  Timer { interval: 8000; repeat: true; running: root.lines.list.length > (root.lines.k === "work" || root.lines.k === "wait" ? 2 : 1) && !root.covered && !root.wide; onTriggered: root.turn++ }
+  // The one in the second circle: the next of those the lines are of, or else somebody who works.
+  function second(l, n) {
+    if (l.k !== "work" && l.k !== "wait") return null
+    if (l.list.length > 1) return l.list[(n + 1) % l.list.length]
+    var j = busy.find(function(b) { return b.key !== l.list[0].job.key })
+    return j ? person(j) : null
+  }
+  function minutes(since) {
+    return duration(Math.max(60000, minute - since))
+  }
+  function person(j, more) {
+    var tone = j.kind === "need" ? attention : j.kind === "error" ? Commons.Color.urgent : minute - j.since > longMs ? Commons.Color.warning : Commons.Color.accent
+    var l = Object.assign({ id: j.key, job: j, icon: "face", avatar: j.avatar, worker: j.worker === true, name: j.name, tone: tone, claude: isClaude(j) }, more)
+    if (l.text === undefined) l.text = startText(j, Math.max(12, 32 - l.name.length))
+    return l
+  }
+  function question(j) { return j.kind === "error" ? "greška: " + j.text : String(j.ask || "").replace(/\s+/g, " ") || j.text }
+  function prName(p) { return "PR #" + p.url.split("/").pop() }
+  readonly property var lines: {
+    var pr = prs[0]
+    var by = busy.slice().sort(function(a, b) { return a.since - b.since || (a.key < b.key ? -1 : 1) })
+    if (wait.length) return { k: "wait", alarm: wait[wait.length - 1].key, more: wait.length - 1 + by.length, time: "",
+      list: wait.slice().reverse().map(function(j) { return person(j, { text: question(j) }) }) }
+    if (pr && pr.kind === "prfail") return { k: "pr", alarm: pr.key, more: prs.length - 1 + by.length, time: "",
+      list: [{ id: pr.key, job: pr, icon: "failed", name: prName(pr), text: "provjere su pale" }] }
+    if (pinned) return { k: "work", alarm: "", more: by.length - 1, time: minutes(pinned.since), list: [person(pinned, { pin: true })] }
+    if (by.length) return { k: "work", alarm: "", more: by.length - 1, time: by.length > 1 ? "" : minutes(by[0].since),
+      list: by.map(function(j) { return person(j) }) }
+    if (pr) return { k: "pr", alarm: "", more: prs.length - 1, time: minutes(pr.since), list: [{ id: pr.key, job: pr, icon: "checks", name: prName(pr), text: "provjere traju" }] }
+    return { k: "idle", alarm: "", more: 0, time: "", list: [{ id: "idle", icon: "", name: "", text: "" }] }
+  }
+  readonly property string leads: lines.k + lines.alarm
+  onLeadsChanged: turn = 0
+  // Something new stretches it for a while, unless the island opens for that.
+  property bool live: false
+  readonly property bool wide: live && !shown && !opening && !covered && !filming && lines.k !== "idle"
+  function stir(events) {
+    if (shown || covered || calendar || filming) return  // the calendar hangs from the clock, which must not move then
+    var at = lines.list.findIndex(function(l) { return events.some(function(e) { return l.id === e.job.key }) })
+    if (at < 0) return
+    turn = at
+    live = true
+    calm.restart()
+  }
+  Timer { id: calm; interval: root.holdMs.start; onTriggered: root.live = false }
+  // Who just finished stays there with a check while the island says so and a moment after it, if nobody else works.
+  property var ended: null
+  Timer { id: rest; interval: 1800; onTriggered: root.ended = null }
+  function setEnded(k, jobs) {
+    rest.stop()
+    if (byHand.indexOf(k) >= 0) return  // a click on it must not take it away
+    var j = jobs[jobs.length - 1]
+    ended = k === "done" ? person(j, { id: "done:" + j.key, text: "", tone: Commons.Color.accent }) : k === "pr" && j.kind === "prdone" ? { id: "done:" + j.key, job: j, icon: "pr", name: "", text: "" } : null
+  }
+  // The line around the small island and the open one, not see-through: the drop draws it over itself.
+  function edgeOf(tone) { return Qt.tint(Commons.Color.background, Util.alpha(tone, 0.7)) }
+  readonly property color edge: Qt.tint(Commons.Color.background, Util.alpha(Commons.Color.popups.text, 0.2))
+  readonly property var face: {
+    var l = lines, tone = l.k === "wait" ? waitColor : Commons.Color.urgent
+    var last = l.k === "idle" ? ended : null
+    var other = second(l, turn)
+    return { line: last || l.list[turn % l.list.length], second: other, check: !!last, wide: wide, idle: l.k === "idle" && !last, alarm: l.alarm, time: l.time, more: l.more - (other ? 1 : 0), tone: tone,
+      edge: l.alarm ? edgeOf(tone) : edge,
+      checks: l.k === "pr" || !prs.length ? "" : prs[0].kind }
+  }
+
+  // The calendar hangs from the clock: the island waits until it is closed.
+  readonly property bool calendar: minis.some(function(m) { return m.calendarOpen })
+  onCalendarChanged: { if (calendar) filmBack(); if (calendar && shown) close(); else pump() }
+
+  // ---- events, gathered for 0.4 s so several at once become one row
+
+  // Something happened and the island may open for it: the small island waits for that.
+  property bool opening: false
+  function opened() { opening = false }
+  // A closed island has no field to type in, so it must not keep the keyboard either.
+  onShownChanged: {
+    if (shown) { filmBack(); if (!looking) { live = false; calm.stop() }; return }
+    if (ended) rest.restart()
+    looking = onMini = opening = hovered = false
+    lookJob = null
+    replyKey = typingKey = ""
+    keys = false
+    talked = ""
+    idle.stop()
+    leftField.stop()
+    unpeek()
+  }
+  // What waits opens a moment later, so that whoever closes this one does not close that too.
+  function close() { soft = false; shown = null; hovered = false; later(0) }
+  // An event comes and goes calmly; what Damir opens or closes himself does it at once.
+  property bool soft: false
+  // Its last row is gone.
+  function closeEmpty() {
+    if (shown && (shown.k === "alert" ? !wait.length : shown.k === "live" ? !film.some : shown.k === "list" && !(looking ? listRows().length : hasList))) close()
+  }
+  function queue(events) {
+    // What Damir looks at just ended: its row says so, and that is enough.
+    var seen = looking && lookJob ? (events || []).find(function(e) { return (e.k === "done" || e.job.kind === "prdone") && e.job.key === root.lookJob.key }) : null
+    if (seen) { lookJob = seen.job; events = events.filter(function(e) { return e !== seen }) }
+    if (!events || !events.length) return
+    opening = true
+    buffer = buffer.concat(events.slice(0, 50))
+    gather.restart()
+  }
+  function take(snap) {
+    queue(snap.events)
+    root.active = (snap.active || []).slice(0, 50)
+    root.rawWait = (snap.wait || []).slice(-50)
+    root.bots = snap.bots || []
+    root.done = snap.done || []
+    root.applyWait()
+  }
+  // As old as the newest in it, or what just came would be dropped as old with the rest.
+  function add(p, k, jobs, at) { var old = p[k] || { jobs: [] }; p[k] = { jobs: old.jobs.concat(jobs).slice(-50), at: at } }
+  Timer { id: gather; interval: 400; onTriggered: root.flush() }
+  function flush() {
+    var now = Date.now(), p = Object.assign({}, pending)
+    buffer.forEach(function(e) {
+      ["start", "done"].forEach(function(k) {
+        if (!p[k]) return
+        var left = p[k].jobs.filter(function(j) { return j.key !== e.job.key })
+        if (left.length) p[k] = { jobs: left, at: p[k].at }; else delete p[k]
+      })
+      add(p, e.k, [e.job], now)
+    })
+    if (quiet) missed = missed.concat(buffer.filter(function(e) { return e.k === "done" && away(e.job) }).map(function(e) { return e.job })).slice(-50)
+    if (!demo) finished = finished.concat(buffer.filter(function(e) { return e.k === "done" && away(e.job) })
+      .map(function(e) { return e.job })).slice(-20)
+    var events = buffer
+    buffer = []
+    pending = p
+    notifyDone()
+    pump()
+    stir(events)
+    if (!shown || (island && island.drawn)) opening = false
+  }
+
+  // ---- what may open now
+
+  // The island opens for every start, also of an app whose window Damir is looking at (Damir, 7.12.2026.).
+  // In that window he needs no notification. The card of what is done says it there too (Damir, 7.12.2026.).
+  readonly property string frontApp: !ToplevelManager.activeToplevel || !ToplevelManager.activeToplevel.activated ? ""
+      : ToplevelManager.activeToplevel.appId === "orca" ? "orca"
+      : ToplevelManager.activeToplevel.appId === "com.anthropic.Claude" ? "claude" : "other"
+  readonly property int frontPid: Hyprland.activeToplevel && Hyprland.activeToplevel.lastIpcObject
+      ? Hyprland.activeToplevel.lastIpcObject.pid || 0 : 0
+  function away(job) {
+    if (demo || frontApp === "") return true
+    return job.app === "terminal" ? frontApp !== "other" || (job.pids || []).indexOf(frontPid) < 0 : job.app !== frontApp
+  }
+  readonly property bool locked: !!shell && shell.sessionLocked === true
+  readonly property bool covered: locked || full(Hyprland.focusedMonitor)
+  function full(monitor) {
+    var ws = monitor ? monitor.activeWorkspace : null
+    // hasFullscreen also counts a maximized window, which leaves the bar in view.
+    if (!ws || !ws.hasFullscreen) return false
+    return Hyprland.toplevels.values.some(function(t) {
+      return t.workspace && t.workspace.id === ws.id && t.lastIpcObject && t.lastIpcObject.fullscreen >= 2
+    })
+  }
+  Connections {
+    target: Hyprland
+    function onRawEvent(event) { if (event.name === "fullscreen") Hyprland.refreshToplevels() }
+  }
+  onCoveredChanged: { notifyDone(); pump() }
+  onHeldChanged: {
+    if (typingKey !== "" || keys) { if (held) leftField.stop(); else leftField.restart(); return }
+    if (!shown) return
+    if (held) pumpTimer.stop()
+    else { hold = looking || shown.k === "all" || shown.k === "live" ? Date.now() - since + (looking ? 600 : 1000) : Math.max(hold, Date.now() - since + 1000); pump() }
+  }
+
+  Timer { id: pumpTimer; onTriggered: root.pump() }
+  function later(ms) { pumpTimer.interval = Math.max(20, ms); pumpTimer.restart() }
+
+  function pump() {
+    pumpTimer.stop()
+    var now = Date.now(), p = Object.assign({}, pending)
+    if (covered) {
+      // Nothing opens. What needs Damir waits for the end of fullscreen.
+      delete p.start; delete p.done
+      pending = p
+      soft = false
+      shown = null
+      return
+    }
+    if ((held || typingKey !== "" || keys) && shown) return
+    if (quiet) { delete p.start; delete p.done }
+    if (p.start && now - p.start.at > 6000) delete p.start
+    if (p.done && now - p.done.at > 20000) delete p.done
+    if (p.alert && wait.length === 0) delete p.alert
+    pending = p
+    if (calendar && !shown) { if (p.start || p.done) later(1000); return }
+    var k = quiet ? "" : p.sum ? "sum" : p.alert ? "alert" : p.limit ? "limit" : p.pr ? "pr" : p.done ? "done" : p.start ? "start" : ""
+    if (shown) {
+      var age = now - since, higher = k !== "" && rank[k] >= rank[shown.k]
+      if (!(k && (age >= hold || (higher && age >= 2500)))) {
+        if (age < hold) { later(higher && age < 2500 ? 2500 - age : hold - age); return }
+        var was = shown.k
+        shown = null
+        if (was === "alert" || was === "sum") notify()
+        return
+      }
+      if (shown.k === "alert" && k !== "alert") notify()
+    }
+    if (!k) return
+    var next = p[k].jobs
+    delete p[k]
+    pending = p
+    open(k, next)
+  }
+  function open(k, jobs, screenName) {
+    if (k !== "list") { looking = false; lookJob = null }
+    if (!shown) at = screenName || (Hyprland.focusedMonitor || Quickshell.screens[0] || { name: "" }).name
+    since = Date.now()
+    soft = byHand.indexOf(k) < 0
+    setEnded(k, jobs)
+    hold = jobs.some(function(j) { return j.critical }) ? holdMs.alert : holdMs[k] + (jobs.length > 1 || (k === "done" && jobs[0].said) ? 1000 : 0)
+    shown = { k: k, jobs: jobs }
+    later(hold)
+    popAnswers()
+  }
+
+  // A question with offered answers pops up with them as buttons, and stays long enough to be read
+  // (Damir, 7.12.2026.). Once for each; what he closes does not come back expanded.
+  property string poppedKey: ""
+  readonly property int popMs: 30000
+  onWaitChanged: popAnswers()
+  function popAnswers() {
+    if (!shown || shown.k !== "alert" || typingKey !== "" || replyKey !== "") return
+    var mine = shown.jobs.map(function(j) { return j.key })
+    var job = wait.slice().reverse().find(function(j) { return !!j.to && (j.options || []).length > 0 && mine.indexOf(j.key) >= 0 })
+    if (!job || job.key === poppedKey) return
+    poppedKey = job.key
+    startReply(job)
+    moved()
+    hold = Math.max(hold, Date.now() - since + popMs)
+    later(hold - (Date.now() - since))
+  }
+
+  // ---- later, pinned, all read (Damir, 6.12.2026.)
+
+  // "Za 10 min": a question leaves the island and the bar, then comes back as new.
+  readonly property int snoozeMs: 10 * 60000
+  property var rawWait: []
+  property var snoozed: ({})  // key -> when it comes back
+  function applyWait() {
+    var t = Date.now(), s = snoozed
+    root.wait = rawWait.filter(function(j) { return !(s[j.key] > t) })
+    if (typingKey !== "" && typingKey !== newKey && !ofDone(typingKey) && !root.wait.some(function(j) { return j.key === root.typingKey })) stopTyping()
+    if (replyKey !== "" && !root.wait.some(function(j) { return j.key === root.replyKey })) replyKey = ""
+    closeEmpty()
+    var next = 0
+    for (var k in s) if (s[k] > t && (!next || s[k] < next)) next = s[k]
+    if (next) { wake.interval = Math.max(1000, next - t + 50); wake.restart() }
+  }
+  Timer {
+    id: wake
+    onTriggered: {
+      var t = Date.now(), s = Object.assign({}, root.snoozed), back = []
+      for (var k in s) if (s[k] <= t) { delete s[k]; back.push(k) }
+      root.snoozed = s
+      root.applyWait()
+      var jobs = root.wait.filter(function(j) { return back.indexOf(j.key) >= 0 })
+      if (!jobs.length) return
+      var t2 = Object.assign({}, root.told)
+      jobs.forEach(function(j) { delete t2[j.key] })
+      root.told = t2
+      var p = Object.assign({}, root.pending)
+      root.add(p, "alert", jobs, t)
+      root.pending = p
+      root.pump()
+    }
+  }
+  function snooze(job) {
+    var s = Object.assign({}, snoozed)
+    s[job.key] = Date.now() + snoozeMs
+    // At most 50 waiting, so no more to remember.
+    var keys = Object.keys(s)
+    if (keys.length > 60) keys.sort(function(a, b) { return s[a] - s[b] }).slice(0, keys.length - 60).forEach(function(k) { delete s[k] })
+    snoozed = s
+    applyWait()
+  }
+  // Clears every question and error at once; the list stays open on who works.
+  function settleAll() {
+    var all = wait.slice()
+    if (!demo) { unsent = unsent.concat(all.map(function(j) { return j.key })); sendSeen() }
+    rawWait = rawWait.filter(function(j) { return !all.some(function(a) { return a.key === j.key }) })
+    applyWait()
+    prs.filter(function(p) { return p.kind === "prfail" }).forEach(seenPr)
+  }
+  // One job stays in the small island with its time, until it ends or is unpinned.
+  property string pinKey: ""
+  readonly property var pinned: pinKey === "" ? null : (busy.find(function(j) { return j.key === root.pinKey }) || null)
+  onPinnedChanged: if (!pinned && pinKey !== "") Qt.callLater(unpinGone)
+  function unpinGone() { if (!active.some(function(j) { return j.key === root.pinKey })) pinKey = "" }
+  function pin(job) { pinKey = pinKey === job.key ? "" : job.key }
+
+  // ---- answers from the island (Damir, 6.12.2026.)
+
+  // A bot's card, or a question of Claude: an offered answer, or a few words typed here,
+  // go to its Orca chat as if Damir wrote them there, or to Claude (ask.py).
+  property var replies: ({})     // key -> "sending", "sent" for a moment, or why it was not sent
+  property var picks: ({})       // key -> the answer that goes
+  property string typingKey: ""  // the row with the text field open; the island keeps the keyboard meanwhile
+  function setReply(key, v) { var r = Object.assign({}, replies); if (v) r[key] = v; else delete r[key]; replies = r; if (!v) delete picks[key] }
+  // First only what it is about; the answers come when Damir asks for them (Damir, 6.12.2026.).
+  property string replyKey: ""
+  property double replyAt: 0
+  // A card that came or moved by itself: a click meant for what was there before does not answer.
+  property double movedAt: 0
+  function moved() { movedAt = Date.now() }
+  function click(job, text) { if (Date.now() - movedAt > 1200) answer(job, text) }
+  function startReply(job) {
+    if (!job.to) { openJob(job); return }
+    if (typingKey !== job.key) stopTyping()  // the field of another question
+    replyAt = Date.now()
+    replyKey = job.key
+    if (keys) idle.restart()
+    if (!(job.options || []).length) startTyping(job)
+  }
+  function startTyping(job) { typingKey = job.key; typed = ""; idle.restart() }
+  property bool keyed: false  // the field has the keyboard (for trying it out)
+  // What is in the field: an empty one is given up when the mouse leaves the island.
+  property string typed: ""
+  onTypedChanged: if (typingKey !== "") idle.restart()
+  Timer { id: idle; interval: root.keys ? 60000 : 30000; onTriggered: root.giveUp() }
+  Timer { id: leftField; interval: 2500; onTriggered: if (!root.held && (root.typingKey === "" || root.typed.trim() === "")) root.giveUp() }
+  function giveUp() { if (keys) close(); else stopTyping() }
+  // Esc in a field, the same in both: words are given up first, an empty field closes the island.
+  function leaveField(text) { if (keys || String(text).trim() === "") close(); else stopTyping() }
+  function stopTyping() {
+    if (keys) idle.restart(); else idle.stop()
+    leftField.stop()
+    if (typingKey === "") return
+    // With no offered answers to go back to, the question shows "Odgovori" again.
+    if (!wait.some(function(j) { return j.key === root.typingKey && (j.options || []).length })) replyKey = ""
+    typingKey = ""
+    hold = Math.max(looking || (shown && shown.k === "all") ? 0 : hold, Date.now() - since + 1500)
+    later(0)
+  }
+  function answer(job, text) {
+    text = String(text || "").trim()
+    if (!job.to || !text || ["sending", "sent"].indexOf(replies[job.key]) >= 0) return
+    var p = Object.assign({}, picks); p[job.key] = text; picks = p
+    setReply(job.key, "sending")
+    if (demo) { demoSend.job = job; demoSend.restart(); return }
+    var msg = job.about ? "Odgovor na " + job.about + "\n\n" + text : text
+    p = sender.createObject(root, { job: job })
+    p.command = ["bash", script("reply.sh"), job.to, msg]
+    p.running = true
+  }
+  function sent(job, result) {
+    if (result === "ok") {
+      var asks = !ofDone(job.key) && job.key !== newKey
+      setReply(job.key, asks ? "sent" : "")
+      if (ofDone(job.key)) talked = job.key
+      if (typingKey === job.key) stopTyping()
+      if (talked === job.key) return
+      if (job.key === newKey) { draft = ""; sentNew = true; sentGone.restart(); return }
+      after.createObject(root, { job: job })
+    } else {
+      setReply(job.key, String(result || "").replace(/^error: ?/, "") || "nije poslano")
+    }
+  }
+  // Damir sees which answer went; then the question goes, and its row keeps that look on the way out.
+  Component {
+    id: after
+    Timer {
+      property var job: null
+      property bool settled: false
+      interval: settled ? 1000 : 650
+      running: true
+      repeat: true
+      onTriggered: {
+        if (settled) { root.setReply(job.key, ""); destroy(); return }
+        settled = true
+        root.settle(job, false)
+        if (root.keys && root.typingKey === "" && root.replyKey === "") root.nextAsk()  // not from under another answer
+      }
+    }
+  }
+  Component {
+    id: sender
+    Process {
+      id: proc
+      property var job: null
+      property string result: ""
+      stdout: SplitParser { onRead: function(line) { proc.result = line } }
+      onExited: { root.sent(proc.job, proc.result); proc.destroy() }
+    }
+  }
+  Timer { id: demoSend; property var job: null; interval: 700; onTriggered: root.sent(job, "ok") }
+
+  // ---- the conversation goes on from the card of what is done (Damir, 7.12.2026.)
+
+  // Only Orca's chats take a message; a worker has no chat of its own.
+  function canTalk(job) { return job.app === "orca" && /^(bot|own):/.test(job.key) && /^[0-9a-fA-F-]{36}$/.test(job.chat || "") }
+  function talk(job) { return Object.assign({}, job, { key: "done:" + job.key, to: job.chat, options: [], about: "" }) }
+  function ofDone(key) { return key.indexOf("done:") === 0 }
+  property string talked: ""  // its message went
+
+  // ---- by keyboard: SUPER + P (Damir, 7.12.2026.)
+
+  // It opens the overview with the keyboard on it: on the offered answers (1, 2, 3) of who asks, or else in the
+  // field for a message. Esc or the same keys close it.
+  property bool keys: false
+  readonly property var asked: replyKey === "" ? null : (wait.find(function(j) { return j.key === root.replyKey }) || null)
+  function toggleKeys() {
+    if (keys) { close(); return }
+    if (covered || calendar) return
+    if (typingKey !== "") stopTyping()
+    if (!shown || shown.k !== "all") toggleAll("")
+    if (!shown) return
+    keys = true
+    idle.restart()
+    nextAsk()
+  }
+  function nextAsk() {
+    var j = wait.slice(-2).reverse().find(function(j) { return !!j.to })
+    if (j) startReply(j); else if (bots.length) startNew()
+  }
+  // Number n of what the question offers; the one after the answers is for his own words.
+  function pick(n) {
+    if (!asked || ["sending", "sent"].indexOf(replies[asked.key]) >= 0 || typingKey !== "" || Date.now() - replyAt < 400) return  // not a key meant for the one before
+    var o = asked.options || []
+    if (n <= o.length) answer(asked, o[n - 1]); else if (n === o.length + 1) startTyping(asked)
+  }
+
+  // ---- a message to a bot, not tied to a question (the overview)
+
+  readonly property string newKey: "new"
+  property var bots: []  // { bot, name, avatar }; none while Orca is closed
+  onBotsChanged: if (!bots.length && typingKey === newKey) giveUp()  // its field is gone
+  property string pickedBot: "Doktor"
+  readonly property string toBot: !bots.length || bots.some(function(b) { return b.bot === root.pickedBot }) ? pickedBot : bots[0].bot
+  property string draft: ""
+  property bool sentNew: false
+  Timer { id: sentGone; interval: 3000; onTriggered: root.sentNew = false }
+  function startNew() { stopTyping(); replyKey = ""; startTyping({ key: newKey }); typed = draft; sentNew = false; setReply(newKey, "") }
+  function sendNew() { answer({ key: newKey, to: "bot:" + toBot }, draft) }
+
+  // ---- clicks
+
+  function settle(job, openIt) {
+    if (!demo) { unsent = unsent.concat([job.key]); sendSeen() }
+    rawWait = rawWait.filter(function(j) { return j.key !== job.key })
+    applyWait()
+    if (openIt) { go(job); close() }
+  }
+  // Clicks made while watch.py is being restarted wait for it.
+  property var unsent: []
+  function sendSeen() {
+    if (!watcher.running) return
+    unsent.forEach(function(k) { watcher.write("seen " + k + "\n") })
+    unsent = []
+  }
+  // What a click on a row opens: its chat, window or pull request.
+  function openJob(job) {
+    if (job.kind === "need" || job.kind === "error") settle(job, true)
+    else if (String(job.kind || "").indexOf("pr") === 0) openPr(job)
+    else { go(job); close() }
+  }
+  function miniClicked(button, screenName, there) {
+    if (button === Qt.RightButton) toggleAll(screenName, there)
+    else toggleList(screenName, there)
+  }
+  // Opened by Damir: a list, the overview, or what is before the clock.
+  readonly property var byHand: ["list", "all", "live"]
+  readonly property bool browsing: !!shown && byHand.indexOf(shown.k) >= 0
+  // A right click there or on the clock: the overview, also when nobody works (Damir, 7.12.2026.).
+  function toggleAll(screenName, there) {
+    if (shown && shown.k === "all") { close(); return }
+    if (covered || calendar) return
+    if (typingKey !== "") stopTyping()
+    openFor("all", screenName, there)
+  }
+  // A click on the small island: everything there is, and closed with the next one (Damir, 6.12.2026.).
+  function toggleList(screenName, there) {
+    if (browsing && !looking && (shown.k !== "live" || !hasList)) { close(); return }
+    if (!hasList || covered || calendar || typingKey !== "") return
+    openFor("list", screenName, there)
+  }
+  function openFor(k, screenName, there) {
+    if (!onScreen(screenName)) shown = null  // it opens anew, on this screen
+    looking = false
+    lookJob = null
+    onMini = there === true  // not when another panel lies over the bar: the bar passes that click on, and nobody would leave
+    open(k, [], screenName)
+  }
+  function onScreen(name) { return !name || !shown || at === name }
+
+  // ---- the mouse on the small island (Damir, 6.12.2026.)
+
+  // It opens what the small island says, larger, and under it the others who work or ask. That stays while the mouse
+  // is on either of them.
+  property bool onMini: false
+  property bool looking: false
+  property var lookJob: null
+  readonly property bool held: hovered || onMini
+  function look(line, screenName) {
+    if (!line || !line.job || covered || calendar || typingKey !== "") return
+    var job = line.job, there = onScreen(screenName)
+    // What a click opened stays, and so does a question Damir is answering.
+    if (there && shown && (replyKey !== "" || (browsing && !looking))) { onMini = true; return }
+    if (looking && (lookJob ? lookJob.key : "") === (job ? job.key : "")) {
+      if (there) { onMini = true; return }  // back from the island
+      job = lookJob  // it may have ended meanwhile
+    }
+    if (!lookRows(job).length) return
+    if (!there) shown = null  // it opens anew, on this screen
+    lookJob = job
+    looking = true
+    onMini = true
+    open("list", [], screenName)
+  }
+  function unlook() { onMini = false }
+  property double now: Date.now()
+  Timer { interval: 1000; repeat: true; triggeredOnStart: true; running: root.browsing; onTriggered: root.now = Date.now() }
+  // Who needs Damir, pull requests, then who works.
+  function listRows() { return looking ? lookRows(lookJob) : allRows() }
+  function lookRows(l) {
+    var rows = allRows()
+    var at = rows.findIndex(function(r) { return r.jobs.length && r.jobs[0].key === l.key })
+    // What just finished is in no list.
+    var first = at >= 0 ? rows.splice(at, 1)[0] : l.ms !== undefined ? { kind: "done", jobs: [l] } : l.kind === "prdone" ? { kind: "prdone", jobs: [l] } : null
+    if (first) rows.unshift(Object.assign({ big: true }, first))
+    return rows
+  }
+  function allRows() {
+    return wait.slice().reverse().map(function(j) { return { kind: j.kind, jobs: [j] } })
+      .concat(prs.map(function(j) { return { kind: j.kind, jobs: [j] } }))
+      .concat(busy.map(function(j) { return { kind: "work", jobs: [j] } }))
+  }
+  // Working longer than this looks stuck.
+  readonly property int longMs: 30 * 60000
+
+  // ---- what a job said last, at the bottom of the card while the mouse rests on its row (Damir, 7.12.2026.)
+
+  property var peekJob: null
+  property bool peeking: false
+  property var peekNext: null
+  Timer { id: peekRest; onTriggered: { root.peekJob = root.peekNext; root.peeking = true } }
+  function peekAt(job) {
+    if (peeking && peekJob.key === job.key) { peekRest.stop(); peekJob = job; return }
+    if (!peeking && !job.said) { peekRest.stop(); return }
+    peekNext = job
+    peekRest.interval = peeking ? 120 : 500
+    peekRest.restart()
+  }
+  // The mouse left a row before its words came.
+  function passBy(job) { if (!peeking && peekNext && peekNext.key === job.key) peekRest.stop() }
+  function unpeek() { peekRest.stop(); peeking = false }
+  onHoveredChanged: if (!hovered) unpeek()
+
+  // ---- done today (watch.py keeps it)
+
+  property var done: []
+  readonly property var doneToday: {
+    var d = new Date(browsing ? now : Date.now())
+    var day = new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime()
+    return done.filter(function(j) { return j.at >= day })
+  }
+
+  // The date on the clock written another way.
+  readonly property var clock: { var m = minis.find(function(m) { return m.clock && m.clock.cycleFormat }); return m ? m.clock : null }
+
+  // ---- "Ne ometaj 1 h": nothing opens by itself, the small island goes on (Damir, 7.12.2026.)
+
+  // What needs Damir, a limit or a pull request opens when it ends.
+  property double quietUntil: 0
+  readonly property bool timed: quietUntil > 0
+  readonly property bool quiet: timed || filming
+  Timer { id: quietEnd; interval: 3600000; onTriggered: root.quietUntil = 0 }
+  function toggleQuiet() {
+    if (timed) { quietEnd.stop(); quietUntil = 0 }
+    else { now = Date.now(); quietUntil = now + quietEnd.interval; quietEnd.restart() }  // or its button says 61 min
+  }
+  // When it ends, one card tells what happened meanwhile.
+  property var missed: []  // what was done
+  onQuietChanged: {
+    if (!quiet) {
+      var p = Object.assign({}, pending), asks = p.alert ? wait.filter(function(j) { return p.alert.jobs.some(function(a) { return a.key === j.key }) }) : []
+      if (missed.length) { delete p.alert; add(p, "sum", asks.concat(missed), Date.now()); pending = p }
+    }
+    missed = []
+    pump()
+  }
+  function sumTitle(jobs) {
+    var done = jobs.filter(function(j) { return j.ms !== undefined }).length, ask = jobs.length - done
+    return done + " " + plural(done, "gotov", "gotova", "gotovih") + (ask ? ", " + ask + " te " + plural(ask, "pita", "pitaju", "pita") : "")
+  }
+
+  function go(job) {
+    if (!demo) Quickshell.execDetached(["bash", script("open.sh")].concat(target(job)))
+  }
+  // A worker's chat is found by its dispatch (open.sh).
+  function target(job) { return [job.app || "orca", job.selector || "", job.chat || (/^work:ctx_/.test(job.key) ? job.key.slice(5) : ""), job.bot || "", (job.pids || []).join(" ")] }
+  function script(name) { return Qt.resolvedUrl(name).toString().replace("file://", "") }
+
+  // A notification only once the island closed on something still not clicked.
+  function notify() {
+    var fresh = wait.filter(function(j) { return !root.told[j.key] && root.away(j) })
+    if (!fresh.length || demo || quiet) return
+    var t = {}
+    wait.forEach(function(j) { t[j.key] = true })
+    told = t
+    var j = fresh[fresh.length - 1], many = fresh.length > 1
+    banner(many ? needText(fresh.length) : alertTitle(j), fresh, j.text)
+  }
+  // One for what is finished too (Damir, 6.12.2026.), after fullscreen if that is on.
+  property var finished: []
+  function notifyDone() {
+    if (quiet) finished = []
+    if (covered || !finished.length) return
+    banner(doneTitle(finished), finished, doneText(finished[0]))
+    finished = []
+  }
+  function banner(title, jobs, text) {
+    var j = jobs[jobs.length - 1]
+    Quickshell.execDetached(["bash", script("notify.sh"), title,
+      jobs.length > 1 ? names(jobs) : text].concat(target(j)))
+  }
+
+  // ---- shared with the robot (damir.doktor-radnici) and the dock (damir.dock)
+
+  // Orca's only: the ✻ of damir.claude-sesije stands for Claude Desktop.
+  function inOrca(list) { return list.filter(function(j) { return j.app === "orca" }).length }
+  // The robot counts bots, not their chats.
+  readonly property var busyBots: busy.filter(function(j, i) {
+    return j.key.indexOf("bot:") !== 0 || busy.findIndex(function(o) { return o.key.indexOf("bot:") === 0 && o.bot === j.bot }) === i })
+  readonly property string counts: JSON.stringify({ active: inOrca(busyBots), waiting: inOrca(wait) })
+  onCountsChanged: if (!demo) writeCounts.restart()
+  Timer { id: writeCounts; interval: 100; running: true; onTriggered: countsFile.setText(root.counts) }
+  FileView {
+    id: countsFile
+    path: Quickshell.env("HOME") + "/.cache/otok/counts.json"
+    preload: false
+    printErrors: false
+  }
+
+  Process {
+    id: watcher
+    command: ["python3", "-I", root.script("watch.py")]
+    running: true
+    stdinEnabled: true
+    onStarted: root.sendSeen()
+    stdout: SplitParser {
+      onRead: function(line) {
+        beat.restart()
+        if (root.demo) return
+        try { var s = JSON.parse(line); if (!s.beat) root.take(s) } catch (e) { console.warn("damir.otok:", e) }
+      }
+    }
+    stderr: SplitParser { onRead: function(line) { console.warn("damir.otok:", line) } }
+    onExited: { root.active = []; root.rawWait = []; root.bots = []; root.applyWait(); again.interval = root.restarting ? 300 : 10000; root.restarting = false; again.restart() }
+  }
+  property bool restarting: false
+  // It says something every 30 s at least; silent for longer, it hangs.
+  Timer { id: beat; interval: 120000; running: watcher.running; onTriggered: { console.warn("damir.otok: watch.py ne odgovara, pokrećem ga ponovno"); root.restarting = true; watcher.signal(9) } }
+  Timer { id: again; onTriggered: watcher.running = true }
+
+  function waiting(key) { return wait.find(function(j) { return j.key === key }) }
+  // omarchy-shell otok demo '<snapshot JSON>' shows made-up events; demo '' goes back to Orca.
+  ShellIpc {
+    target: "otok"
+    function demo(snapshot: string): string {
+      var s = null
+      if (snapshot !== "") try { s = JSON.parse(snapshot) } catch (e) { return "nije JSON" }
+      root.demo = snapshot !== ""
+      root.demoMusic = s && s.music || null
+      if (root.demo) { film.take(Object.assign({ rec: 0, reminders: [] }, s.live)); root.takeNews({ limits: s.limits, prs: s.prs, open: s.open }); root.take(s); return "ok" }
+      root.live = false; root.ended = null; calm.stop()
+      root.shown = null; root.pending = ({}); root.buffer = []; root.active = []; root.rawWait = []; root.applyWait()
+      root.takeNews(root.lastNews)
+      root.restarting = true
+      watcher.running = false
+      return "ok"
+    }
+    // The mouse on the small island, off it, and a click there.
+    function look(): string { root.look(root.face.line, ""); return root.shown ? root.shown.k : "" }
+    function unlook(): string { root.unlook(); return "ok" }
+    function press(): string { root.miniClicked(Qt.LeftButton, ""); return root.shown ? root.shown.k : "" }
+    function all(): string { root.toggleAll(""); return root.shown ? root.shown.k : "" }
+    function keys(): string { root.toggleKeys(); return root.keys ? "on" : "off" }
+    function quiet(): string { root.toggleQuiet(); return root.quiet ? "on" : "off" }
+    function before(): string { root.toggleLive(""); return root.shown ? root.shown.k : "" }
+    function list(): string { root.toggleList(""); return root.shown ? root.shown.k : "" }
+    // The buttons of the rows, for trying them out: pin and snooze take a job's key.
+    function pin(key: string): string { var j = root.busy.find(function(x) { return x.key === key }); if (j) root.pin(j); return root.pinKey }
+    function snooze(key: string): string { var j = root.waiting(key); if (j) root.snooze(j); return root.waitText }
+    // As if something new came, for a picture of the stretched small island.
+    function stretch(): string { root.live = true; calm.restart(); return "ok" }
+    function allRead(): string { root.settleAll(); return root.waitText }
+    function reply(key: string): string { var j = root.waiting(key); if (j) root.startReply(j); return root.replyKey }
+    function write(key: string): string { var j = root.waiting(key); if (j) root.startTyping(j); return root.typingKey }
+    function answer(key: string, text: string): string { var j = root.waiting(key); if (j) root.answer(j, text); return root.replies[key] || "" }
+    function state(): string {
+      return JSON.stringify({ active: root.active.length, wait: root.wait.length, shown: root.shown ? root.shown.k : "",
+        covered: root.covered, front: root.frontApp, minis: root.minis.length, clocks: root.minis.filter(function(m) { return m.withClock }).length, calendar: root.calendar,
+        wide: root.wide, pill: root.face.line.name + "|" + root.face.line.text + "|" + root.face.time + "|" + root.face.more, limits: root.limits.length, prs: root.prs.length, typing: root.typingKey, keyed: root.keyed, keys: root.keys, reply: root.replyKey, quiet: root.quiet, rec: root.filming ? film.recTime : "", drop: root.filmFlow, dropHides: root.filmHidden, music: !!root.music, reminders: film.reminders.length, peek: root.peeking ? root.peekJob.key : "" })
+    }
+  }
+
+  // The small islands on each bar; the open one drips from the one with the clock on its screen.
+  property var minis: []
+  function addMini(m) { minis = minis.concat([m]) }
+  function removeMini(m) { minis = minis.filter(function(x) { return x !== m }) }
+
+  property string at: ""  // the screen it is open on
+  readonly property var island: islands.instances.find(function(i) { return i.modelData.name === root.at }) || null
+  // Its screen is gone, and the mouse with it.
+  Connections { target: Quickshell; function onScreensChanged() { if (root.shown && !Quickshell.screens.some(function(s) { return s.name === root.at })) root.close() } }
+  Variants {
+    id: islands
+    model: Quickshell.screens
+    Island { otok: root }
+  }
+}
