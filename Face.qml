@@ -3,22 +3,22 @@ import Quickshell.Widgets
 import qs.Commons
 import qs.Commons as Commons
 
-// Who it is: a bot's picture, or the sign of Claude, Gemini or a pull request.
+// Who it is: a bot's picture, an app's icon, or the sign of Claude, Gemini or a pull request.
 ClippingRectangle {
   id: face
   property string avatar: ""
   property string sign: "✻"
   property color ink: "#D97757"
   property bool worker: false  // a worker of the bot in the picture
-  property bool claude: false  // Claude itself: the icon of the installed app, the sign if there is none
-  readonly property bool logo: claude && !avatar && picture.status === Image.Ready
+  property string appIcon: ""  // Claude or Amp itself: the icon of the installed app, the sign if there is none
+  readonly property bool logo: appIcon !== "" && !avatar && picture.status === Image.Ready
   width: Style.space(30); height: width
   radius: Style.space(9)
   color: logo ? "transparent" : Qt.tint(Commons.Color.background, Util.alpha(Commons.Color.popups.text, 0.1))
   Image {
     id: picture
     anchors.fill: parent
-    source: face.avatar ? Qt.resolvedUrl("assets/" + face.avatar + ".png") : face.claude ? "file:///usr/share/icons/hicolor/256x256/apps/claude-desktop.png" : ""
+    source: face.avatar ? Qt.resolvedUrl("assets/" + face.avatar + ".png") : face.appIcon
     fillMode: Image.PreserveAspectCrop
     mipmap: true
   }

@@ -47,7 +47,7 @@ Item {
   readonly property string picked: otok.picks[to.key] || ""
   readonly property bool own: went && options.indexOf(picked) < 0  // his own words
   function arrives() { return !Style.reduceMotion && Date.now() - otok.replyAt < 300 }
-  readonly property string openText: pr ? "Otvori PR" : job.app === "terminal" ? "Otvori prozor" : "Otvori chat"
+  readonly property string openText: pr ? "Otvori PR" : job.app === "terminal" ? "Otvori prozor" : job.app === "amp" ? "Otvori nit" : "Otvori chat"
   readonly property bool typing: answerable && otok.typingKey === to.key
   readonly property string reply: otok.replies[to.key] || ""
   readonly property bool sending: reply === "sending"
@@ -100,7 +100,7 @@ Item {
           avatar: modelData.avatar || ""
           worker: modelData.worker === true
           sign: row.pr ? "\u{F04C2}" : gemini ? "✦" : "✻"
-          claude: !row.pr && !gemini && row.otok.isClaude(modelData)
+          appIcon: !row.pr && !gemini ? row.otok.appIcon(modelData) : ""
           ink: row.pr ? Commons.Color.popups.text : gemini ? "#74A8C7" : "#D97757"
         }
       }

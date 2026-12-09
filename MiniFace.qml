@@ -23,11 +23,11 @@ Rectangle {
       fillMode: Image.PreserveAspectCrop
       mipmap: true
     }
-    // Claude: the icon of the installed app, without its empty edge.
+    // Claude or Amp: the icon of the installed app, without its empty edge.
     Image {
       id: logo
       anchors { fill: parent; margins: -Style.space(2) }
-      source: face.d && face.d.claude ? "file:///usr/share/icons/hicolor/256x256/apps/claude-desktop.png" : ""
+      source: face.d && face.d.appIcon || ""
       mipmap: true
     }
     Rectangle {

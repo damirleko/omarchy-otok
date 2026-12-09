@@ -78,8 +78,10 @@ Item {
   // "Kopiraj sažetak" on that card.
   function copyText(j) { return [doneTitle([j]), doneAbout(j), j.said].filter(Boolean).join("\n") }
   function copy(j) { if (!demo) Quickshell.execDetached(["wl-copy", "--", copyText(j)]) }
-  // Claude Desktop and Claude Code wear the app's icon.
-  function isClaude(j) { return !j.avatar && (j.app === "claude" || j.app === "terminal" || j.name === "Claude Code") }
+  // Claude Desktop, Claude Code and Amp wear their app's icon; "" when it is not installed.
+  readonly property string claudeIcon: "file:///usr/share/icons/hicolor/256x256/apps/claude-desktop.png"
+  readonly property string ampIcon: Quickshell.iconPath("amp-desktop", true)
+  function appIcon(j) { return j.avatar ? "" : j.app === "amp" ? ampIcon : j.app === "claude" || j.app === "terminal" || j.name === "Claude Code" ? claudeIcon : "" }
   function doneText(j) {
     var time = " · " + duration(j.ms || 0), most = 40 - time.length
     var said = String(j.said || "").replace(/^[\s\u2000-\u2BFF\uD800-\uDFFF\uFE0F]+/, "").match(/^(.{8,}?[^\s\d.]{4})[.!?](\s|$)/)
@@ -242,7 +244,7 @@ Item {
   }
   function person(j, more) {
     var tone = j.kind === "need" ? attention : j.kind === "error" ? Commons.Color.urgent : minute - j.since > longMs ? Commons.Color.warning : Commons.Color.accent
-    var l = Object.assign({ id: j.key, job: j, icon: "face", avatar: j.avatar, worker: j.worker === true, name: j.name, tone: tone, claude: isClaude(j) }, more)
+    var l = Object.assign({ id: j.key, job: j, icon: "face", avatar: j.avatar, worker: j.worker === true, name: j.name, tone: tone, appIcon: appIcon(j) }, more)
     if (l.text === undefined) l.text = startText(j, Math.max(12, 32 - l.name.length))
     return l
   }
@@ -374,7 +376,8 @@ Item {
   // In that window he needs no notification. The card of what is done says it there too (Damir, 7.12.2026.).
   readonly property string frontApp: !ToplevelManager.activeToplevel || !ToplevelManager.activeToplevel.activated ? ""
       : ToplevelManager.activeToplevel.appId === "orca" ? "orca"
-      : ToplevelManager.activeToplevel.appId === "com.anthropic.Claude" ? "claude" : "other"
+      : ToplevelManager.activeToplevel.appId === "com.anthropic.Claude" ? "claude"
+      : /(^|[.-])amp($|[.-])/i.test(ToplevelManager.activeToplevel.appId) ? "amp" : "other"
   readonly property int frontPid: Hyprland.activeToplevel && Hyprland.activeToplevel.lastIpcObject
       ? Hyprland.activeToplevel.lastIpcObject.pid || 0 : 0
   function away(job) {

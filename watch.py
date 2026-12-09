@@ -1,15 +1,18 @@
 #!/usr/bin/env python3
-"""Follow Orca's bots and workers and Damir's own Claude sessions; print one JSON line
-whenever something changed.
+"""Follow Orca's bots and workers, Damir's own Claude sessions and his Amp threads; print one
+JSON line whenever something changed.
 
 Orca writes its databases only when something happens, so their modification times
 (never their contents) say when to ask the Orca CLI again. An idle Orca costs a few
 stat calls a second. Claude Code (terminal and Claude Desktop) keeps a small status file
-per session in ~/.claude/sessions; only those .json files are read there.
+per session in ~/.claude/sessions; only those .json files are read there. Amp threads live
+on Amp's servers: the Amp CLI lists them every few seconds, and a thread is read whole only
+when it changed.
 Lines on stdin: "seen <key>". Ends when stdin closes.
 """
 import hashlib, json, os, re, select, subprocess, sys, time
 from concurrent.futures import ThreadPoolExecutor
+from datetime import datetime
 
 HOME = os.path.expanduser("~")
 CLI = HOME + "/.local/bin/orca-ide"
@@ -28,25 +31,35 @@ WAIT, BEAT = 8, 30  # s: for an answer of Orca; between two lines at most, or th
 AVATARS = ("Doktor", "Dizajner", "Pomocnik", "Pregled")
 LABELS = {"Pomocnik": "Pomoćnik", "Cistac": "Čistač"}
 GOES_ON = "Nastavlja posao"  # mail without a subject
+AMP = next((p for p in (HOME + "/.local/bin/amp", HOME + "/.amp/bin/amp", "/usr/bin/amp") if os.access(p, os.X_OK)), "")
+AMP_EVERY, AMP_AGAIN, AMP_READS = 8, 60, 6  # s between lists; s before a working thread is read again; reads a round
 
 
 RUNNING = set()  # process groups of CLI calls still going, ended with watch.py
 
 
+def call(argv):
+    """What a CLI prints, or None when it takes longer than WAIT"""
+    # A group of its own: what it started can hold the pipe open after it is gone.
+    with subprocess.Popen(argv, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True,
+                          cwd="/tmp", env=ENV, start_new_session=True) as p:
+        RUNNING.add(p.pid)
+        try:
+            return p.communicate(timeout=WAIT)[0]
+        except subprocess.TimeoutExpired:
+            os.killpg(p.pid, 9)
+            return None
+        finally:
+            RUNNING.discard(p.pid)
+
+
 def run(*args):
     """What the Orca CLI answers, or None"""
     try:
-        # A group of its own: what it started can hold the pipe open after it is gone.
-        with subprocess.Popen([CLI, *args, "--json"], stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True,
-                              cwd="/tmp", env=ENV, start_new_session=True) as p:
-            RUNNING.add(p.pid)
-            try:
-                d = json.loads(p.communicate(timeout=WAIT)[0])
-            except subprocess.TimeoutExpired:
-                os.killpg(p.pid, 9)
-                return None
-            finally:
-                RUNNING.discard(p.pid)
+        out = call([CLI, *args, "--json"])
+        if out is None:
+            return None
+        d = json.loads(out)
         if d.get("ok"):
             return d.get("result")
         err = d.get("error") or {}
@@ -443,6 +456,83 @@ def read_sessions(files, now):
     return active, needs, idle
 
 
+# ---- Amp threads: what each works on, and the question it waits on (ask_user_choice)
+
+IDLE_AMP = ("idle", "error", "cancelled", "done")  # agent states of a thread whose turn ended
+
+
+amp_error = [""]  # told once, not every few seconds while offline
+
+
+def amp(*args):
+    """What the Amp CLI prints as JSON, or None"""
+    try:
+        out = call([AMP, *args])
+        return None if out is None else json.loads(out)
+    except Exception as e:
+        err = "amp %s: %s" % (" ".join(args[:2]), clip(repr(e), 200))
+        if err != amp_error[0]:
+            amp_error[0] = err
+            print(err, file=sys.stderr, flush=True)
+        return None
+
+
+def epoch_ms(v, default):
+    try:
+        return int(datetime.fromisoformat(str(v).replace("Z", "+00:00")).timestamp() * 1000)
+    except ValueError:
+        return default
+
+
+def amp_thread(t, now):
+    """What an exported thread shows: whether it works, since when, its status, last words, the open question."""
+    meta = t.get("meta") or {}
+    state = meta.get("lastKnownAgentState") or {}
+    msgs = [m for m in t.get("messages") or [] if isinstance(m, dict)]
+    answered = {c.get("toolUseID") for m in msgs if m.get("role") == "user"
+                for c in m.get("content") or [] if isinstance(c, dict) and c.get("type") == "tool_result"}
+    said, asked = "", None
+    for n, m in enumerate(reversed(msgs)):
+        if m.get("role") != "assistant":
+            continue
+        for c in m.get("content") or []:
+            if not isinstance(c, dict):
+                continue
+            # Only the last reply can still wait for an answer.
+            if n == 0 and c.get("type") == "tool_use" and c.get("name") == "ask_user_choice" and c.get("id") not in answered:
+                asked = c
+            if c.get("type") == "text" and c.get("text"):
+                said = c["text"]
+        if said:
+            break
+    working = str(state.get("state") or "idle") not in IDLE_AMP
+    q = (asked or {}).get("input") or {}
+    return {"working": working, "since": epoch_ms(state.get("updatedAt"), now),
+            "status": clip((meta.get("statusMessage") or {}).get("text")), "said": plain(said),
+            "ask": {"id": str(asked.get("id")), "question": str(q.get("question") or "")} if asked and working else None}
+
+
+def read_amp(listed, info, now):
+    """(threads working, threads asking Damir, keys of the idle ones)"""
+    active, needs, idle = {}, {}, set()
+    for t in listed:
+        tid = str(t.get("id") or "")
+        got = info.get(tid)
+        key = "amp:" + tid
+        if not got or not got["working"]:
+            idle.add(key)
+            continue
+        title = clip(t.get("title")) or "Amp nit"
+        job = {"app": "amp", "name": "Amp", "avatar": "", "bot": "", "selector": "", "chat": tid, "key": key,
+               "since": got["since"], "text": got["status"] or title, "topic": title, "said": got["said"]}
+        active[key] = job  # still in its turn while it asks
+        if got["ask"]:
+            k = "%s:%s" % (key, got["ask"]["id"])
+            needs[k] = dict(job, key=k, kind="need", text=plain(got["ask"]["question"], 90) or "Čeka tvoj odgovor u niti",
+                            where=title)
+    return active, needs, idle
+
+
 def read_items(items):
     """Cards, the only questions of Orca answered from the island ("to"): a chat stopped at a prompt
     would queue the message behind that very prompt, so its row only opens the chat."""
@@ -555,7 +645,7 @@ class Tracker:
                 if k in active:
                     continue
                 # A bot that ended its turn with a question needs Damir, it is not "done".
-                ended = (k in idle if k.startswith("cc:") else j["chat"] not in asking if k.startswith(("bot:", "own:"))
+                ended = (k in idle if k.startswith(("cc:", "amp:")) else j["chat"] not in asking if k.startswith(("bot:", "own:"))
                          else work.get(k, {}).get("state") == "done")
                 if ended:
                     events.append({"k": "done", "job": dict(j, ms=max(0, now - j["since"]))})
@@ -636,7 +726,8 @@ def stamps():
 
 def main():
     seen = load_seen()
-    tracker, claude = Tracker(seen), Tracker(seen)  # apart, so a closed Orca does not touch Claude's sessions
+    tracker, claude, amps = Tracker(seen), Tracker(seen), Tracker(seen)  # apart, so a closed Orca does not touch the others
+    amp_seen, amp_info, amp_read = {}, {}, {}  # thread -> its "updated" when read, what it showed, when it was read
     data, seen_files, said_by, said_at = {"ps": {}, "items": {}, "work": {}}, {}, {}, {}
     sessions, sessions_at = None, 0
     done, bots = load_done(), []
@@ -648,8 +739,8 @@ def main():
             done = add_done(done, j, int(time.time() * 1000))
         if ended:
             save(DONE, done)
-        print(json.dumps({"active": [*tracker.active.values(), *claude.active.values()],
-                          "wait": [*tracker.wait.values(), *claude.wait.values()], "events": events,
+        print(json.dumps({"active": [*tracker.active.values(), *claude.active.values(), *amps.active.values()],
+                          "wait": [*tracker.wait.values(), *claude.wait.values(), *amps.wait.values()], "events": events,
                           "done": done, "bots": bot_list(bots)}), flush=True)
 
     dirty, last, full, buf = {"turns", "items", "work"}, 0, 0, b""
@@ -771,7 +862,38 @@ def main():
         if changed:
             report(events)
 
+    def read_amps():
+        """One round: the list of threads, then those that changed since they were read."""
+        listed = pool.submit(amp, "threads", "list", "--json", "--limit", "20")
+        yield from until([listed])
+        if not isinstance(listed.result(), list):
+            return  # offline or signed out: keep what is known
+        now, t = int(time.time() * 1000), time.monotonic()
+        recent = [x for x in listed.result() if isinstance(x, dict) and re.match(r"^T-[0-9a-f-]{36}\Z", str(x.get("id")))
+                  and now - epoch_ms(x.get("updated"), 0) <= DAY]
+        # A thread that works is read again now and then: one that keeps thinking may not change its list entry.
+        stale = [x for x in recent if amp_seen.get(x["id"]) != x.get("updated")
+                 or (amp_info.get(x["id"], {}).get("working") and t - amp_read.get(x["id"], 0) > AMP_AGAIN)]
+        got = {x["id"]: (x.get("updated"), pool.submit(amp, "threads", "export", x["id"])) for x in stale[:AMP_READS]}
+        yield from until([f for _, f in got.values()])
+        for tid, (updated, f) in got.items():
+            if isinstance(f.result(), dict):
+                amp_seen[tid], amp_info[tid], amp_read[tid] = updated, amp_thread(f.result(), now), t
+        for tid in set(amp_info) - {x["id"] for x in recent}:
+            for d in (amp_seen, amp_info, amp_read):
+                d.pop(tid, None)
+        if amps.first and len(stale) > len(got):
+            return  # the first picture has to be whole, or old news would look new
+        active, needs, idle = read_amp(recent, amp_info, now)
+        changed, events = amps.update(active, needs, {}, now, idle)
+        for e in events:
+            if e["k"] == "done" and amp_info.get(e["job"]["chat"], {}).get("said"):
+                e["job"] = dict(e["job"], said=amp_info[e["job"]["chat"]]["said"])  # its last words, not those while it worked
+        if changed:
+            report(events)
+
     reading, runtime_at = None, None
+    amp_reading, amp_at = None, 0
     beat = time.monotonic()
     while True:
         if time.monotonic() - beat > BEAT:
@@ -793,6 +915,7 @@ def main():
                 if cmd == "seen" and key:
                     tracker.mark(key)
                     claude.mark(key)
+                    amps.mark(key)
                     save(SEEN, seen)
         # A session that was killed leaves its file as it was, so look at all of them now and then.
         found, t = session_files(), time.monotonic()
@@ -824,6 +947,10 @@ def main():
             reading, dirty = read_orca(dirty), set()
         if reading and next(reading, True):
             reading = None
+        if AMP and not amp_reading and t - amp_at >= AMP_EVERY:
+            amp_reading, amp_at = read_amps(), t
+        if amp_reading and next(amp_reading, True):
+            amp_reading = None
 
 
 def said_id(job):

@@ -1,10 +1,12 @@
 #!/usr/bin/env bash
 # open <app> <worktree selector> <chat id, or a worker's dispatch> <bot> <pids>: bring forward what a job runs in:
-# its workspace or chat in Orca, its session in Claude Desktop, or its terminal window.
+# its workspace or chat in Orca, its session in Claude Desktop, its Amp thread, or its terminal window.
 app="$1"; selector="$2"; chat="$3"; bot="$4"; pids="$5"
 here="$(dirname "$0")"
 if [ "$app" = claude ]; then
   exec bash "$here/claude-window.sh" open "$chat"
+elif [ "$app" = amp ]; then
+  exec bash "$here/amp-window.sh" open "$chat"
 elif [ "$app" = terminal ]; then
   addr=$(hyprctl clients -j | jq -r --arg p "$pids" '($p | split(" ")) as $p | [.[] | select((.pid | tostring) as $x | $p | index($x))][0].address // empty')
   [[ "$addr" =~ ^0x[0-9a-fA-F]+$ ]] && hyprctl dispatch "hl.dsp.focus({ window = \"address:$addr\" })" >/dev/null 2>&1
