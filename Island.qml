@@ -106,7 +106,7 @@ PanelWindow {
       else if (before) l = []
       else if (s.k === "alert") l = otok.wait.slice().reverse().map(function(j) { return { kind: j.kind, jobs: [j], big: true } })
       else if (s.k === "limit" || s.k === "pr") l = s.jobs.map(function(j) { return { kind: j.kind, jobs: [j] } })
-      else l = [{ kind: s.k, jobs: s.jobs, big: s.k === "done" && s.jobs.length === 1 && !!s.jobs[0].said }]
+      else l = [{ kind: s.k, jobs: s.jobs }]
     }
     // A question with its answers open stays where it is: what is new comes under it, never between
     // the mouse and its buttons.
