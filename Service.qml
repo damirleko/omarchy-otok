@@ -24,8 +24,8 @@ Item {
 
   // Red-yellow "needs Damir", the same as the ✻ of damir.claude-sesije.
   readonly property color attention: "#FF5A1F"
-  readonly property var holdMs: ({ start: 6000, done: 8000, pr: 7000, limit: 8000, alert: 10000, sum: 10000, list: 10000, live: 10000, all: 15000 })
-  readonly property var rank: ({ start: 1, done: 2, pr: 3, limit: 4, alert: 5, sum: 5, list: 6, live: 6, all: 6 })
+  readonly property var holdMs: ({ start: 6000, pr: 7000, limit: 8000, alert: 10000, sum: 10000, list: 10000, live: 10000, all: 15000 })
+  readonly property var rank: ({ start: 1, pr: 3, limit: 4, alert: 5, sum: 5, list: 6, live: 6, all: 6 })
 
   property var active: []
   property var wait: []       // needs Damir, until he clicks it or answers in Orca
@@ -267,7 +267,7 @@ Item {
   onLeadsChanged: turn = 0
   // Something new stretches it for a while, unless the island opens for that.
   property bool live: false
-  readonly property bool wide: live && !shown && !opening && !covered && !filming && lines.k !== "idle"
+  readonly property bool wide: live && !shown && !opening && !covered && !filming && (lines.k !== "idle" || !!ended)
   function stir(events) {
     if (shown || covered || calendar || filming) return  // the calendar hangs from the clock, which must not move then
     var at = lines.list.findIndex(function(l) { return events.some(function(e) { return l.id === e.job.key }) })
@@ -277,24 +277,45 @@ Item {
     calm.restart()
   }
   Timer { id: calm; interval: root.holdMs.start; onTriggered: root.live = false }
-  // Who just finished stays there with a check while the island says so and a moment after it, if nobody else works.
+  // Who just finished is not a card (Damir, 10.12.2026.): the capsule stretches with a check and glows once (PillFace.qml).
+  // The mouse on it brings the whole card (look), a click opens the chat. A pull request that ended stays a moment
+  // with the card that said so.
   property var ended: null
   Timer { id: rest; interval: 1800; onTriggered: root.ended = null }
+  Timer { id: nudged; interval: 7000; onTriggered: root.ended = null }
   function setEnded(k, jobs) {
     rest.stop()
     if (byHand.indexOf(k) >= 0) return  // a click on it must not take it away
     var j = jobs[jobs.length - 1]
-    ended = k === "done" ? person(j, { id: "done:" + j.key, text: "", tone: Commons.Color.accent }) : k === "pr" && j.kind === "prdone" ? { id: "done:" + j.key, job: j, icon: "pr", name: "", text: "" } : null
+    if (k === "pr" && j.kind === "prdone") ended = { id: "done:" + j.key, job: j, icon: "pr", name: "", text: "" }
+  }
+  function nudge(jobs) {
+    var j = jobs[jobs.length - 1], many = jobs.length > 1
+    ended = person(j, { id: "done:" + j.key, nudge: true, name: many ? names(jobs) : j.name, text: many ? "gotovo" : "gotov · " + duration(j.ms || 0), tone: Commons.Color.accent })
+    nudged.restart()
+    live = true
+    calm.restart()
+  }
+  // What a click on the capsule opens while it says that something is done: that chat.
+  readonly property var justDone: looking && lookJob && lookJob.ms !== undefined ? lookJob : face.line && face.line.nudge ? face.line.job : null
+  function openDone() {
+    var job = justDone
+    nudged.stop(); calm.stop(); live = false; ended = null
+    openJob(job)
   }
   // The line around the small island and the open one, not see-through: the drop draws it over itself.
   function edgeOf(tone) { return Qt.tint(Commons.Color.background, Util.alpha(tone, 0.7)) }
   readonly property color edge: Qt.tint(Commons.Color.background, Util.alpha(Commons.Color.popups.text, 0.2))
   readonly property var face: {
     var l = lines, tone = l.k === "wait" ? waitColor : Commons.Color.urgent
-    var last = l.k === "idle" ? ended : null
-    var other = second(l, turn)
-    return { line: last || l.list[turn % l.list.length], second: other, check: !!last, wide: wide, idle: l.k === "idle" && !last, alarm: l.alarm, time: l.time, more: l.more - (other ? 1 : 0), tone: tone,
-      edge: l.alarm ? edgeOf(tone) : edge,
+    // Whoever just finished takes the first place, unless somebody needs Damir or a pull request failed.
+    var last = l.k === "idle" ? ended : ended && ended.nudge && l.alarm === "" ? ended : null
+    // Who works moves to the second circle; the line it replaced is one more of the rest.
+    var other = last ? (l.k === "work" ? l.list[turn % l.list.length] : null) : second(l, turn)
+    var shift = last && l.k !== "idle" ? 1 : 0
+    return { line: last || l.list[turn % l.list.length], second: other, check: !!last, wide: wide, idle: l.k === "idle" && !last, alarm: l.alarm, time: shift ? "" : l.time, more: l.more + shift - (other ? 1 : 0),
+      tone: last ? Commons.Color.accent : tone,
+      edge: last ? edgeOf(Commons.Color.accent) : l.alarm ? edgeOf(tone) : edge,
       checks: l.k === "pr" || !prs.length ? "" : prs[0].kind }
   }
 
@@ -319,6 +340,7 @@ Item {
     idle.stop()
     leftField.stop()
     unpeek()
+    if (pending.done) later(0)
   }
   // What waits opens a moment later, so that whoever closes this one does not close that too.
   function close() { soft = false; shown = null; hovered = false; later(0) }
@@ -427,7 +449,9 @@ Item {
     if (p.alert && wait.length === 0) delete p.alert
     pending = p
     if (calendar && !shown) { if (p.start || p.done) later(1000); return }
-    var k = quiet ? "" : p.sum ? "sum" : p.alert ? "alert" : p.limit ? "limit" : p.pr ? "pr" : p.done ? "done" : p.start ? "start" : ""
+    // What is done is a mark in the capsule, once nothing is open over it; a start waits for that mark to go.
+    if (p.done && !shown) { nudge(p.done.jobs); delete p.done; pending = p }
+    var k = quiet ? "" : p.sum ? "sum" : p.alert ? "alert" : p.limit ? "limit" : p.pr ? "pr" : p.start && !nudged.running ? "start" : ""
     if (shown) {
       var age = now - since, higher = k !== "" && rank[k] >= rank[shown.k]
       if (!(k && (age >= hold || (higher && age >= 2500)))) {
@@ -451,7 +475,7 @@ Item {
     since = Date.now()
     soft = byHand.indexOf(k) < 0
     setEnded(k, jobs)
-    hold = jobs.some(function(j) { return j.critical }) ? holdMs.alert : holdMs[k] + (jobs.length > 1 || (k === "done" && jobs[0].said) ? 1000 : 0)
+    hold = jobs.some(function(j) { return j.critical }) ? holdMs.alert : holdMs[k] + (jobs.length > 1 ? 1000 : 0)
     shown = { k: k, jobs: jobs }
     later(hold)
     popAnswers()
@@ -699,6 +723,7 @@ Item {
   }
   function miniClicked(button, screenName, there) {
     if (button === Qt.RightButton) toggleAll(screenName, there)
+    else if (justDone) openDone()
     else toggleList(screenName, there)
   }
   // Opened by Damir: a list, the overview, or what is before the clock.

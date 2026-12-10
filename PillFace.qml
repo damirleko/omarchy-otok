@@ -28,6 +28,7 @@ Item {
   property real turned: 1
   property string washed: ""
   property bool check: false  // it just finished
+  property string flashed: ""  // the finished line that already glowed
   onFaceChanged: {
     if (!face) return
     if (!face.idle) check = face.check
@@ -35,6 +36,11 @@ Item {
     if (!first && face.idle) next = line  // what it said shrinks away with it
     if (!first && live && width > 0 && next.id !== line.id) { before = line; line = next; turn.restart() }
     else line = next
+    // The mark that something is done glows once and trembles, so that it is seen at the edge of the eye.
+    if (face.check && !face.idle && line.id !== flashed) {
+      flashed = line.id
+      if (!first && live && !Style.reduceMotion) flicker.restart()
+    }
     if (face.alarm !== washed) {
       washed = face.alarm
       if (washed !== "" && !first && live && !Style.reduceMotion) wash.restart()
@@ -51,13 +57,21 @@ Item {
     topLeftRadius: root.divider ? 0 : height / 2; bottomLeftRadius: topLeftRadius
     color: root.tone
   }
-  Ground { visible: root.alarm; width: Math.max(0, root.width - 2); opacity: 0.2 }
+  Ground { visible: root.alarm || root.check; width: Math.max(0, root.width - 2); opacity: 0.2 }
   Ground { id: wave; property real part: 1; width: Math.max(0, root.width - 2) * part; visible: wash.running && root.alarm }
   SequentialAnimation {
     id: wash
     PropertyAction { target: wave; property: "opacity"; value: 0.9 }
     NumberAnimation { target: wave; property: "part"; from: 0; to: 1; duration: Style.duration(400); easing.type: Easing.OutCubic }
     NumberAnimation { target: wave; property: "opacity"; to: 0; duration: Style.duration(500); easing.type: Easing.OutCubic }
+  }
+  Ground { id: glow; width: Math.max(0, root.width - 2); opacity: 0; visible: opacity > 0 }
+  SequentialAnimation {
+    id: flicker
+    NumberAnimation { target: glow; property: "opacity"; to: 0.7; duration: Style.duration(110); easing.type: Easing.OutCubic }
+    NumberAnimation { target: glow; property: "opacity"; to: 0.1; duration: Style.duration(140) }
+    NumberAnimation { target: glow; property: "opacity"; to: 0.55; duration: Style.duration(110) }
+    NumberAnimation { target: glow; property: "opacity"; to: 0; duration: Style.duration(700); easing.type: Easing.OutCubic }
   }
   Rectangle {
     visible: root.divider
