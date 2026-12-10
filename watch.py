@@ -6,8 +6,8 @@ Orca writes its databases only when something happens, so their modification tim
 (never their contents) say when to ask the Orca CLI again. An idle Orca costs a few
 stat calls a second. Claude Code (terminal and Claude Desktop) keeps a small status file
 per session in ~/.claude/sessions; only those .json files are read there. Amp threads live
-on Amp's servers: the Amp CLI lists them every few seconds, and a thread is read whole only
-when it changed.
+on Amp's servers: the Amp CLI lists them every few seconds, and a thread is read whole when it
+changed and, for two hours after its last change of state, now and then (its list entry may not).
 Lines on stdin: "seen <key>". Ends when stdin closes.
 """
 import hashlib, json, os, re, select, subprocess, sys, time
@@ -33,6 +33,7 @@ LABELS = {"Pomocnik": "Pomoćnik", "Cistac": "Čistač"}
 GOES_ON = "Nastavlja posao"  # mail without a subject
 AMP = next((p for p in (HOME + "/.local/bin/amp", HOME + "/.amp/bin/amp", "/usr/bin/amp") if os.access(p, os.X_OK)), "")
 AMP_EVERY, AMP_AGAIN, AMP_READS = 8, 60, 6  # s between lists; s before a working thread is read again; reads a round
+AMP_WATCH = 2 * 3600000  # ms: a thread whose state changed this recently is read again now and then, even when it looks finished
 
 
 RUNNING = set()  # process groups of CLI calls still going, ended with watch.py
@@ -456,9 +457,10 @@ def read_sessions(files, now):
     return active, needs, idle
 
 
-# ---- Amp threads: what each works on, and the question it waits on (ask_user_choice)
+# ---- Amp threads: what each works on, and what it waits on (a question, an approval, an error)
 
 IDLE_AMP = ("idle", "error", "cancelled", "done")  # agent states of a thread whose turn ended
+CONFIRM = ("error", "approval")  # needs that pass: told only when two readings in a row show them
 
 
 amp_error = [""]  # told once, not every few seconds while offline
@@ -484,52 +486,118 @@ def epoch_ms(v, default):
         return default
 
 
+def replies_of(text):
+    """(a reply without its <suggested-replies> block, the answers the block offers)"""
+    m = re.search(r"\s*<suggested-replies>(.*?)(?:</suggested-replies>\s*)?\Z", text, flags=re.S)
+    if not m:
+        return text, []
+    return text[: m.start()], [o for o in (plain(l, 300) for l in m.group(1).splitlines()) if o][:5]
+
+
 def amp_thread(t, now):
-    """What an exported thread shows: whether it works, since when, its status, last words, the open question."""
+    """What an exported thread shows: whether it works, since when, its status, last words, and what it waits on.
+    None when the export has no agent state: that is a failed reading, not a finished thread."""
     meta = t.get("meta") or {}
     state = meta.get("lastKnownAgentState") or {}
+    if not state.get("state"):
+        return None
+    kind = str(state["state"])
+    working = kind not in IDLE_AMP
     msgs = [m for m in t.get("messages") or [] if isinstance(m, dict)]
-    answered = {c.get("toolUseID") for m in msgs if m.get("role") == "user"
-                for c in m.get("content") or [] if isinstance(c, dict) and c.get("type") == "tool_result"}
-    said, asked = "", None
+    blocks = lambda m: [c for c in m.get("content") or [] if isinstance(c, dict)] if isinstance(m.get("content"), list) else []
+    answered = {c.get("toolUseID") for m in msgs if m.get("role") == "user" for c in blocks(m) if c.get("type") == "tool_result"}
+    # What Damir wrote last (not the results of tools, which are user messages too).
+    wrote = max([epoch_ms(m.get("createdAt"), 0) for m in msgs if m.get("role") == "user"
+                 and (isinstance(m.get("content"), str) or any(c.get("type") == "text" for c in blocks(m)))] or [0])
+    said, open_tools = "", []
     for n, m in enumerate(reversed(msgs)):
         if m.get("role") != "assistant":
             continue
-        for c in m.get("content") or []:
-            if not isinstance(c, dict):
-                continue
+        for c in blocks(m):
             # Only the last reply can still wait for an answer.
-            if n == 0 and c.get("type") == "tool_use" and c.get("name") == "ask_user_choice" and c.get("id") not in answered:
-                asked = c
+            if n == 0 and c.get("type") == "tool_use" and c.get("id") not in answered:
+                open_tools.append(c)
             if c.get("type") == "text" and c.get("text"):
                 said = c["text"]
         if said:
             break
-    working = str(state.get("state") or "idle") not in IDLE_AMP
-    q = (asked or {}).get("input") or {}
+    body, offered_replies = replies_of(said)
+    status = meta.get("statusMessage") or {}
+    asked = next((c for c in open_tools if c.get("name") == "ask_user_choice"), None)
+    need = None
+    if asked and working:
+        q = asked.get("input") or {}
+        raw = [o for o in (q.get("options") or []) if o][:5]
+        labels = [o.get("label") if isinstance(o, dict) else o for o in raw]
+        need = {"kind": "ask", "id": str(asked.get("id")), "ask": paras(q.get("question"), ASK),
+                "text": plain(q.get("question"), 90) or "Čeka tvoj odgovor u niti", "said": plain(body),
+                "options": [short(l) for l in labels if l], "more": extras(raw)}
+    elif kind == "awaiting_approval" and open_tools:
+        c = open_tools[-1]
+        inp = c.get("input") or {}
+        need = {"kind": "approval", "id": str(c.get("id")), "text": "Čeka odobrenje: %s" % clip(c.get("name"), 40),
+                "ask": clip(inp.get("command") or json.dumps(inp, ensure_ascii=False), 300), "said": "", "options": []}
+    elif kind == "error":
+        need = {"kind": "error", "id": str(state.get("messageID") or ""), "text": "Nit je stala na grešci",
+                "ask": "Nit je stala na grešci", "said": "", "options": []}
+    elif kind == "idle" and status.get("waitingOnInput") is True and status.get("text") \
+            and epoch_ms(status.get("updatedAt"), 0) >= wrote:  # an older status is from before Damir's last message
+        last = [p for p in re.split(r"\n[ \t]*\n", body) if p.strip()][-1:]
+        need = {"kind": "text", "id": str(state.get("messageID") or ""), "ask": clip(status["text"], 300),
+                "text": clip(status["text"]), "said": plain(last[0], 500) if last else "", "options": offered_replies}
     return {"working": working, "since": epoch_ms(state.get("updatedAt"), now),
-            "status": clip((meta.get("statusMessage") or {}).get("text")), "said": plain(said),
-            "ask": {"id": str(asked.get("id")), "question": str(q.get("question") or "")} if asked and working else None}
+            "status": clip(status.get("text")), "said": plain(body), "need": need}
+
+
+def amp_settle(old, got):
+    """Adds to a reading what the one before it tells: how many readings in a row show the thread
+    finished (ended, at most 2) and the same need (same). A thread seen for the first time counts as settled."""
+    ident = lambda g: (g["need"]["kind"], g["need"]["id"]) if g["need"] else None
+    got["ended"] = 0 if got["working"] else min(old["ended"] + 1, 2) if old else 2
+    got["same"] = min(old["same"] + 1, 9) if old and ident(old) == ident(got) else 1 if old else 2
+    return got
+
+
+def amp_due(x, got, failed, t, now):
+    """Whether a listed thread is read again: x is its entry of the list, got what was read of it, failed
+    when (monotonic) a reading failed."""
+    if failed is not None and t - failed <= AMP_AGAIN:
+        return False
+    if not got or got["seen"] != x.get("updated"):
+        return True
+    need = got["need"]
+    # Just stopped, or an error or approval seen once: read at once to be sure.
+    if got["ended"] < 2 or (need and need["kind"] in CONFIRM and got["same"] < 2):
+        return True
+    # A thread that goes on may not change its list entry: a minute is the longest it is left alone.
+    if got["working"] or now - got["since"] <= AMP_WATCH:
+        return t - got["read"] > AMP_AGAIN
+    return False
 
 
 def read_amp(listed, info, now):
-    """(threads working, threads asking Damir, keys of the idle ones)"""
+    """(threads working, threads waiting on Damir, keys of the finished ones)"""
     active, needs, idle = {}, {}, set()
     for t in listed:
         tid = str(t.get("id") or "")
         got = info.get(tid)
         key = "amp:" + tid
-        if not got or not got["working"]:
+        if not got:
             idle.add(key)
             continue
         title = clip(t.get("title")) or "Amp nit"
         job = {"app": "amp", "name": "Amp", "avatar": "", "bot": "", "selector": "", "chat": tid, "key": key,
                "since": got["since"], "text": got["status"] or title, "topic": title, "said": got["said"]}
-        active[key] = job  # still in its turn while it asks
-        if got["ask"]:
-            k = "%s:%s" % (key, got["ask"]["id"])
-            needs[k] = dict(job, key=k, kind="need", text=plain(got["ask"]["question"], 90) or "Čeka tvoj odgovor u niti",
-                            where=title)
+        need = got["need"]
+        held = bool(need) and (need["kind"] not in CONFIRM or got["same"] >= 2)
+        if got["working"] or got["ended"] < 2:
+            active[key] = job  # still in its turn while it asks
+        elif not held:
+            idle.add(key)  # a thread that waits on Damir is not done
+        if held:
+            k = "%s:%s" % (key, need["id"])
+            needs[k] = dict(job, key=k, kind="error" if need["kind"] == "error" else "need", text=need["text"],
+                            ask=need["ask"], said=need["said"], where=title) | (need.get("more") or {})
     return active, needs, idle
 
 
@@ -727,7 +795,7 @@ def stamps():
 def main():
     seen = load_seen()
     tracker, claude, amps = Tracker(seen), Tracker(seen), Tracker(seen)  # apart, so a closed Orca does not touch the others
-    amp_seen, amp_info, amp_read = {}, {}, {}  # thread -> its "updated" when read, what it showed, when it was read
+    amp_info, amp_failed = {}, {}  # thread -> what was read of it (see amp_due); thread -> when a reading of it failed
     data, seen_files, said_by, said_at = {"ps": {}, "items": {}, "work": {}}, {}, {}, {}
     sessions, sessions_at = None, 0
     done, bots = load_done(), []
@@ -871,17 +939,20 @@ def main():
         now, t = int(time.time() * 1000), time.monotonic()
         recent = [x for x in listed.result() if isinstance(x, dict) and re.match(r"^T-[0-9a-f-]{36}\Z", str(x.get("id")))
                   and now - epoch_ms(x.get("updated"), 0) <= DAY]
-        # A thread that works is read again now and then: one that keeps thinking may not change its list entry.
-        stale = [x for x in recent if amp_seen.get(x["id"]) != x.get("updated")
-                 or (amp_info.get(x["id"], {}).get("working") and t - amp_read.get(x["id"], 0) > AMP_AGAIN)]
+        stale = [x for x in recent if amp_due(x, amp_info.get(x["id"]), amp_failed.get(x["id"]), t, now)]
         got = {x["id"]: (x.get("updated"), pool.submit(amp, "threads", "export", x["id"])) for x in stale[:AMP_READS]}
         yield from until([f for _, f in got.values()])
         for tid, (updated, f) in got.items():
-            if isinstance(f.result(), dict):
-                amp_seen[tid], amp_info[tid], amp_read[tid] = updated, amp_thread(f.result(), now), t
-        for tid in set(amp_info) - {x["id"] for x in recent}:
-            for d in (amp_seen, amp_info, amp_read):
-                d.pop(tid, None)
+            read = amp_thread(f.result(), now) if isinstance(f.result(), dict) else None
+            if read is None:
+                amp_failed[tid] = t  # kept as it was; tried again in a minute
+                continue
+            amp_failed.pop(tid, None)
+            amp_info[tid] = amp_settle(amp_info.get(tid), dict(read, seen=updated, read=t))
+        for tid in set(amp_info) | set(amp_failed):
+            if tid not in {x["id"] for x in recent}:
+                amp_info.pop(tid, None)
+                amp_failed.pop(tid, None)
         if amps.first and len(stale) > len(got):
             return  # the first picture has to be whole, or old news would look new
         active, needs, idle = read_amp(recent, amp_info, now)

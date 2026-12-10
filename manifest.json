@@ -2,7 +2,7 @@
   "schemaVersion": 1,
   "id": "damir.otok",
   "name": "Otok",
-  "version": "1.35.0",
+  "version": "1.36.0",
   "author": "damir",
   "description": "Otok na vrhu ekrana: sat, tko radi i tko te treba, limiti i provjere PR-ova",
   "kinds": ["service", "bar-widget"],
