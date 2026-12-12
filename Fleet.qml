@@ -16,11 +16,15 @@ Item {
   property bool meter: false  // a thin bar under the circles: how many places are taken
   property bool live: false
   property string freeTip: ""  // what a free place says on the mouse
+  property Item bound: null  // what a sign keeps within: the whole column, not only this fleet's share of it
+  readonly property bool hot: over.hovered  // the mouse is on one of the places
   readonly property int most: 10
   readonly property int count: Math.max(slots, Math.min(jobs.length, most))
   readonly property color tone: Commons.Color.accent
   width: parent ? parent.width : 0
   implicitHeight: flow.height + (meter ? Style.space(11) : 0)
+
+  HoverHandler { id: over }
 
   Flow {
     id: flow
@@ -72,10 +76,18 @@ Item {
           }
         }
         Tip {
+          id: tip
           open: text !== "" && mouse.containsMouse
           text: place.job ? fleet.otok.brief(place.job.topic || place.job.text, 40) : fleet.freeTip
           y: -height - Style.space(4)
-          x: Math.max(-place.x, Math.min(fleet.width - place.x - width, (place.width - width) / 2))  // within the column
+          // Centred on the circle, but within the bound; set when it opens, so it does not move while it fades.
+          function fit() {
+            var area = fleet.bound || fleet, m = Style.space(6), c = (place.width - width) / 2
+            var at = place.mapToItem(area, c, 0).x
+            return c + Math.max(m, Math.min(area.width - m - width, at)) - at
+          }
+          onOpenChanged: if (open) x = fit()
+          onWidthChanged: if (open) x = fit()
         }
         MouseArea {
           id: mouse

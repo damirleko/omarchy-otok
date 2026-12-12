@@ -281,15 +281,28 @@ Item {
     id: facts
     x: people.width
     width: view.factsWidth
-    // Where the Amp threads work: the orbs (two places) and the runner kolepc. A click opens the thread.
+    // Where the Amp threads work, side by side (Damir, 12.12.2026.): the orbs (always two places, so their side never
+    // grows) and the runner kolepc, whose circles take what is left of the row and wrap when there are many.
+    // A click opens the thread.
     Part {
       first: true
-      Head { sign: "\u{F01A7}"; text: "Orbovi"; end: view.otok.ampOrbs.length + "/" + view.otok.orbsMost }
-      Fleet { otok: view.otok; jobs: view.otok.ampOrbs; slots: view.otok.orbsMost; meter: true; live: view.live; freeTip: "Slobodan orb" }
-    }
-    Part {
-      Head { sign: "\u{F0AD0}"; text: "Runner"; end: view.otok.ampRunner.length }
-      Fleet { otok: view.otok; jobs: view.otok.ampRunner; slots: 1; size: Style.space(30); live: view.live }
+      Row {
+        width: parent.width
+        spacing: Style.space(24)
+        Column {
+          id: orbsSide
+          width: Style.space(108)
+          z: orbsFleet.hot ? 1 : 0  // a sign of the orbs may lie over the runner's head, not under it
+          Head { sign: "\u{F01A7}"; text: "Orbovi"; end: view.otok.ampOrbs.length + "/" + view.otok.orbsMost }
+          Fleet { id: orbsFleet; bound: facts; otok: view.otok; jobs: view.otok.ampOrbs; slots: view.otok.orbsMost; meter: true; live: view.live; freeTip: "Slobodan orb" }
+        }
+        Column {
+          width: parent.width - orbsSide.width - parent.spacing
+          z: runnerFleet.hot ? 1 : 0
+          Head { sign: "\u{F0AD0}"; text: "Runner"; end: view.otok.ampRunner.length }
+          Fleet { id: runnerFleet; bound: facts; otok: view.otok; jobs: view.otok.ampRunner; slots: 1; size: Style.space(30); live: view.live }
+        }
+      }
     }
     Loader { width: parent.width; active: !view.roomy; visible: active; sourceComponent: doneToday }
     Part {
