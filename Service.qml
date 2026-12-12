@@ -154,6 +154,52 @@ Item {
   NumberAnimation { id: filmOut; target: root; property: "filmFlow"; to: 0; onFinished: root.filmHidden = false }
   // The small island there, if it is around the clock.
   function miniOn(name) { return minis.find(function(m) { return m.withClock && m.screenName === name }) || null }
+
+  // ---- who started and who finished (Damir, 12.12.2026.): a drop with the agent's logo, without words (AgentDrop.qml).
+  // It comes out of the capsule, the logo moves in it, it goes back in. It takes the place of the start card and of the
+  // stretched mark for what is done; without animations, or without a capsule with the clock, those stay as they were.
+  readonly property real dropIn: 616  // ms: the way out, as the recording's drop
+  readonly property real dropStay: 1400
+  readonly property real dropOut: 554
+  property real dropT: 0  // ms since it began
+  property bool dropping: false
+  property string dropAt: ""
+  property string dropKind: ""  // start or done
+  property var dropFace: null
+  property point dropSpout: Qt.point(0, 0)
+  readonly property real dropFlow: dropT < dropIn ? 440 * dropT / dropIn : dropT < dropIn + dropStay ? 440 : Math.max(0, 440 * (1 - (dropT - dropIn - dropStay) / dropOut))  // as Drop.at
+  readonly property real dropLife: Math.max(0, Math.min(dropStay, dropT - dropIn))  // ms it has hung free
+  // The screen Damir works on, if the drop may come out of its capsule.
+  function dropScreen() {
+    var m = Hyprland.focusedMonitor
+    return !Style.reduceMotion && m && miniOn(m.name) ? m.name : ""
+  }
+  function drop(job, kind, name) {
+    dropFace = { avatar: job.avatar, worker: job.worker === true, appIcon: appIcon(job) }
+    dropKind = kind
+    dropAt = name
+    dropping = true
+    dropRun(0)
+  }
+  function dropRun(from) {
+    dropAnim.stop()
+    dropT = from
+    dropAnim.from = from
+    dropAnim.duration = Style.duration(dropIn + dropStay + dropOut - from)
+    dropAnim.start()
+  }
+  // Something opens over it, or the calendar: it goes back from where it is.
+  function dropAbort() {
+    if (!dropping || dropT >= dropIn + dropStay) return
+    dropRun(dropIn + dropStay + dropOut * (1 - dropFlow / 440))
+  }
+  NumberAnimation { id: dropAnim; target: root; property: "dropT"; to: root.dropIn + root.dropStay + root.dropOut; onFinished: root.dropping = false }
+  onDroppingChanged: if (!dropping) pump()
+  // The capsule may stretch meanwhile, so the drop follows it.
+  onDropTChanged: {
+    var m = dropping ? miniOn(dropAt) : null
+    if (m) dropSpout = m.spout()
+  }
   // The small island never stops a recording, only the button in the card does.
   function stopFilm() { close(); film.stop() }
   function dropReminder(r) { if (shown && shown.k === "live" && !filming && film.reminders.length < 2) close(); film.drop(r) }
@@ -269,7 +315,7 @@ Item {
   property bool live: false
   readonly property bool wide: live && !shown && !opening && !covered && !filming && (lines.k !== "idle" || !!ended)
   function stir(events) {
-    if (shown || covered || calendar || filming) return  // the calendar hangs from the clock, which must not move then
+    if (shown || covered || calendar || filming || dropping) return  // the calendar hangs from the clock, which must not move then
     var at = lines.list.findIndex(function(l) { return events.some(function(e) { return l.id === e.job.key }) })
     if (at < 0) return
     turn = at
@@ -321,7 +367,7 @@ Item {
 
   // The calendar hangs from the clock: the island waits until it is closed.
   readonly property bool calendar: minis.some(function(m) { return m.calendarOpen })
-  onCalendarChanged: { if (calendar) filmBack(); if (calendar && shown) close(); else pump() }
+  onCalendarChanged: { if (calendar) { filmBack(); dropAbort() } if (calendar && shown) close(); else pump() }
 
   // ---- events, gathered for 0.4 s so several at once become one row
 
@@ -330,7 +376,7 @@ Item {
   function opened() { opening = false }
   // A closed island has no field to type in, so it must not keep the keyboard either.
   onShownChanged: {
-    if (shown) { filmBack(); if (!looking) { live = false; calm.stop() }; return }
+    if (shown) { filmBack(); dropAbort(); if (!looking) { live = false; calm.stop() }; return }
     if (ended) rest.restart()
     looking = onMini = opening = hovered = false
     lookJob = null
@@ -340,7 +386,7 @@ Item {
     idle.stop()
     leftField.stop()
     unpeek()
-    if (pending.done) later(0)
+    if (pending.done || pending.start) later(0)
   }
   // What waits opens a moment later, so that whoever closes this one does not close that too.
   function close() { soft = false; shown = null; hovered = false; later(0) }
@@ -420,7 +466,7 @@ Item {
     target: Hyprland
     function onRawEvent(event) { if (event.name === "fullscreen") Hyprland.refreshToplevels() }
   }
-  onCoveredChanged: { notifyDone(); pump() }
+  onCoveredChanged: { if (covered) dropAbort(); notifyDone(); pump() }
   onHeldChanged: {
     if (typingKey !== "" || keys) { if (held) leftField.stop(); else leftField.restart(); return }
     if (!shown) return
@@ -449,9 +495,16 @@ Item {
     if (p.alert && wait.length === 0) delete p.alert
     pending = p
     if (calendar && !shown) { if (p.start || p.done) later(1000); return }
-    // What is done is a mark in the capsule, once nothing is open over it; a start waits for that mark to go.
-    if (p.done && !shown) { nudge(p.done.jobs); delete p.done; pending = p }
-    var k = quiet ? "" : p.sum ? "sum" : p.alert ? "alert" : p.limit ? "limit" : p.pr ? "pr" : p.start && !nudged.running ? "start" : ""
+    var screen = dropScreen()
+    var k = quiet ? "" : p.sum ? "sum" : p.alert ? "alert" : p.limit ? "limit" : p.pr ? "pr" : p.start && screen === "" && !nudged.running ? "start" : ""
+    if (p.done && !shown && screen === "") { nudge(p.done.jobs); delete p.done; pending = p }  // no drop: a mark in the capsule
+    else if ((p.done || p.start) && !shown && !k && screen !== "") {
+      // The drop comes once nothing is open over the capsule, nothing waits to open, and the last one is home.
+      var kind = p.done ? "done" : "start"
+      if (dropping) {}  // onDroppingChanged pumps again
+      else if (islands.instances.some(function(i) { return i.up })) later(300)
+      else { var jobs = p[kind].jobs; delete p[kind]; pending = p; drop(jobs[jobs.length - 1], kind, screen) }
+    }
     if (shown) {
       var age = now - since, higher = k !== "" && rank[k] >= rank[shown.k]
       if (!(k && (age >= hold || (higher && age >= 2500)))) {
@@ -931,7 +984,7 @@ Item {
       root.demo = snapshot !== ""
       root.demoMusic = s && s.music || null
       if (root.demo) { film.take(Object.assign({ rec: 0, reminders: [] }, s.live)); root.takeNews({ limits: s.limits, prs: s.prs, open: s.open }); root.take(s); return "ok" }
-      root.live = false; root.ended = null; calm.stop()
+      root.live = false; root.ended = null; calm.stop(); dropAnim.stop(); root.dropping = false
       root.shown = null; root.pending = ({}); root.buffer = []; root.active = []; root.rawWait = []; root.applyWait()
       root.takeNews(root.lastNews)
       root.restarting = true
@@ -959,7 +1012,7 @@ Item {
     function state(): string {
       return JSON.stringify({ active: root.active.length, wait: root.wait.length, shown: root.shown ? root.shown.k : "",
         covered: root.covered, front: root.frontApp, minis: root.minis.length, clocks: root.minis.filter(function(m) { return m.withClock }).length, calendar: root.calendar,
-        wide: root.wide, pill: root.face.line.name + "|" + root.face.line.text + "|" + root.face.time + "|" + root.face.more, limits: root.limits.length, prs: root.prs.length, typing: root.typingKey, keyed: root.keyed, keys: root.keys, reply: root.replyKey, quiet: root.quiet, rec: root.filming ? film.recTime : "", drop: root.filmFlow, dropHides: root.filmHidden, music: !!root.music, reminders: film.reminders.length, peek: root.peeking ? root.peekJob.key : "" })
+        wide: root.wide, pill: root.face.line.name + "|" + root.face.line.text + "|" + root.face.time + "|" + root.face.more, limits: root.limits.length, prs: root.prs.length, typing: root.typingKey, keyed: root.keyed, keys: root.keys, reply: root.replyKey, quiet: root.quiet, rec: root.filming ? film.recTime : "", drop: root.filmFlow, dropHides: root.filmHidden, agent: root.dropping ? root.dropKind : "", agentDrop: root.dropFlow, music: !!root.music, reminders: film.reminders.length, peek: root.peeking ? root.peekJob.key : "" })
     }
   }
 

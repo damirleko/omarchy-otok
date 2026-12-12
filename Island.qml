@@ -239,6 +239,17 @@ PanelWindow {
     edge: win.otok.face.edge
   }
 
+  // Who started or finished: a drop with its logo (AgentDrop.qml).
+  AgentDrop {
+    at: win.otok.dropAt === win.modelData.name ? win.otok.dropFlow : 0
+    life: win.otok.dropLife
+    done: win.otok.dropKind === "done"
+    d: win.otok.dropFace
+    x: win.otok.dropSpout.x
+    rootY: win.otok.dropSpout.y
+    edge: win.otok.face.edge
+  }
+
   // The keyboard while no field has it (Service.qml, "by keyboard").
   Item {
     focus: true
