@@ -97,7 +97,15 @@ Item {
   // One way to name a limit and say how it stands, in the card and in the overview.
   function percent(n) { return n + "\u202F%" }
   function limitLabel(l) { return l.group.replace("Claude Google", "Google").replace("Claude Fable", "Fable") + (l.short === "5h" ? " 5 h" : " tj.") }
-  function limitVerdict(l) { return l.stale ? "staro" : l.pct >= 100 ? "potrošeno" : l.pct >= 95 ? "pri kraju" : l.pct >= 80 ? "pazi" : "" }
+  // What is left, not what is used (Damir, 9.12.2026.): the bar and the number empty, yellow from 20 % left, red from 5 %.
+  function limitLeft(l) { return Math.max(0, 100 - l.pct) }
+  // How much of the time of a limit is left, for the ring beside its name that empties as it runs: 5 hours or 7 days.
+  function windowLeft(l) { return l.resetsAt ? Math.max(0, Math.min(100, 100 * (l.resetsAt - now / 1000) / (l.short === "5h" ? 5 * 3600 : 7 * 86400))) : 0 }
+  // How long until a limit is whole again.
+  function renewsIn(l) {
+    var s = (l.resetsAt || 0) - now / 1000
+    return !l.resetsAt ? l.resets || "" : s <= 0 ? "" : duration(Math.max(60, s) * 1000)
+  }
   readonly property string waitText: wait.length ? needText(wait.length) : ""
   // Working now; one that asks in the middle of its turn counts as the question only.
   readonly property var busy: active.filter(function(a) { return !root.wait.some(function(q) { return q.key.indexOf(a.key + ":") === 0 }) })
@@ -223,7 +231,7 @@ Item {
     openPrs = (n.open || []).slice(0, 20)
     closeEmpty()
   }
-  function limitTint(pct) { return pct >= 95 ? Commons.Color.urgent : pct >= 80 ? Commons.Color.warning : Commons.Color.accent }
+  function limitTint(left) { return left <= 5 ? Commons.Color.urgent : left <= 20 ? Commons.Color.warning : Commons.Color.accent }
   readonly property bool hasList: wait.length + busy.length + prs.length + limits.length > 0
   function openPr(job) {
     seenPr(job)
@@ -302,11 +310,11 @@ Item {
     if (wait.length) return { k: "wait", alarm: wait[wait.length - 1].key, more: wait.length - 1 + by.length, time: "",
       list: wait.slice().reverse().map(function(j) { return person(j, { text: question(j) }) }) }
     if (pr && pr.kind === "prfail") return { k: "pr", alarm: pr.key, more: prs.length - 1 + by.length, time: "",
-      list: [{ id: pr.key, job: pr, icon: "failed", name: prName(pr), text: "provjere su pale" }] }
+      list: [{ id: pr.key, job: pr, icon: "failed", name: prName(pr), text: "" }] }
     if (pinned) return { k: "work", alarm: "", more: by.length - 1, time: minutes(pinned.since), list: [person(pinned, { pin: true })] }
     if (by.length) return { k: "work", alarm: "", more: by.length - 1, time: by.length > 1 ? "" : minutes(by[0].since),
       list: by.map(function(j) { return person(j) }) }
-    if (pr) return { k: "pr", alarm: "", more: prs.length - 1, time: minutes(pr.since), list: [{ id: pr.key, job: pr, icon: "checks", name: prName(pr), text: "provjere traju" }] }
+    if (pr) return { k: "pr", alarm: "", more: prs.length - 1, time: minutes(pr.since), list: [{ id: pr.key, job: pr, icon: "checks", name: prName(pr), text: "" }] }
     return { k: "idle", alarm: "", more: 0, time: "", list: [{ id: "idle", icon: "", name: "", text: "" }] }
   }
   readonly property string leads: lines.k + lines.alarm

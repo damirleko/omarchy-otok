@@ -387,14 +387,14 @@ PanelWindow {
         verticalAlignment: Text.AlignVCenter
         font.pixelSize: Style.font.bodySmall
         color: win.otok.dim(0.6)
-        text: "još " + win.more
+        text: "+" + win.more
       }
       // In the list of all: clear every question and error at once.
       Item {
         visible: win.listed && win.otok.wait.length > 1 && (!win.otok.looking || !!win.otok.lookJob)
         width: parent.width
         height: Style.space(34)
-        Chip { anchors.centerIn: parent; text: "Sve pročitano"; onClicked: win.otok.settleAll() }
+        Chip { anchors.centerIn: parent; glyph: "\u{F012D}"; tip: "Sve pročitano"; onClicked: win.otok.settleAll() }
       }
       LimitsRow {
         id: limitsRow
@@ -410,7 +410,8 @@ PanelWindow {
         width: parent.width
         height: Style.space(84)
         Rectangle { x: Style.space(16); width: parent.width - 2 * x; height: 1; color: Util.alpha(Commons.Color.popups.text, 0.12) }
-        Plain { id: lastWord; x: Style.space(16); y: Style.space(9); font.pixelSize: Style.font.bodySmall; color: win.otok.dim(0.65); text: "Zadnja poruka" }
+        Plain { id: lastWord; x: Style.space(16); y: Style.space(9); elide: Text.ElideNone; font.pixelSize: Style.font.bodySmall; color: win.otok.dim(0.65); text: "\u{F0757}"; Accessible.name: "Zadnja poruka" }  // a quote mark
+        Dots { visible: !!win.otok.peekJob && !win.otok.peekJob.said; x: Style.space(16); y: lastWord.y + lastWord.implicitHeight + Style.space(8) }  // nothing said yet
         Plain {
           id: said
           anchors { top: lastWord.bottom; topMargin: Style.space(2) }
@@ -420,7 +421,7 @@ PanelWindow {
           color: win.otok.dim(0.9)
           wrapMode: Text.Wrap
           maximumLineCount: 3
-          text: win.otok.peekJob ? win.otok.peekJob.said || "Još nema poruke" : ""
+          text: win.otok.peekJob ? win.otok.peekJob.said || "" : ""
           Behavior on text {
             enabled: win.otok.peeking
             SequentialAnimation {

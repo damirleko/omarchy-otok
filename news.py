@@ -12,7 +12,10 @@ from datetime import datetime
 HOME = os.path.expanduser("~")
 USAGE = HOME + "/.local/state/omarchy/agents/usage/"
 STATE = HOME + "/.cache/otok/news.json"
-WARN, CRITICAL = 80, 95
+# What is left, not what is used (Damir, 9.12.2026.): warning from 20 % left, urgent from 5 % left. The level told
+# is kept as the percent used it was before (80, 95), so what news.json already holds still means the same.
+WARN_LEFT, CRITICAL_LEFT = 20, 5
+WARN, CRITICAL = 100 - WARN_LEFT, 100 - CRITICAL_LEFT
 # (file, label there) -> key, name, short name of its column, short name of the limit
 LIMITS = (("claude", "Session (5-hour)", "Claude 5 sati", "Claude", "5h"),
           ("claude", "Weekly (7-day)", "Claude tjedni", "Claude", "tj"),
@@ -60,7 +63,7 @@ def read_limits(files, now):
         out.append({"key": "limit:%s:%s" % (f, label), "name": name, "group": group, "short": short, "pct": pct, "stale": stale,
                     "resetsAt": int(reset) if at else 0,
                     "resets": "" if not at else at.strftime("%H:%M") if today or short == "5h" else DAYS[at.weekday()],
-                    "text": "Potrošeno %d %%" % pct + ("" if not at else ", obnova %su %s" % ("" if today else DAYS[at.weekday()] + " ", at.strftime("%H:%M")))})
+                    "text": "Ostalo %d %%" % (100 - pct) + ("" if not at else ", obnova %su %s" % ("" if today else DAYS[at.weekday()] + " ", at.strftime("%H:%M")))})
     return out
 
 
@@ -78,7 +81,7 @@ def limit_events(limits, told):
         if now > before:
             left = 100 - l["pct"]
             events.append({"k": "limit", "job": dict(l, kind="limit", app="news", critical=now == CRITICAL, title="%s: %s" % (
-                l["name"], "pazi, %d %%" % l["pct"] if now == WARN else "pri kraju, još %d %%" % left if left else "potrošeno"),
+                l["name"], "ostalo %d %%" % left if left else "potrošeno"),
                 text=l.get("text", "").partition(", ")[2].capitalize() or l.get("text", ""))})
         # A few percent down is rounding or another account, not a renewal.
         told[l["key"]] = before if now < before <= l["pct"] + 5 else now

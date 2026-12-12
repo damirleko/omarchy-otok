@@ -1,0 +1,21 @@
+import QtQuick
+import qs.Commons
+import qs.Commons as Commons
+
+// The words of a sign, said while the mouse is on it (Damir, 12.12.2026.: less text, more signs). It lies over
+// what is there and takes no room, so nothing under the mouse moves.
+Rectangle {
+  id: tip
+  property string text
+  property bool open: false
+  property color ink: Qt.rgba(Commons.Color.popups.background.r, Commons.Color.popups.background.g, Commons.Color.popups.background.b, 1)
+  z: 100
+  visible: opacity > 0
+  opacity: open && text !== "" ? 1 : 0
+  Behavior on opacity { NumberAnimation { duration: Style.duration(120); easing.type: Easing.OutCubic } }
+  width: label.implicitWidth + Style.space(14)
+  height: label.implicitHeight + Style.space(6)
+  radius: height / 2
+  color: Commons.Color.popups.text
+  Plain { id: label; anchors.centerIn: parent; elide: Text.ElideNone; font.pixelSize: Style.font.bodySmall; color: tip.ink; text: tip.text }
+}
