@@ -3,6 +3,7 @@
 # open <thread id>: open that thread in the Amp app. amp-desktop takes an ampcode.com link as its
 #   argument, hands it to the running app (or starts with it) and brings its window forward,
 #   without the browser or its sign-in.
+# new: start a new thread (the "New Thread" action of amp-desktop.desktop), in the running app or a new one
 # The window class is amp-desktop; any class named amp counts.
 window() { hyprctl clients -j | jq -r '[.[] | select(.class // "" | test("(^|[.-])amp($|[.-])"; "i"))][0].address // empty'; }
 addr=$(window)
@@ -14,6 +15,8 @@ case "$1" in
     else
       setsid -f amp-desktop >/dev/null 2>&1
     fi ;;
+  new)
+    setsid -f amp-desktop --new-thread >/dev/null 2>&1 ;;
   open)
     [[ "$2" =~ ^T-[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$ ]] || exit 1
     setsid -f amp-desktop "https://ampcode.com/threads/$2" >/dev/null 2>&1 ;;

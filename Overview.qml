@@ -18,8 +18,8 @@ Item {
   readonly property real pad: Style.space(18)
   readonly property int doneMost: 4
   readonly property int prMost: 3
-  // With few on the left, what was done goes there too, so neither side is empty.
-  readonly property bool roomy: !otok.film.some && !asks.length && works.length < 3 && otok.openPrs.length + otok.limits.length > 0
+  // With few on the left, what was done goes there too, so the right side, which has the orbs and the runner, is not the tall one.
+  readonly property bool roomy: !otok.film.some && !asks.length && works.length < 3
   implicitHeight: Math.max(people.implicitHeight + (composer.visible ? composer.height + 1 : 0), facts.implicitHeight) + foot.height
 
   component Small: Plain { font.pixelSize: Style.font.bodySmall }
@@ -107,6 +107,31 @@ Item {
       // Always on for that, also at the first opening; only rows that change places slide.
       NumberAnimation { property: "opacity"; to: 1; duration: Style.duration(220); easing.type: Easing.OutCubic } }
     add: Transition { enabled: !Style.reduceMotion; NumberAnimation { property: "opacity"; from: 0; to: 1; duration: Style.duration(220); easing.type: Easing.OutCubic } }
+    // Quick actions (sketch B, Damir, 12.12.2026.): round, the words only on the mouse. z lifts the tips over what is below.
+    Item {
+      z: 5
+      width: parent.width
+      height: Style.space(42)
+      Row {
+        x: view.pad; anchors.verticalCenter: parent.verticalCenter
+        spacing: Style.space(8)
+        Chip {
+          height: Style.space(28); image: view.otok.ampIcon; glyph: "\u{F0415}"; tip: "Nova Amp nit"; tipLeft: true; tipBelow: true
+          onClicked: view.otok.quick("amp")
+          Rectangle {  // a plus on the logo: a new thread
+            visible: parent.pictured
+            anchors { right: parent.right; bottom: parent.bottom; rightMargin: -Style.space(1) }
+            width: Style.space(12); height: width; radius: width / 2
+            color: Commons.Color.accent
+            Plain { anchors.centerIn: parent; elide: Text.ElideNone; font.pixelSize: Style.font.caption; font.bold: true; color: view.otok.filledInk; text: "+" }
+          }
+        }
+        Chip { height: Style.space(28); glyph: "\u{F0F81}"; tip: "Space horvind-admin"; tipBelow: true; onClicked: view.otok.quick("admin") }
+        Chip { height: Style.space(28); glyph: "\u{F104F}"; tip: "Space omarchy-otok"; tipBelow: true; onClicked: view.otok.quick("otok") }
+        Chip { height: Style.space(28); image: view.otok.claudeIcon; glyph: "✻"; tip: "Claude Desktop"; tipBelow: true; onClicked: view.otok.quick("claude") }
+        Chip { height: Style.space(28); image: view.otok.orcaIcon; glyph: "O"; tip: "Orca"; tipBelow: true; onClicked: view.otok.quick("orca") }
+      }
+    }
     Column {
       visible: view.otok.film.some
       width: parent.width
@@ -256,9 +281,18 @@ Item {
     id: facts
     x: people.width
     width: view.factsWidth
+    // Where the Amp threads work: the orbs (two places) and the runner kolepc. A click opens the thread.
+    Part {
+      first: true
+      Head { sign: "\u{F01A7}"; text: "Orbovi"; end: view.otok.ampOrbs.length + "/" + view.otok.orbsMost }
+      Fleet { otok: view.otok; jobs: view.otok.ampOrbs; slots: view.otok.orbsMost; meter: true; live: view.live; freeTip: "Slobodan orb" }
+    }
+    Part {
+      Head { sign: "\u{F0AD0}"; text: "Runner"; end: view.otok.ampRunner.length }
+      Fleet { otok: view.otok; jobs: view.otok.ampRunner; slots: 1; size: Style.space(30); live: view.live }
+    }
     Loader { width: parent.width; active: !view.roomy; visible: active; sourceComponent: doneToday }
     Part {
-      first: view.roomy
       visible: view.otok.openPrs.length > 0
       Head { sign: "\u{F04C2}"; text: "Otvoreni PR-ovi"; end: view.otok.openPrs.length }
       Repeater {
@@ -358,7 +392,6 @@ Item {
   Component {
     id: doneToday
     Part {
-      first: !view.roomy
       Head { sign: "\u{F05E1}"; text: "Danas gotovo"; end: view.otok.doneToday.length || "" }
       Small { visible: !view.otok.doneToday.length; elide: Text.ElideNone; font.pixelSize: Style.font.title; text: "\u{F05E1}"; color: Util.alpha(Commons.Color.popups.text, 0.3) }  // nothing yet: an empty check
       Repeater {

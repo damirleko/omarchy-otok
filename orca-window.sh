@@ -4,7 +4,7 @@
 # update: the same, then find the row for updates there, which Orca scrolls to and marks
 # close: close the Orca window
 # running: exit 0 when an Orca window is open
-addr=$(hyprctl clients -j | jq -r '[.[] | select(.class == "orca")][0].address // empty')
+addr=$(hyprctl clients -j | jq -r '[.[] | select(.class | test("^orca(-ide)?$"))][0].address // empty')
 [[ -z "$addr" || "$addr" =~ ^0x[0-9a-fA-F]+$ ]] || exit 1
 # down and up apart, as Omarchy's clipboard keys do: send_shortcut can leave a key stuck
 press() {
