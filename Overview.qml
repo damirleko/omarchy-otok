@@ -292,13 +292,15 @@ Item {
         Column {
           id: orbsSide
           width: Style.space(108)
+          z: orbsFleet.hot ? 1 : 0  // a sign of the orbs may lie over the runner's head, not under it
           Head { sign: "\u{F01A7}"; text: "Orbovi"; end: view.otok.ampOrbs.length + "/" + view.otok.orbsMost }
-          Fleet { otok: view.otok; jobs: view.otok.ampOrbs; slots: view.otok.orbsMost; meter: true; live: view.live; freeTip: "Slobodan orb" }
+          Fleet { id: orbsFleet; bound: facts; otok: view.otok; jobs: view.otok.ampOrbs; slots: view.otok.orbsMost; meter: true; live: view.live; freeTip: "Slobodan orb" }
         }
         Column {
           width: parent.width - orbsSide.width - parent.spacing
+          z: runnerFleet.hot ? 1 : 0
           Head { sign: "\u{F0AD0}"; text: "Runner"; end: view.otok.ampRunner.length }
-          Fleet { otok: view.otok; jobs: view.otok.ampRunner; slots: 1; size: Style.space(30); live: view.live }
+          Fleet { id: runnerFleet; bound: facts; otok: view.otok; jobs: view.otok.ampRunner; slots: 1; size: Style.space(30); live: view.live }
         }
       }
     }
