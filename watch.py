@@ -471,10 +471,13 @@ CONFIRM = ("error", "approval")  # needs that pass: told only when two readings 
 
 
 amp_error = [""]  # told once, not every few seconds while offline
+SLEEPING = [False]  # the screen is locked: calls still queued in the pool end at once, without the CLI
 
 
 def amp(*args):
     """What the Amp CLI prints as JSON, or None"""
+    if SLEEPING[0]:
+        return None
     try:
         out = call([AMP, *args])
         return None if out is None else json.loads(out)
@@ -578,21 +581,24 @@ def amp_due(x, got, failed, t, now, eager=False):
         # tells. One that asks, or showed an error or approval, is read at once.
         return eager or not got["working"] or bool(got["need"]) or t - got["read"] >= AMP_WORKING
     need = got["need"]
-    # Just stopped, or an error or approval seen once: read at once to be sure.
-    if got["ended"] < 2 or (need and need["kind"] in CONFIRM and got["same"] < 2):
+    # An error or approval seen once: read at once to be sure.
+    if need and need["kind"] in CONFIRM and got["same"] < 2:
         return True
     # A thread that goes on may not change its list entry: a minute is the longest it is left alone,
-    # a finished one that changed lately three.
+    # a finished one that changed lately three. (A working thread has ended == 0: it comes before the next.)
     if got["working"]:
         return t - got["read"] > AMP_AGAIN
+    if got["ended"] < 2:
+        return True  # just stopped: read at once to be sure
     if now - got["since"] <= AMP_WATCH:
         return t - got["read"] > AMP_QUIET
     return False
 
 
-def amp_gap(info, now):
-    """s between lists of threads: short while a thread works or has just changed, else long."""
-    busy = any(g["working"] or g["ended"] < 2 or now - g["since"] <= AMP_BUSY for g in info.values())
+def amp_gap(info, now, whole=True):
+    """s between lists of threads: short while a thread works or has just changed, else long. Short too
+    until the first picture is whole (whole is False): it takes rounds of AMP_READS threads."""
+    busy = not whole or any(g["working"] or g["ended"] < 2 or now - g["since"] <= AMP_BUSY for g in info.values())
     return AMP_EVERY if busy else AMP_IDLE
 
 
@@ -1012,8 +1018,10 @@ def main():
                     save(SEEN, seen)
                 elif cmd.strip() == "sleep":
                     asleep, amp_reading = True, None  # a round in flight is let go
+                    SLEEPING[0] = True
                 elif cmd.strip() == "wake" and asleep:
                     asleep, amp_at, amp_eager = False, 0, True
+                    SLEEPING[0] = False
                     dirty |= {"turns", "items", "work"}
                     last = full = 0
                 elif cmd.strip() == "poke" and not asleep:
@@ -1048,7 +1056,7 @@ def main():
             reading, dirty = read_orca(dirty), set()
         if reading and next(reading, True):
             reading = None
-        if AMP and not asleep and not amp_reading and t - amp_at >= amp_gap(amp_info, int(time.time() * 1000)):
+        if AMP and not asleep and not amp_reading and t - amp_at >= amp_gap(amp_info, int(time.time() * 1000), not amps.first):
             amp_reading, amp_at, amp_eager = read_amps(amp_eager), t, False
         if amp_reading and next(amp_reading, True):
             amp_reading = None
