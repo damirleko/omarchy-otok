@@ -79,14 +79,18 @@ Item {
       Plain {
         width: parent.width
         anchors.verticalCenter: parent.verticalCenter
-        visible: field.text === ""
+        visible: field.text === "" && !row.otok.sentNew
         font.pixelSize: Style.font.bodySmall
-        color: row.otok.dim(row.otok.sentNew ? 0.9 : 0.65)
-        text: row.otok.sentNew ? "Poslano" : "Poruka za " + (row.forWhom[row.bot] || row.bot) + (row.typing ? ", Enter šalje, Esc odustaje" : "")
+        color: row.otok.dim(0.65)
+        text: "Poruka za " + (row.forWhom[row.bot] || row.bot) + (row.typing ? ", Enter šalje, Esc odustaje" : "")
       }
+      // Sent: a check that draws itself, where "Poslano" stood (Damir, 12.12.2026.: less text).
+      Ring { visible: field.text === "" && row.otok.sentNew; anchors.verticalCenter: parent.verticalCenter; kind: "done"; tint: Commons.Color.accent; live: visible }
     }
     MouseArea { anchors.fill: parent; enabled: !row.typing; cursorShape: Qt.IBeamCursor; onClicked: row.otok.startNew() }
   }
+  // Sending: a turning ring at the end of the field.
+  Ring { visible: row.sending; x: parent.width - width - Style.space(10); y: Style.space(10) + (Style.space(30) - height) / 2; kind: "start"; tint: Commons.Color.accent; live: visible }
   Plain {
     visible: row.failed
     anchors { bottom: parent.bottom; bottomMargin: Style.space(6) }

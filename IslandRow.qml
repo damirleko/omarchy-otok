@@ -130,7 +130,8 @@ Item {
           if (row.kind === "sum") return o.sumTitle(row.jobs)
           if (row.job.title) return row.job.title
           if (row.alert) return o.alertTitle(row.job)
-          if (row.kind === "work") return row.job.name + " radi"
+          // One alone is only its name: that it works or is done says the ring or the check at the end (Damir, 12.12.2026.).
+          if (row.kind === "work" || (!row.many && (row.kind === "start" || row.kind === "done"))) return row.job.name
           if (row.kind === "start") return o.startTitle(row.jobs)
           return o.doneTitle(row.jobs)
         }
@@ -146,7 +147,7 @@ Item {
         color: row.otok.dim(0.8)
         wrapMode: Text.Wrap
         maximumLineCount: row.big && !row.overview ? 3 : 2
-        text: row.acting && !row.big ? row.act : row.many || row.kind === "sum" ? row.otok.names(row.jobs) : row.kind === "done" && row.big ? row.otok.doneAbout(row.job) : row.big ? row.job.where || row.job.text
+        text: row.many || row.kind === "sum" ? row.otok.names(row.jobs) : row.kind === "done" && row.big ? row.otok.doneAbout(row.job) : row.big ? row.job.where || row.job.text
             : row.kind === "done" ? row.otok.doneText(row.job) : row.kind === "start" ? row.otok.startText(row.job, 40) : row.job.text
       }
     }
@@ -159,12 +160,15 @@ Item {
         readonly property real ran: row.kind === "work" || row.kind === "prwait" ? Math.max(0, row.otok.now - row.job.since) : 0
         anchors.verticalCenter: parent.verticalCenter
         elide: Text.ElideNone
-        font.pixelSize: Style.font.bodySmall
         color: row.alert || row.kind === "prfail" ? row.otok.ink(row.tint) : ran > row.otok.longMs ? row.otok.ink(Commons.Color.warning) : row.otok.dim(0.6)
-        text: row.sending ? "Šaljem…" : row.talked || row.went ? "Poslano" : row.acting && row.big ? row.act
-            : row.kind === "need" ? (row.big || row.replying || row.typing ? "" : "Odgovori") : row.kind === "error" ? (row.big ? "" : "Pogledaj")
-            : row.kind === "prfail" ? "Pogledaj" : row.kind === "work" || row.kind === "prwait" ? row.otok.duration(ran)
+        // That it is sending or sent says the mark beside it (a ring, then a check); the eye is for looking at what failed.
+        readonly property bool eye: row.kind === "error" ? !row.big : row.kind === "prfail"
+        text: row.busy || row.talked ? ""
+            : row.kind === "need" ? (row.big || row.replying || row.typing ? "" : "Odgovori") : eye ? "\u{F0208}"
+            : row.kind === "work" || row.kind === "prwait" ? row.otok.duration(ran)
             : ""
+        font.pixelSize: eye ? Style.font.title : Style.font.bodySmall
+        Accessible.name: eye ? "Pogledaj" : text
         visible: text !== ""
         // "Odgovori" is a small button like those in the overview, not underlined words.
         leftPadding: answerIt.enabled ? Style.space(10) : 0
@@ -199,8 +203,15 @@ Item {
           anchors.fill: parent
           opacity: slot.offers ? 0 : 1
           Behavior on opacity { NumberAnimation { duration: Style.duration(160) } }
-          Gauge { visible: row.kind === "limit" || row.kind === "prwait"; pct: row.kind === "prwait" ? 28 : row.job.pct || 0; tint: row.kind === "prwait" ? Commons.Color.warning : row.tint; anchors.centerIn: parent }
-          Ring { visible: row.kind !== "limit" && row.kind !== "prwait"; kind: row.went ? "done" : ({ work: "start", prdone: "done", prfail: "error", sum: row.asksToo ? "need" : "done" })[row.kind] || row.kind; tint: row.tint; live: row.live; wait: row.kind === "done" && !row.big ? 1400 : 120; anchors.centerIn: parent }
+          Gauge { visible: row.kind === "limit" || row.kind === "prwait"; pct: row.kind === "prwait" ? 28 : row.otok.limitLeft(row.job); tint: row.kind === "prwait" ? Commons.Color.warning : row.tint; anchors.centerIn: parent }
+          Ring { visible: row.kind !== "limit" && row.kind !== "prwait"; kind: row.sending ? "start" : row.went ? "done" : ({ work: "start", prdone: "done", prfail: "error", sum: row.asksToo ? "need" : "done" })[row.kind] || row.kind; tint: row.tint; live: row.live; wait: row.kind === "done" && !row.big ? 1400 : 120; anchors.centerIn: parent }
+        }
+        // What a click on the mark does, in words, only while the mouse is on it; it lies over the row.
+        Tip {
+          open: mark.containsMouse && row.act !== ""
+          anchors { right: parent.left; rightMargin: Style.space(6); verticalCenter: parent.verticalCenter }
+          text: row.act
+          ink: row.otok.filledInk
         }
         Plain {
           anchors.centerIn: parent
@@ -375,12 +386,13 @@ Item {
       Chip {
         visible: row.kind === "done" && !row.many && row.said !== ""
         height: main.height; pad: Style.space(13)
-        text: copied.running ? "Kopirano" : row.talks ? "Kopiraj" : "Kopiraj sažetak"
+        glyph: "\u{F018F}"; done: copied.running  // the copy sign, then a check that draws itself
+        tip: copied.running ? "Kopirano" : row.talks ? "Kopiraj" : "Kopiraj sažetak"
         onClicked: { row.otok.copy(row.job); copied.restart() }
         Timer { id: copied; interval: 2000 }
       }
-      Chip { visible: row.overview; height: main.height; pad: Style.space(13); text: "Za 10 min"; onClicked: row.otok.snooze(row.job) }
-      Chip { visible: row.overview; height: main.height; pad: Style.space(13); text: "Pročitano"; ink: row.otok.dim(0.7); onClicked: row.otok.settle(row.job, false) }
+      Chip { visible: row.overview; height: main.height; glyph: "\u{F04B2}"; tip: "Za 10 min"; onClicked: row.otok.snooze(row.job) }
+      Chip { visible: row.overview; height: main.height; glyph: "\u{F012C}"; tip: "Pročitano"; ink: row.otok.dim(0.7); onClicked: row.otok.settle(row.job, false) }
     }
     Plain {
       visible: row.reply !== "" && !row.busy
