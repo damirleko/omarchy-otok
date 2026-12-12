@@ -8,7 +8,9 @@ stat calls a second. Claude Code (terminal and Claude Desktop) keeps a small sta
 per session in ~/.claude/sessions; only those .json files are read there. Amp threads live
 on Amp's servers: the Amp CLI lists them every few seconds, and a thread is read whole when it
 changed and, for two hours after its last change of state, now and then (its list entry may not).
-Lines on stdin: "seen <key>". Ends when stdin closes.
+Lines on stdin: "seen <key>"; "sleep" (the screen is locked: no Amp calls, Orca only when something happens),
+"wake" (unlocked: look at everything at once) and "poke" (the overview opens: ask Amp at once).
+Ends when stdin closes.
 """
 import hashlib, json, os, re, select, subprocess, sys, time
 from concurrent.futures import ThreadPoolExecutor
@@ -32,8 +34,13 @@ AVATARS = ("Doktor", "Dizajner", "Pomocnik", "Pregled")
 LABELS = {"Pomocnik": "Pomoćnik", "Cistac": "Čistač"}
 GOES_ON = "Nastavlja posao"  # mail without a subject
 AMP = next((p for p in (HOME + "/.local/bin/amp", HOME + "/.amp/bin/amp", "/usr/bin/amp") if os.access(p, os.X_OK)), "")
-AMP_EVERY, AMP_AGAIN, AMP_READS = 8, 60, 6  # s between lists; s before a working thread is read again; reads a round
+AMP_EVERY, AMP_IDLE, AMP_AGAIN, AMP_READS = 8, 30, 60, 6  # s between lists (while a thread works, 30 when none does); s before a working thread is read again; reads a round
+AMP_WORKING, AMP_QUIET = 16, 180  # s: a working thread is read at most this often when its list entry changes; a finished one, when it does not
+AMP_BUSY = 120000  # ms: a thread whose state changed this recently counts as busy: the list is asked every AMP_EVERY
 AMP_WATCH = 2 * 3600000  # ms: a thread whose state changed this recently is read again now and then, even when it looks finished
+# Where a thread runs: "orb" (sandbox), "runner" (local-client: Damir's machine), "space" (virtual). Else "".
+EXEC = {"sandbox": "orb", "local-client": "runner", "virtual": "space"}
+ASLEEP = 1.0  # s: the loop's tick while the screen is locked
 
 
 RUNNING = set()  # process groups of CLI calls still going, ended with watch.py
@@ -464,10 +471,13 @@ CONFIRM = ("error", "approval")  # needs that pass: told only when two readings 
 
 
 amp_error = [""]  # told once, not every few seconds while offline
+SLEEPING = [False]  # the screen is locked: calls still queued in the pool end at once, without the CLI
 
 
 def amp(*args):
     """What the Amp CLI prints as JSON, or None"""
+    if SLEEPING[0]:
+        return None
     try:
         out = call([AMP, *args])
         return None if out is None else json.loads(out)
@@ -545,7 +555,8 @@ def amp_thread(t, now):
         last = [p for p in re.split(r"\n[ \t]*\n", body) if p.strip()][-1:]
         need = {"kind": "text", "id": str(state.get("messageID") or ""), "ask": clip(status["text"], 300),
                 "text": clip(status["text"]), "said": plain(last[0], 500) if last else "", "options": offered_replies}
-    return {"working": working, "since": epoch_ms(state.get("updatedAt"), now),
+    return {"working": working, "exec": EXEC.get(str(meta.get("executorType") or ""), ""),
+            "since": epoch_ms(state.get("updatedAt"), now),
             "status": clip(status.get("text")), "said": plain(body), "need": need}
 
 
@@ -558,21 +569,37 @@ def amp_settle(old, got):
     return got
 
 
-def amp_due(x, got, failed, t, now):
+def amp_due(x, got, failed, t, now, eager=False):
     """Whether a listed thread is read again: x is its entry of the list, got what was read of it, failed
-    when (monotonic) a reading failed."""
+    when (monotonic) a reading failed. eager: Damir asks for the latest (the overview opens)."""
     if failed is not None and t - failed <= AMP_AGAIN:
         return False
-    if not got or got["seen"] != x.get("updated"):
+    if not got or (eager and got["working"]):
         return True
+    if got["seen"] != x.get("updated"):
+        # A thread that works changes its entry all the time: reading it every time costs more than it
+        # tells. One that asks, or showed an error or approval, is read at once.
+        return eager or not got["working"] or bool(got["need"]) or t - got["read"] >= AMP_WORKING
     need = got["need"]
-    # Just stopped, or an error or approval seen once: read at once to be sure.
-    if got["ended"] < 2 or (need and need["kind"] in CONFIRM and got["same"] < 2):
+    # An error or approval seen once: read at once to be sure.
+    if need and need["kind"] in CONFIRM and got["same"] < 2:
         return True
-    # A thread that goes on may not change its list entry: a minute is the longest it is left alone.
-    if got["working"] or now - got["since"] <= AMP_WATCH:
+    # A thread that goes on may not change its list entry: a minute is the longest it is left alone,
+    # a finished one that changed lately three. (A working thread has ended == 0: it comes before the next.)
+    if got["working"]:
         return t - got["read"] > AMP_AGAIN
+    if got["ended"] < 2:
+        return True  # just stopped: read at once to be sure
+    if now - got["since"] <= AMP_WATCH:
+        return t - got["read"] > AMP_QUIET
     return False
+
+
+def amp_gap(info, now, whole=True):
+    """s between lists of threads: short while a thread works or has just changed, else long. Short too
+    until the first picture is whole (whole is False): it takes rounds of AMP_READS threads."""
+    busy = not whole or any(g["working"] or g["ended"] < 2 or now - g["since"] <= AMP_BUSY for g in info.values())
+    return AMP_EVERY if busy else AMP_IDLE
 
 
 def read_amp(listed, info, now):
@@ -587,7 +614,7 @@ def read_amp(listed, info, now):
             continue
         title = clip(t.get("title")) or "Amp nit"
         job = {"app": "amp", "name": "Amp", "avatar": "", "bot": "", "selector": "", "chat": tid, "key": key,
-               "since": got["since"], "text": got["status"] or title, "topic": title, "said": got["said"]}
+               "since": got["since"], "text": got["status"] or title, "topic": title, "said": got["said"], "exec": got["exec"]}
         need = got["need"]
         held = bool(need) and (need["kind"] not in CONFIRM or got["same"] >= 2)
         if got["working"] or got["ended"] < 2:
@@ -930,8 +957,8 @@ def main():
         if changed:
             report(events)
 
-    def read_amps():
-        """One round: the list of threads, then those that changed since they were read."""
+    def read_amps(eager=False):
+        """One round: the list of threads, then those that changed since they were read (and, when eager, the working ones again)."""
         listed = pool.submit(amp, "threads", "list", "--json", "--limit", "20")
         yield from until([listed])
         if not isinstance(listed.result(), list):
@@ -939,7 +966,7 @@ def main():
         now, t = int(time.time() * 1000), time.monotonic()
         recent = [x for x in listed.result() if isinstance(x, dict) and re.match(r"^T-[0-9a-f-]{36}\Z", str(x.get("id")))
                   and now - epoch_ms(x.get("updated"), 0) <= DAY]
-        stale = [x for x in recent if amp_due(x, amp_info.get(x["id"]), amp_failed.get(x["id"]), t, now)]
+        stale = [x for x in recent if amp_due(x, amp_info.get(x["id"]), amp_failed.get(x["id"]), t, now, eager)]
         got = {x["id"]: (x.get("updated"), pool.submit(amp, "threads", "export", x["id"])) for x in stale[:AMP_READS]}
         yield from until([f for _, f in got.values()])
         for tid, (updated, f) in got.items():
@@ -964,13 +991,14 @@ def main():
             report(events)
 
     reading, runtime_at = None, None
-    amp_reading, amp_at = None, 0
+    amp_reading, amp_at, amp_eager = None, 0, False
+    asleep = False  # the screen is locked
     beat = time.monotonic()
     while True:
         if time.monotonic() - beat > BEAT:
             beat = time.monotonic()
             print('{"beat": true}', flush=True)
-        if select.select([0], [], [], TICK)[0]:
+        if select.select([0], [], [], ASLEEP if asleep else TICK)[0]:
             chunk = os.read(0, 4096)
             if not chunk:
                 for g in list(RUNNING):
@@ -988,6 +1016,16 @@ def main():
                     claude.mark(key)
                     amps.mark(key)
                     save(SEEN, seen)
+                elif cmd.strip() == "sleep":
+                    asleep, amp_reading = True, None  # a round in flight is let go
+                    SLEEPING[0] = True
+                elif cmd.strip() == "wake" and asleep:
+                    asleep, amp_at, amp_eager = False, 0, True
+                    SLEEPING[0] = False
+                    dirty |= {"turns", "items", "work"}
+                    last = full = 0
+                elif cmd.strip() == "poke" and not asleep:
+                    amp_at, amp_eager = 0, True
         # A session that was killed leaves its file as it was, so look at all of them now and then.
         found, t = session_files(), time.monotonic()
         if found != sessions or (t - sessions_at > 5 and (claude.active or any(p.startswith(ASKS) for p in found))):
@@ -1009,7 +1047,7 @@ def main():
         dirty |= {WATCHED[n] for n in files if files[n] != seen_files.get(n)}
         seen_files = files
         t = time.monotonic()
-        if t - full > FULL:
+        if t - full > FULL and not asleep:
             dirty |= {"turns", "items", "work"}
         gap = GAP if "items" in dirty else SLOW  # a bot that writes changes its database all the time
         if not reading and dirty and t - last >= min(FULL, gap * 2 ** misses):  # slower while Orca does not answer
@@ -1018,8 +1056,8 @@ def main():
             reading, dirty = read_orca(dirty), set()
         if reading and next(reading, True):
             reading = None
-        if AMP and not amp_reading and t - amp_at >= AMP_EVERY:
-            amp_reading, amp_at = read_amps(), t
+        if AMP and not asleep and not amp_reading and t - amp_at >= amp_gap(amp_info, int(time.time() * 1000), not amps.first):
+            amp_reading, amp_at, amp_eager = read_amps(amp_eager), t, False
         if amp_reading and next(amp_reading, True):
             amp_reading = None
 

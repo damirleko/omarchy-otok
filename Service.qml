@@ -82,6 +82,30 @@ Item {
   readonly property string claudeIcon: "file:///usr/share/icons/hicolor/256x256/apps/claude-desktop.png"
   readonly property string ampIcon: Quickshell.iconPath("amp-desktop", true)
   function appIcon(j) { return j.avatar ? "" : j.app === "amp" ? ampIcon : j.app === "claude" || j.app === "terminal" || j.name === "Claude Code" ? claudeIcon : "" }
+  readonly property string orcaIcon: "file://" + Quickshell.env("HOME") + "/.local/share/icons/orca-ide.png"
+
+  // ---- quick actions and the places for threads in the overview (sketch B, Damir, 12.12.2026.)
+
+  // The Spaces are threads of Amp; a Space made anew has another id, and then its icon opens the old one.
+  readonly property string spaceAdmin: "T-01a260e3-93e4-7284-832d-772eaec1d9ce"
+  readonly property string spaceOtok: "T-01a260e2-e753-77fc-abfc-814c7d45fe26"
+  // Kolepc's limit: at most two orbs at once (tijek-rada.md).
+  readonly property int orbsMost: 2
+  // Where an Amp thread works (exec, from watch.py): in an orb, or on the runner kolepc. A Space ("space") is neither.
+  readonly property var ampOrbs: active.filter(function(a) { return a.app === "amp" && a.exec === "orb" })
+  readonly property var ampRunner: active.filter(function(a) { return a.app === "amp" && a.exec === "runner" })
+  // What an icon at the top of the overview does, and then it closes.
+  function quick(what) {
+    if (!demo) {
+      var amp = script("amp-window.sh")
+      Quickshell.execDetached(what === "amp" ? ["bash", amp, "new"]
+        : what === "admin" ? ["bash", amp, "open", spaceAdmin]
+        : what === "otok" ? ["bash", amp, "open", spaceOtok]
+        : what === "claude" ? ["bash", script("claude-window.sh"), "focus"]
+        : ["bash", script("orca-window.sh"), "focus"])
+    }
+    close()
+  }
   function doneText(j) {
     var time = " · " + duration(j.ms || 0), most = 40 - time.length
     var said = String(j.said || "").replace(/^[\s\u2000-\u2BFF\uD800-\uDFFF\uFE0F]+/, "").match(/^(.{8,}?[^\s\d.]{4})[.!?](\s|$)/)
@@ -532,6 +556,7 @@ Item {
   }
   function open(k, jobs, screenName) {
     if (k !== "list") { looking = false; lookJob = null }
+    if (k === "all") tell("poke")
     if (!shown) at = screenName || (Hyprland.focusedMonitor || Quickshell.screens[0] || { name: "" }).name
     since = Date.now()
     soft = byHand.indexOf(k) < 0
@@ -771,6 +796,9 @@ Item {
   }
   // Clicks made while watch.py is being restarted wait for it.
   property var unsent: []
+  // While the screen is locked watch.py asks nobody; it goes on at once when the screen is open, and when the overview is.
+  function tell(what) { if (!demo && watcher.running) watcher.write(what + "\n") }
+  onLockedChanged: tell(locked ? "sleep" : "wake")
   function sendSeen() {
     if (!watcher.running) return
     unsent.forEach(function(k) { watcher.write("seen " + k + "\n") })
@@ -966,7 +994,7 @@ Item {
     command: ["python3", "-I", root.script("watch.py")]
     running: true
     stdinEnabled: true
-    onStarted: root.sendSeen()
+    onStarted: { root.sendSeen(); if (root.locked) root.tell("sleep") }
     stdout: SplitParser {
       onRead: function(line) {
         beat.restart()
