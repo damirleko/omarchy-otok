@@ -57,9 +57,20 @@ Item {
     property string text
     property string end
     property string sign
+    property string shape: ""  // Amp's icon in place of the sign: "orb" or "cube"
+    property var jobs: []  // the icon is the first one's
+    property string iconName: ""
     width: parent.width
     height: Style.space(26)
     Small { id: signed; width: Style.space(20); text: parent.sign; color: view.soft; elide: Text.ElideNone }
+    AmpIcon {
+      objectName: parent.iconName
+      visible: parent.shape !== ""
+      anchors.verticalCenter: signed.verticalCenter
+      width: Style.space(13)
+      shape: parent.shape || "orb"
+      thread: parent.jobs.length ? parent.jobs[0].chat || "" : ""
+    }
     Small { anchors.left: signed.right; text: parent.text; font.bold: true }
     Small { anchors.right: parent.right; text: parent.end; color: view.soft }
   }
@@ -386,14 +397,14 @@ Item {
           id: orbsSide
           width: Style.space(108)
           z: orbsFleet.hot ? 1 : 0  // a sign of the orbs may lie over the runner's head, not under it
-          Head { sign: "\u{F01A7}"; text: "Orbovi"; end: view.otok.ampOrbs.length + "/" + view.otok.orbsMost }
-          Fleet { id: orbsFleet; bound: facts; otok: view.otok; jobs: view.otok.ampOrbs; slots: view.otok.orbsMost; meter: true; live: view.live; freeTip: "Slobodan orb" }
+          Head { shape: "orb"; iconName: "orbsIcon"; jobs: view.otok.ampOrbs; text: "Orbovi"; end: view.otok.ampOrbs.length + "/" + view.otok.orbsMost }
+          Fleet { id: orbsFleet; bound: facts; otok: view.otok; jobs: view.otok.ampOrbs; slots: view.otok.orbsMost; shape: "orb"; meter: true; live: view.live; freeTip: "Slobodan orb" }
         }
         Column {
           width: parent.width - orbsSide.width - parent.spacing
           z: runnerFleet.hot ? 1 : 0
-          Head { sign: "\u{F0AD0}"; text: "Runner"; end: view.otok.ampRunner.length }
-          Fleet { id: runnerFleet; bound: facts; otok: view.otok; jobs: view.otok.ampRunner; slots: 1; size: Style.space(30); live: view.live }
+          Head { shape: "cube"; iconName: "runnerIcon"; jobs: view.otok.ampRunner; text: "Runner"; end: view.otok.ampRunner.length }
+          Fleet { id: runnerFleet; bound: facts; otok: view.otok; jobs: view.otok.ampRunner; slots: 1; shape: "cube"; size: Style.space(30); live: view.live }
         }
       }
     }

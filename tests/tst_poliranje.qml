@@ -119,6 +119,16 @@ Item {
   }
 
   Component {
+    id: ampIconComp
+    AmpIcon {}
+  }
+
+  Component {
+    id: agentDropComp
+    AgentDrop {}
+  }
+
+  Component {
     id: islandRowComp
     IslandRow {
       width: 360
@@ -387,6 +397,103 @@ Item {
       wait(0)
       Style.durationScale = prevScale
       Style.reduceMotion = prevReduce
+    }
+
+    function test_8_amp_thread_in_orb_or_runner_drops_only_its_icon() {
+      var prevReduce = Style.reduceMotion
+      Style.reduceMotion = false
+      var svc = loadRealService()
+      svc.demo = true
+      var id = "T-01a26112-c1b5-77c2-b557-fc45ee5228df"
+      function face(extra) {
+        svc.drop(Object.assign({ key: "amp:" + id, app: "amp", avatar: "", chat: id }, extra), "start", "DP-1")
+        return svc.dropFace.amp
+      }
+      compare(face({ exec: "orb" }).shape, "orb")
+      compare(face({ exec: "orb" }).id, id)
+      compare(face({ exec: "runner" }).shape, "cube")
+      verify(!face({ exec: "space" }))
+      verify(!face({ exec: "" }))
+      verify(!face({ app: "claude", exec: "orb" }))
+      svc.destroy()
+      wait(0)
+      Style.reduceMotion = prevReduce
+    }
+
+    function test_9_agent_drop_shows_the_icon_alone_turning_then_still() {
+      var ball = agentDropComp.createObject(root, { at: 440, life: 0, d: { avatar: "", amp: { id: "T-01a26112-c1b5-77c2-b557-fc45ee5228df", shape: "cube" } } })
+      var icon = findByName(ball, "dropAmp")
+      verify(icon && icon.visible)
+      for (var name of ["dropFace", "dropRing", "dropCheck"]) {
+        var other = findByName(ball, name)
+        verify(other && !other.visible, name)
+      }
+      compare(icon.yaw, 0)
+      ball.life = 1000
+      verify(Math.abs(icon.yaw - Math.PI / 4) < 0.001)  // one turn in 8 s, as in Amp
+
+      ball.done = true
+      compare(icon.yaw, 0)
+      for (var n of ["dropRing", "dropCheck", "dropClosing", "dropGlow"]) verify(!findByName(ball, n).visible, n)
+      var glow = findByName(ball, "dropAmpGlow")
+      verify(glow.visible && glow.opacity > 0)
+      ball.life = 1400
+      compare(glow.opacity, 0)  // once
+
+      // Other agents as before.
+      ball.d = { avatar: "Doktor" }
+      ball.done = false
+      verify(!icon.visible)
+      verify(findByName(ball, "dropFace").visible)
+      verify(findByName(ball, "dropRing").visible)
+      ball.destroy()
+    }
+
+    function test_10_heads_of_orbs_and_runner_carry_the_first_thread() {
+      var orb = "T-01a26112-c1b5-77c2-b557-fc45ee5228df"
+      var otok = mockOtokComp.createObject(root, {
+        ampOrbs: [{ key: "amp:" + orb, app: "amp", chat: orb, exec: "orb", name: "Amp", avatar: "", text: "x", since: 1765642000000 }]
+      })
+      var view = overviewComp.createObject(root, { otok: otok, live: false })
+      wait(10)
+      var orbs = findByName(view, "orbsIcon"), runner = findByName(view, "runnerIcon")
+      verify(orbs && runner)
+      compare(orbs.thread, orb)
+      compare(orbs.shape, "orb")
+      compare(orbs.width, 13)
+      verify(!Qt.colorEqual(orbs.color, Commons.Color.popups.text))
+      compare(runner.thread, "")
+      compare(runner.shape, "cube")
+      verify(Qt.colorEqual(runner.color, Commons.Color.popups.text))
+      view.destroy()
+      wait(0)
+      otok.destroy()
+    }
+
+    function test_11_circles_hold_each_threads_own_icon_and_a_free_place_a_faded_one() {
+      var one = "T-01a26112-c1b5-77c2-b557-fc45ee5228df", two = "T-00000000-0000-0000-0000-000000000000"
+      var job = function(id) { return { key: "amp:" + id, app: "amp", chat: id, exec: "orb", name: "Amp", avatar: "", text: "x", since: 1765642000000 } }
+      var otok = mockOtokComp.createObject(root, { ampOrbs: [job(one)], ampRunner: [job(two)] })
+      var view = overviewComp.createObject(root, { otok: otok, live: false })
+      wait(10)
+      var icons = findAllByName(view, "placeIcon")
+      compare(icons.map(function(i) { return i.thread }), [one, "", two])
+      compare(icons.map(function(i) { return i.shape }), ["orb", "orb", "cube"])
+      compare(icons[0].opacity, 1)
+      verify(icons[1].opacity < 0.5)
+      view.destroy()
+      wait(0)
+      otok.destroy()
+    }
+
+    // The compact icon, as in Amp's list of threads: 1.2 in its box of 24 (0.92 is Amp's large one).
+    function test_12_icon_lines_are_as_thick_as_the_compact_ones() {
+      var icon = ampIconComp.createObject(root, { thread: "T-00000000-0000-0000-0000-000000000000", shape: "cube" })
+      var shapes = icon.children[0].children, paths = []
+      for (var i = 0; i < shapes.length; i++) if (shapes[i].data && shapes[i].data[0] && shapes[i].data[0].strokeWidth !== undefined) paths.push(shapes[i].data[0])
+      compare(paths.length, 12)
+      for (var p of paths) compare(p.strokeWidth, 1.2)
+      icon.destroy()
     }
 
     function test_4_beat_stops_when_hidden_and_no_hidden_or_duplicate_limit_bars() {
