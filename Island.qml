@@ -250,6 +250,18 @@ PanelWindow {
     edge: win.otok.face.edge
   }
 
+  // The microphone or camera began to be used (UseDrop.qml), and who uses it (UseTip.qml).
+  UseDrop {
+    at: win.otok.useAt === win.modelData.name ? win.otok.useFlow : 0
+    rings: visible && win.otok.useRings
+    mic: win.otok.useMic; cam: win.otok.useCam
+    micColor: win.otok.micColor; camColor: win.otok.camColor
+    x: win.otok.useSpout.x
+    rootY: win.otok.useSpout.y
+    edge: win.otok.face.edge
+  }
+  UseTip { otok: win.otok; screenName: win.modelData.name }
+
   // The keyboard while no field has it (Service.qml, "by keyboard").
   Item {
     focus: true

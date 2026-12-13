@@ -104,7 +104,7 @@ BarWidget {
   onOtokChanged: join()
   Component.onCompleted: { if (joined !== otok) join(); look.restart(); registerHit() }
   Component.onDestruction: {
-    if (joined && (hit.hovered || beforeHit.hovered)) joined.unlook()
+    if (joined && (hit.hovered || beforeHit.hovered || useHit.hovered)) joined.unlook()
     if (joined) joined.removeMini(root)
     moveBack()
     unregisterHit()
@@ -145,7 +145,12 @@ BarWidget {
     hidden: !!root.otok && root.otok.filmHidden && root.otok.filmAt === root.screenName  // the other screens have no drop
     edge: root.edge
     divider: root.withClock
+    micColor: root.otok ? root.otok.micColor : "transparent"
+    camColor: root.otok ? root.otok.camColor : "transparent"
   }
+  // The mouse on the sign of the microphone or camera says who uses it, under it.
+  readonly property bool onUse: useHit.hovered
+  onOnUseChanged: if (otok) otok.useTip(screenName, onUse, box())
   // A place to click, as high as the bar.
   // The bar lays its own mouse area over every widget and shows the hand only over click
   // targets registered with it, so these are registered (as WidgetButton is); the bar then
@@ -172,13 +177,31 @@ BarWidget {
     id: beforeHit
     parent: pill
     z: 10
+    x: before.useWidth
     y: -pill.y
-    width: root.side
+    width: root.side - before.useWidth
     onPress: function(button) {
       if (!root.otok) return
       root.bump()
       if (button === Qt.RightButton) root.otok.toggleAll(root.screenName, hovered)
       else root.otok.toggleLive(root.screenName, hovered)
+    }
+    onHover: if (!hovered && root.otok) root.otok.unlook()
+  }
+  // The sign does nothing on a click, so it has no hand and is not among the bar's targets; the right
+  // click opens the overview, as on the rest of the capsule.
+  Spot {
+    id: useHit
+    parent: pill
+    z: 10
+    y: -pill.y
+    width: before.useWidth
+    cursorShape: Qt.ArrowCursor
+    acceptedButtons: Qt.RightButton
+    onPress: function(button) {
+      if (!root.otok) return
+      root.bump()
+      root.otok.toggleAll(root.screenName, hovered)
     }
     onHover: if (!hovered && root.otok) root.otok.unlook()
   }
