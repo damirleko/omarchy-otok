@@ -252,7 +252,9 @@ Item {
   }
   function drop(job, kind, name) {
     useBack()
-    dropFace = { avatar: job.avatar, worker: job.worker === true, appIcon: appIcon(job) }
+    // An Amp thread in an Orb or on a Runner comes as its own icon (AmpIcon.qml).
+    var shape = job.app !== "amp" || !job.chat ? "" : job.exec === "orb" ? "orb" : job.exec === "runner" ? "cube" : ""
+    dropFace = { avatar: job.avatar, worker: job.worker === true, appIcon: appIcon(job), amp: shape ? { id: job.chat, shape: shape } : null }
     dropKind = kind
     dropAt = name
     dropping = true

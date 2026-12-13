@@ -1,17 +1,18 @@
 import QtQuick
 import QtQuick.Shapes
-import Quickshell.Widgets
 import qs.Commons
 import qs.Commons as Commons
 
-// Places for Amp threads in the overview (sketch B, Damir, 12.12.2026.): a round Amp logo for each thread that works,
-// with a ring that turns and a pulse, and a dashed circle for a place that is free. The words of a thread (its title)
-// come on the mouse; a click opens it. Used for the orbs (two places, a bar for how many are taken) and the runner.
+// Places for Amp threads in the overview (sketch B, Damir, 12.12.2026.): a circle with the thread's own Amp icon
+// (13.12.2026.) for each thread that works, with a ring that turns and a pulse, and a dashed circle with a faded
+// icon for a place that is free. The words of a thread (its title) come on the mouse; a click opens it.
+// Used for the orbs (two places, a bar for how many are taken) and the runner.
 Item {
   id: fleet
   required property var otok
   required property var jobs
   property int slots: 0  // places that are always there, free or not
+  property string shape: "orb"  // of the threads here, as AmpIcon.qml
   property real size: Style.space(40)
   property bool meter: false  // a thin bar under the circles: how many places are taken
   property bool live: false
@@ -56,13 +57,20 @@ Item {
           border { width: Style.space(2); color: Util.alpha(fleet.tone, 0.22) }
         }
         Ring { visible: !!place.job; anchors.centerIn: parent; width: (fleet.size - Style.space(2)) / 0.8; kind: "start"; tint: fleet.tone; live: fleet.live && !!place.job }
-        ClippingRectangle {
+        Rectangle {
+          id: disc
           visible: !!place.job
           anchors.centerIn: parent
           width: parent.width - Style.space(10); height: width; radius: width / 2
           color: Util.alpha(Commons.Color.popups.text, 0.1)
-          Image { id: logo; anchors.fill: parent; source: fleet.otok.ampIcon; fillMode: Image.PreserveAspectCrop; mipmap: true }
-          Plain { anchors.centerIn: parent; visible: logo.status !== Image.Ready; elide: Text.ElideNone; font.pixelSize: Style.font.body; text: "\u{F0493}" }
+        }
+        AmpIcon {
+          objectName: "placeIcon"
+          anchors.centerIn: parent
+          width: disc.width * 0.8
+          shape: fleet.shape
+          thread: place.job ? place.job.chat || "" : ""
+          opacity: place.job ? 1 : 0.3
         }
         // A free place: a circle of dashes.
         Shape {
