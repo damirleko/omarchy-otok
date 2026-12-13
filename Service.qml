@@ -535,7 +535,13 @@ Item {
       var kind = p.done ? "done" : "start"
       if (dropping) {}  // onDroppingChanged pumps again
       else if (islands.instances.some(function(i) { return i.up })) later(300)
-      else { var jobs = p[kind].jobs; delete p[kind]; pending = p; drop(jobs[jobs.length - 1], kind, screen) }
+      else {
+        var jobs = p[kind].jobs, nextJob = jobs[0]
+        if (jobs.length > 1) p[kind] = { jobs: jobs.slice(1), at: now }
+        else delete p[kind]
+        pending = p
+        if (nextJob) drop(nextJob, kind, screen)
+      }
     }
     if (shown) {
       var age = now - since, higher = k !== "" && rank[k] >= rank[shown.k]

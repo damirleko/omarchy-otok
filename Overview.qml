@@ -18,8 +18,31 @@ Item {
   readonly property real pad: Style.space(18)
   readonly property int doneMost: 4
   readonly property int prMost: 3
+  readonly property bool hasAmp: view.otok.ampOrbs.length > 0 || view.otok.ampRunner.length > 0
+  readonly property bool hasRight: hasAmp || view.otok.openPrs.length > 0 || view.otok.limits.length > 0
   // With few on the left, what was done goes there too, so the right side, which has the orbs and the runner, is not the tall one.
-  readonly property bool roomy: !otok.film.some && !asks.length && works.length < 3
+  readonly property bool roomy: hasRight && !otok.film.some && !asks.length && works.length < 3
+  function isMainLimit(l) { return l.group === "Claude" || l.group === "Claude Fable" }
+  readonly property var mainLimits: view.otok.limits.filter(isMainLimit)
+  readonly property var otherLimits: view.otok.limits.filter(function(l) { return !isMainLimit(l) })
+  property bool moreLimits: false
+  readonly property string otherLimitNames: {
+    var names = []
+    otherLimits.forEach(function(l) {
+      var g = String(l.group || "").replace("Claude Google", "Google")
+      if (g && names.indexOf(g) < 0) names.push(g)
+    })
+    return names.join(" · ")
+  }
+  readonly property int otherMinRest: {
+    var min = -1
+    otherLimits.forEach(function(l) {
+      if (l.stale === true) return
+      var r = view.otok.limitLeft(l)
+      if (min < 0 || r < min) min = r
+    })
+    return min
+  }
   implicitHeight: Math.max(people.implicitHeight + (composer.visible ? composer.height + 1 : 0), facts.implicitHeight) + foot.height
 
   component Small: Plain { font.pixelSize: Style.font.bodySmall }
@@ -47,7 +70,7 @@ Item {
     default property alias inside: body.data
     width: parent.width
     implicitHeight: body.implicitHeight + Style.space(10)
-    Rectangle { visible: !parent.first; x: view.pad; y: Style.space(9); width: parent.width - 2 * x; height: 1; color: view.hair }
+    Rectangle { objectName: "partRule"; visible: !parent.first; x: view.pad; y: Style.space(9); width: parent.width - 2 * x; height: 1; color: view.hair }
     Column { id: body; x: view.pad + Style.space(2); y: Style.space(10); width: parent.width - 2 * x; topPadding: Style.space(11); bottomPadding: Style.space(10) }
   }
   // One line there; it can be clicked.
@@ -97,6 +120,63 @@ Item {
       ink: view.otok.filledInk  // on a tip the color of the text
     }
     MouseArea { id: entryMouse; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; acceptedButtons: Qt.LeftButton | Qt.RightButton; onClicked: function(e) { if (e.button === Qt.RightButton) entry.rightClicked(); else entry.clicked() } }
+  }
+  // A bar for one limit: name, remaining-time ring with renew tooltip on hover, remaining percent, lock at 0 %, pulse <= 5 %, bar.
+  component LimitBar: Column {
+    id: limit
+    objectName: "limitBar"
+    required property var modelData
+    readonly property bool stale: modelData.stale === true
+    readonly property int rest: view.otok.limitLeft(modelData)
+    readonly property color tone: stale ? view.soft : view.otok.limitTint(rest)
+    readonly property bool low: rest <= 20 && !stale
+    width: parent.width
+    spacing: Style.space(5)
+    Beat { id: beat; objectName: "limitBeat"; beating: limit.rest <= 5 && limit.rest > 0 && !limit.stale && limit.visible }
+    Item {
+      id: head
+      width: parent.width
+      height: Math.max(named.implicitHeight, Style.space(16))
+      Small { id: named; anchors.verticalCenter: parent.verticalCenter; font.bold: true; elide: Text.ElideNone; text: view.limitLabel(limit.modelData) }
+      Gauge { id: window; x: named.width + Style.space(8); anchors.verticalCenter: parent.verticalCenter; width: Style.space(16); line: Style.space(2); pct: view.otok.windowLeft(limit.modelData); tint: limit.stale ? view.soft : view.otok.dim(0.75) }
+      Row {
+        anchors { right: parent.right; verticalCenter: parent.verticalCenter }
+        spacing: Style.space(6)
+        opacity: 1 - 0.4 * beat.value
+        Small { visible: limit.rest === 0 && !limit.stale; anchors.verticalCenter: parent.verticalCenter; elide: Text.ElideNone; text: "\u{F033E}"; color: view.otok.ink(Commons.Color.urgent) }
+        Small { font.bold: true; elide: Text.ElideNone; text: view.otok.percent(limit.rest); color: limit.low ? view.otok.ink(limit.tone) : view.otok.dim(0.95) }
+      }
+      HoverHandler { id: aim }
+      Tip {
+        open: aim.hovered && text !== ""
+        x: window.x + window.width + Style.space(8)
+        anchors.verticalCenter: parent.verticalCenter
+        text: view.otok.renewsIn(limit.modelData) ? "\u{F0150} " + view.otok.renewsIn(limit.modelData) : ""
+        ink: view.otok.filledInk
+      }
+    }
+    Rectangle {
+      id: track
+      width: parent.width
+      height: Style.space(6)
+      radius: height / 2
+      color: Util.alpha(Commons.Color.popups.text, 0.12)
+      Rectangle {
+        height: parent.height
+        radius: parent.radius
+        width: limit.rest > 0 ? Math.max(height, parent.width * limit.rest / 100) : 0
+        color: limit.tone
+        Behavior on width { enabled: !Style.reduceMotion; NumberAnimation { duration: 260; easing.type: Easing.OutCubic } }
+      }
+      // A soft glow under the bar while it beats.
+      Rectangle {
+        visible: beat.value > 0
+        x: -Style.space(2); y: -Style.space(2)
+        width: Math.max(parent.height, parent.width * limit.rest / 100) + Style.space(4); height: parent.height + Style.space(4); radius: height / 2
+        color: "transparent"
+        border { width: Style.space(2); color: Util.alpha(limit.tone, 0.45 * beat.value) }
+      }
+    }
   }
 
   Column {
@@ -220,7 +300,13 @@ Item {
       }
       Small { visible: view.more > 0; x: view.pad + Style.space(41); height: Style.space(20); text: "+" + view.more; color: view.soft }
     }
-    Loader { width: parent.width; active: view.roomy; visible: active; sourceComponent: doneToday }
+    Loader {
+      id: peopleDone
+      objectName: "peopleDone"
+      property bool firstPart: false
+      width: parent.width; active: view.roomy; visible: active; sourceComponent: doneToday
+      Binding { target: peopleDone.item; property: "first"; value: peopleDone.firstPart; when: peopleDone.item !== null }
+    }
   }
   // Between the two sides.
   Rectangle { x: people.width; y: Style.space(18); width: 1; height: view.height - foot.height - Style.space(24); color: view.hair }
@@ -265,6 +351,10 @@ Item {
       most = Math.max(most, row + plainFont.advanceWidth(p.text || "") + sign)
     })
     otok.limits.forEach(function(l) { most = Math.max(most, limitWidth(l)) })
+    if (mainLimits.length > 0 && otherLimits.length > 0) {
+      var rightText = otherMinRest >= 0 ? otok.percent(otherMinRest) : String(otherLimits.length)
+      most = Math.max(most, Style.space(16 + 4 + 12) + plainFont.advanceWidth(otherLimitNames) + plainFont.advanceWidth(rightText))
+    }
     return Math.ceil(most + 2 * (pad + Style.space(2)) + Style.space(4))
   }
   // Taken once, when it opens: it does not twitch when a longer title comes meanwhile (Dizajner 9.12.2026.);
@@ -285,6 +375,8 @@ Item {
     // grows) and the runner kolepc, whose circles take what is left of the row and wrap when there are many.
     // A click opens the thread.
     Part {
+      objectName: "ampPart"
+      visible: view.hasAmp
       first: true
       Row {
         width: parent.width
@@ -304,9 +396,17 @@ Item {
         }
       }
     }
-    Loader { width: parent.width; active: !view.roomy; visible: active; sourceComponent: doneToday }
+    Loader {
+      id: factsDone
+      objectName: "factsDone"
+      property bool firstPart: !view.hasAmp
+      width: parent.width; active: !view.roomy; visible: active; sourceComponent: doneToday
+      Binding { target: factsDone.item; property: "first"; value: factsDone.firstPart; when: factsDone.item !== null }
+    }
     Part {
+      objectName: "prsPart"
       visible: view.otok.openPrs.length > 0
+      first: !view.hasAmp && view.roomy
       Head { sign: "\u{F04C2}"; text: "Otvoreni PR-ovi"; end: view.otok.openPrs.length }
       Repeater {
         model: view.otok.openPrs.slice(0, view.prMost)
@@ -330,72 +430,74 @@ Item {
       }
     }
     Part {
+      objectName: "limitsPart"
       visible: view.otok.limits.length > 0
+      first: !view.hasAmp && view.roomy && view.otok.openPrs.length === 0
       Head { sign: "\u{F04C5}"; text: "Limiti" }
       // A bar for each limit, like Usage in Claude Desktop (Damir, 8.12.2026.), but what is left, not what is used
       // (Damir, 9.12.2026.): the bar empties and is yellow from 20 % left, red from 5 %, where it also beats. The
       // ring by the name is the time of the limit that is left; its words come on the mouse (Damir, 12.12.2026.:
-      // less text). An old number is grey.
+      // less text). An old number is grey. Non-Claude limits collapse under a single row (Damir, 9.12.2026.).
       Column {
         id: limitRows
         width: parent.width
         spacing: Style.space(10)
         Repeater {
-          model: view.otok.limits
-          Column {
-            id: limit
-            required property var modelData
-            readonly property bool stale: modelData.stale === true
-            readonly property int rest: view.otok.limitLeft(modelData)
-            readonly property color tone: stale ? view.soft : view.otok.limitTint(rest)
-            readonly property bool low: rest <= 20 && !stale
-            width: parent.width
-            spacing: Style.space(5)
-            Beat { id: beat; beating: limit.rest <= 5 && limit.rest > 0 && !limit.stale && view.visible }
-            Item {
-              id: head
-              width: parent.width
-              height: Math.max(named.implicitHeight, Style.space(16))
-              Small { id: named; anchors.verticalCenter: parent.verticalCenter; font.bold: true; elide: Text.ElideNone; text: view.limitLabel(limit.modelData) }
-              Gauge { id: window; x: named.width + Style.space(8); anchors.verticalCenter: parent.verticalCenter; width: Style.space(16); line: Style.space(2); pct: view.otok.windowLeft(limit.modelData); tint: limit.stale ? view.soft : view.otok.dim(0.75) }
-              Row {
-                anchors { right: parent.right; verticalCenter: parent.verticalCenter }
-                spacing: Style.space(6)
-                opacity: 1 - 0.4 * beat.value
-                Small { visible: limit.rest === 0 && !limit.stale; anchors.verticalCenter: parent.verticalCenter; elide: Text.ElideNone; text: "\u{F033E}"; color: view.otok.ink(Commons.Color.urgent) }
-                Small { font.bold: true; elide: Text.ElideNone; text: view.otok.percent(limit.rest); color: limit.low ? view.otok.ink(limit.tone) : view.otok.dim(0.95) }
-              }
-              HoverHandler { id: aim }
-              Tip {
-                open: aim.hovered && text !== ""
-                x: window.x + window.width + Style.space(8)
-                anchors.verticalCenter: parent.verticalCenter
-                text: view.otok.renewsIn(limit.modelData) ? "\u{F0150} " + view.otok.renewsIn(limit.modelData) : ""
-                ink: view.otok.filledInk
-              }
-            }
-            Rectangle {
-              id: track
-              width: parent.width
-              height: Style.space(6)
-              radius: height / 2
-              color: Util.alpha(Commons.Color.popups.text, 0.12)
-              Rectangle {
-                height: parent.height
-                radius: parent.radius
-                width: limit.rest > 0 ? Math.max(height, parent.width * limit.rest / 100) : 0
-                color: limit.tone
-                Behavior on width { enabled: !Style.reduceMotion; NumberAnimation { duration: 260; easing.type: Easing.OutCubic } }
-              }
-              // A soft glow under the bar while it beats.
-              Rectangle {
-                visible: beat.value > 0
-                x: -Style.space(2); y: -Style.space(2)
-                width: Math.max(parent.height, parent.width * limit.rest / 100) + Style.space(4); height: parent.height + Style.space(4); radius: height / 2
-                color: "transparent"
-                border { width: Style.space(2); color: Util.alpha(limit.tone, 0.45 * beat.value) }
-              }
-            }
+          model: view.mainLimits.length > 0 ? view.mainLimits : view.otherLimits
+          LimitBar {}
+        }
+        Item {
+          id: moreLimitsRow
+          objectName: "moreLimitsRow"
+          visible: view.mainLimits.length > 0 && view.otherLimits.length > 0
+          width: parent.width
+          height: moreLabel.implicitHeight + Style.space(8)
+          Rectangle {
+            anchors { fill: parent; leftMargin: -Style.space(6); rightMargin: -Style.space(6) }
+            radius: Style.space(9)
+            color: Util.alpha(Commons.Color.popups.text, 0.07)
+            opacity: moreMouse.containsMouse ? 1 : 0
+            Behavior on opacity { NumberAnimation { duration: Style.duration(160); easing.type: Easing.OutCubic } }
+          }
+          Small {
+            id: moreArrow
+            width: Style.space(16)
+            anchors.verticalCenter: parent.verticalCenter
+            elide: Text.ElideNone
+            text: view.moreLimits ? "\u{F0140}" : "\u{F0142}"
+            color: view.soft
+          }
+          Small {
+            id: moreLabel
+            anchors { left: moreArrow.right; leftMargin: Style.space(4); right: moreRest.left; rightMargin: Style.space(8); verticalCenter: parent.verticalCenter }
+            text: view.otherLimitNames
+            color: view.soft
+          }
+          Small {
+            id: moreRest
+            anchors { right: parent.right; verticalCenter: parent.verticalCenter }
+            elide: Text.ElideNone
+            text: view.otherMinRest >= 0 ? view.otok.percent(view.otherMinRest) : String(view.otherLimits.length)
+            color: view.otherMinRest >= 0 && view.otherMinRest <= 20 ? view.otok.ink(view.otok.limitTint(view.otherMinRest)) : view.soft
+          }
+          MouseArea {
+            id: moreMouse
+            anchors.fill: parent
+            hoverEnabled: true
+            cursorShape: Qt.PointingHandCursor
+            onClicked: view.moreLimits = !view.moreLimits
+          }
+        }
+        Column {
+          id: otherLimitsCol
+          objectName: "otherLimitsCol"
+          visible: view.mainLimits.length > 0 && view.otherLimits.length > 0 && view.moreLimits
+          width: parent.width
+          spacing: Style.space(10)
+          Repeater {
+            objectName: "otherLimitsRepeater"
+            model: otherLimitsCol.visible ? view.otherLimits : []
+            LimitBar {}
           }
         }
       }

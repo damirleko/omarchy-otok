@@ -6,7 +6,8 @@ Orca writes its databases only when something happens, so their modification tim
 (never their contents) say when to ask the Orca CLI again. An idle Orca costs a few
 stat calls a second. Claude Code (terminal and Claude Desktop) keeps a small status file
 per session in ~/.claude/sessions; only those .json files are read there. Amp threads live
-on Amp's servers: the Amp CLI lists them every few seconds, and a thread is read whole when it
+on Amp's servers: the Amp CLI lists them every few seconds while busy, every minute for two
+hours after the last change, and every five minutes while cold; a thread is read whole when it
 changed and, for two hours after its last change of state, now and then (its list entry may not).
 Lines on stdin: "seen <key>"; "sleep" (the screen is locked: no Amp calls, Orca only when something happens),
 "wake" (unlocked: look at everything at once) and "poke" (the overview opens: ask Amp at once).
@@ -34,10 +35,10 @@ AVATARS = ("Doktor", "Dizajner", "Pomocnik", "Pregled")
 LABELS = {"Pomocnik": "Pomoćnik", "Cistac": "Čistač"}
 GOES_ON = "Nastavlja posao"  # mail without a subject
 AMP = next((p for p in (HOME + "/.local/bin/amp", HOME + "/.amp/bin/amp", "/usr/bin/amp") if os.access(p, os.X_OK)), "")
-AMP_EVERY, AMP_IDLE, AMP_AGAIN, AMP_READS = 8, 30, 60, 6  # s between lists (while a thread works, 30 when none does); s before a working thread is read again; reads a round
+AMP_EVERY, AMP_IDLE, AMP_COLD, AMP_AGAIN, AMP_READS = 8, 60, 300, 60, 6  # s between lists (busy / recent / cold); s before a working thread is read again; reads a round
 AMP_WORKING, AMP_QUIET = 16, 180  # s: a working thread is read at most this often when its list entry changes; a finished one, when it does not
 AMP_BUSY = 120000  # ms: a thread whose state changed this recently counts as busy: the list is asked every AMP_EVERY
-AMP_WATCH = 2 * 3600000  # ms: a thread whose state changed this recently is read again now and then, even when it looks finished
+AMP_WATCH = 2 * 3600000  # ms: a thread whose state changed this recently keeps AMP_IDLE and is read again now and then, even when it looks finished
 # Where a thread runs: "orb" (sandbox), "runner" (local-client: Damir's machine), "space" (virtual). Else "".
 EXEC = {"sandbox": "orb", "local-client": "runner", "virtual": "space"}
 ASLEEP = 1.0  # s: the loop's tick while the screen is locked
@@ -596,10 +597,14 @@ def amp_due(x, got, failed, t, now, eager=False):
 
 
 def amp_gap(info, now, whole=True):
-    """s between lists of threads: short while a thread works or has just changed, else long. Short too
+    """s between lists of threads: short while a thread works or has just changed (AMP_EVERY),
+    longer for two hours after the last change (AMP_IDLE), else slow (AMP_COLD). Short too
     until the first picture is whole (whole is False): it takes rounds of AMP_READS threads."""
-    busy = not whole or any(g["working"] or g["ended"] < 2 or now - g["since"] <= AMP_BUSY for g in info.values())
-    return AMP_EVERY if busy else AMP_IDLE
+    if not whole or any(g["working"] or g["ended"] < 2 or now - g["since"] <= AMP_BUSY for g in info.values()):
+        return AMP_EVERY
+    if any(now - g["since"] <= AMP_WATCH for g in info.values()):
+        return AMP_IDLE
+    return AMP_COLD
 
 
 def read_amp(listed, info, now):
@@ -1056,7 +1061,7 @@ def main():
             reading, dirty = read_orca(dirty), set()
         if reading and next(reading, True):
             reading = None
-        if AMP and not asleep and not amp_reading and t - amp_at >= amp_gap(amp_info, int(time.time() * 1000), not amps.first):
+        if AMP and not asleep and not amp_reading and (amp_at == 0 or t - amp_at >= amp_gap(amp_info, int(time.time() * 1000), not amps.first)):
             amp_reading, amp_at, amp_eager = read_amps(amp_eager), t, False
         if amp_reading and next(amp_reading, True):
             amp_reading = None
