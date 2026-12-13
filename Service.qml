@@ -78,17 +78,15 @@ Item {
   // "Kopiraj sažetak" on that card.
   function copyText(j) { return [doneTitle([j]), doneAbout(j), j.said].filter(Boolean).join("\n") }
   function copy(j) { if (!demo) Quickshell.execDetached(["wl-copy", "--", copyText(j)]) }
-  // Claude Desktop, Claude Code and Amp wear their app's icon; "" when it is not installed.
+  // Claude Desktop, Claude Code, GitHub Desktop and Amp wear their app's icon; "" when it is not installed.
   readonly property string claudeIcon: "file:///usr/share/icons/hicolor/256x256/apps/claude-desktop.png"
+  readonly property string githubIcon: "file:///usr/share/icons/hicolor/256x256/apps/github-desktop.png"
   readonly property string ampIcon: Quickshell.iconPath("amp-desktop", true)
   function appIcon(j) { return j.avatar ? "" : j.app === "amp" ? ampIcon : j.app === "claude" || j.app === "terminal" || j.name === "Claude Code" ? claudeIcon : "" }
   readonly property string orcaIcon: "file://" + Quickshell.env("HOME") + "/.local/share/icons/orca-ide.png"
 
   // ---- quick actions and the places for threads in the overview (sketch B, Damir, 12.12.2026.)
 
-  // The Spaces are threads of Amp; a Space made anew has another id, and then its icon opens the old one.
-  readonly property string spaceAdmin: "T-01a260e3-93e4-7284-832d-772eaec1d9ce"
-  readonly property string spaceOtok: "T-01a260e2-e753-77fc-abfc-814c7d45fe26"
   // Kolepc's limit: at most two orbs at once (tijek-rada.md).
   readonly property int orbsMost: 2
   // Where an Amp thread works (exec, from watch.py): in an orb, or on the runner kolepc. A Space ("space") is neither.
@@ -97,12 +95,13 @@ Item {
   // What an icon at the top of the overview does, and then it closes.
   function quick(what) {
     if (!demo) {
-      var amp = script("amp-window.sh")
-      Quickshell.execDetached(what === "amp" ? ["bash", amp, "new"]
-        : what === "admin" ? ["bash", amp, "open", spaceAdmin]
-        : what === "otok" ? ["bash", amp, "open", spaceOtok]
+      var cmd = what === "claude-new" ? ["bash", script("claude-window.sh"), "new"]
         : what === "claude" ? ["bash", script("claude-window.sh"), "focus"]
-        : ["bash", script("orca-window.sh"), "focus"])
+        : what === "github" ? ["bash", script("github-window.sh"), "focus"]
+        : what === "orca" ? ["bash", script("orca-window.sh"), "focus"]
+        : what === "amp" ? ["bash", script("amp-window.sh"), "focus"]
+        : null
+      if (cmd) Quickshell.execDetached(cmd)
     }
     close()
   }
@@ -119,6 +118,7 @@ Item {
       : h < 48 ? d + " d" + (h % 24 ? " " + h % 24 + " h" : "") : Math.round(ms / 86400000) + " d"
   }
   // One way to name a limit and say how it stands, in the card and in the overview.
+  function isMainLimit(l) { return l.group === "Claude" || l.group === "Claude Fable" }
   function percent(n) { return n + "\u202F%" }
   function limitLabel(l) { return l.group.replace("Claude Google", "Google").replace("Claude Fable", "Fable") + (l.short === "5h" ? " 5 h" : " tj.") }
   // What is left, not what is used (Damir, 9.12.2026.): the bar and the number empty, yellow from 20 % left, red from 5 %.

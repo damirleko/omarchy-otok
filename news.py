@@ -160,7 +160,7 @@ class Checks:
         return any(self.told.get(u, {}).get("check") != "ok" for u in self.good) if self.told else False
 
     def job(self, p, kind):
-        title = {"prdone": "PR #%d je prošao", "prfail": "PR #%d je pao", "prwait": "PR #%d: provjere traju"}[kind] % p["number"]
+        title = "PR #%d" % p["number"]
         return {"key": "pr:" + p["url"], "app": "news", "kind": kind, "url": p["url"], "title": title, "text": p["text"],
                 "critical": kind == "prfail", "since": int(self.since.get(p["url"], 0) * 1000)}
 

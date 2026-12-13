@@ -8,14 +8,23 @@ Rectangle {
   id: tip
   property string text
   property bool open: false
+  property real maxWidth: 0
   property color ink: Qt.rgba(Commons.Color.popups.background.r, Commons.Color.popups.background.g, Commons.Color.popups.background.b, 1)
   z: 100
   visible: opacity > 0
   opacity: open && text !== "" ? 1 : 0
   Behavior on opacity { NumberAnimation { duration: Style.duration(120); easing.type: Easing.OutCubic } }
-  width: label.implicitWidth + Style.space(14)
+  width: maxWidth > 0 ? Math.min(maxWidth, label.implicitWidth + Style.space(14)) : label.implicitWidth + Style.space(14)
   height: label.implicitHeight + Style.space(6)
   radius: height / 2
   color: Commons.Color.popups.text
-  Plain { id: label; anchors.centerIn: parent; elide: Text.ElideNone; font.pixelSize: Style.font.bodySmall; color: tip.ink; text: tip.text }
+  Plain {
+    id: label
+    anchors.centerIn: parent
+    width: tip.maxWidth > 0 ? Math.max(0, tip.width - Style.space(14)) : implicitWidth
+    elide: tip.maxWidth > 0 ? Text.ElideRight : Text.ElideNone
+    font.pixelSize: Style.font.bodySmall
+    color: tip.ink
+    text: tip.text
+  }
 }

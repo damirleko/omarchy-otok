@@ -1,5 +1,6 @@
 import QtQuick
 import QtTest
+import Quickshell
 import qs.Commons
 import qs.Commons as Commons
 import ".."
@@ -58,10 +59,21 @@ Item {
       property color filledInk: "#0F1215"
       property string ampIcon: ""
       property string claudeIcon: ""
+      property string githubIcon: ""
       property string orcaIcon: ""
+      property var quickCalls: []
+      property var toggleAllCalls: []
+      property var picks: ({})
+      property string replyKey: ""
+      property string pinKey: ""
+      property string talked: ""
+      property bool keys: false
+      property bool looking: true
+      property color attention: "#FF5A1F"
 
       function dim(p) { return Util.alpha(Commons.Color.popups.text, p) }
       function ink(c) { return c }
+      function isMainLimit(l) { return l.group === "Claude" || l.group === "Claude Fable" }
       function percent(n) { return n + "\u202F%" }
       function limitLabel(l) { return l.group.replace("Claude Google", "Google").replace("Claude Fable", "Fable") + (l.short === "5h" ? " 5 h" : " tj.") }
       function limitLeft(l) { return Math.max(0, 100 - l.pct) }
@@ -70,13 +82,47 @@ Item {
       function renewsIn(l) { return l.resets || "2 h" }
       function duration(ms) { return Math.max(1, Math.round(ms / 60000)) + " min" }
       function brief(t, m) { return String(t || "").slice(0, m) }
+      function doneAbout(j) { return (j.text || "") + " · " + duration(j.ms || 0) }
+      function canTalk(j) { return j.app === "orca" && /^bot:/.test(j.key || "") && !!j.chat }
+      function talk(j) { return Object.assign({}, j, { key: "done:" + j.key, to: j.chat, options: [], about: "" }) }
       function appIcon(j) { return "" }
       function openJob(j) {}
       function openPr(j) {}
       function seenPr(j) {}
-      function quick(w) {}
+      function quick(w) { quickCalls = quickCalls.concat([w]) }
+      function toggleAll(screen, there) { toggleAllCalls = toggleAllCalls.concat([[screen, there]]) }
       function toggleQuiet() {}
       function settleAll() {}
+      function peekAt(j) {}
+      function unpeek() {}
+      function passBy(j) {}
+      function copy(j) {}
+      function startReply(j) {}
+      function snooze(j) {}
+      function pin(j) {}
+      function settle(j, o) {}
+    }
+  }
+
+  Component {
+    id: limitsRowComp
+    LimitsRow {
+      width: 360
+    }
+  }
+
+  Component {
+    id: musicComp
+    Music {
+      width: 360
+    }
+  }
+
+  Component {
+    id: islandRowComp
+    IslandRow {
+      width: 360
+      live: false
     }
   }
 
@@ -413,6 +459,238 @@ Item {
       wait(0)
       otok.destroy()
       Style.reduceMotion = prevReduce
+    }
+
+    function test_5_overview_five_quick_icons_and_service_quick_actions() {
+      var iconA = String(Qt.resolvedUrl("../assets/Doktor.png"))
+      var iconB = String(Qt.resolvedUrl("../assets/Dizajner.png"))
+      var iconC = String(Qt.resolvedUrl("../assets/Pomocnik.png"))
+      var iconD = String(Qt.resolvedUrl("../assets/Pregled.png"))
+      var otok = mockOtokComp.createObject(root, {
+        claudeIcon: iconA,
+        githubIcon: iconB,
+        orcaIcon: iconC,
+        ampIcon: iconD
+      })
+      var view = overviewComp.createObject(root, { otok: otok })
+      wait(20)
+
+      var row = findByName(view, "quickRow")
+      verify(row !== null)
+      var expected = [
+        { name: "quickClaudeNew", tip: "Nova Claude sesija", glyph: "✻", action: "claude-new", image: iconA },
+        { name: "quickClaude", tip: "Claude Desktop", glyph: "✻", action: "claude", image: iconA },
+        { name: "quickGithub", tip: "GitHub Desktop", glyph: "\u{F02A4}", action: "github", image: iconB },
+        { name: "quickOrca", tip: "Orca", glyph: "O", action: "orca", image: iconC },
+        { name: "quickAmp", tip: "Amp", glyph: "\u{F0415}", action: "amp", image: iconD }
+      ]
+      compare(row.children.length, 5)
+      for (var i = 0; i < expected.length; i++) {
+        var chip = row.children[i]
+        compare(chip.objectName, expected[i].name)
+        compare(chip.tip, expected[i].tip)
+        compare(chip.glyph, expected[i].glyph)
+        compare(chip.image, expected[i].image)
+        chip.clicked()
+      }
+      compare(otok.quickCalls, ["claude-new", "claude", "github", "orca", "amp"])
+
+      view.destroy()
+      wait(0)
+      otok.destroy()
+
+      // Verify real Service.qml quick(), githubIcon and isMainLimit()
+      var svc = loadRealService()
+      svc.demo = false
+      compare(svc.githubIcon, "file:///usr/share/icons/hicolor/256x256/apps/github-desktop.png")
+      verify(svc.isMainLimit({ group: "Claude" }))
+      verify(svc.isMainLimit({ group: "Claude Fable" }))
+      verify(!svc.isMainLimit({ group: "Gemini" }))
+      verify(!svc.isMainLimit({ group: "Claude Google" }))
+      verify(svc.spaceAdmin === undefined)
+      verify(svc.spaceOtok === undefined)
+
+      Quickshell.execLog = []
+      svc.quick("claude-new")
+      svc.quick("claude")
+      svc.quick("github")
+      svc.quick("orca")
+      svc.quick("amp")
+      compare(Quickshell.execLog.length, 5)
+      verify(Quickshell.execLog[0][1].endsWith("/claude-window.sh") && Quickshell.execLog[0][2] === "new")
+      verify(Quickshell.execLog[1][1].endsWith("/claude-window.sh") && Quickshell.execLog[1][2] === "focus")
+      verify(Quickshell.execLog[2][1].endsWith("/github-window.sh") && Quickshell.execLog[2][2] === "focus")
+      verify(Quickshell.execLog[3][1].endsWith("/orca-window.sh") && Quickshell.execLog[3][2] === "focus")
+      verify(Quickshell.execLog[4][1].endsWith("/amp-window.sh") && Quickshell.execLog[4][2] === "focus")
+      Quickshell.execLog = []
+
+      svc.destroy()
+      wait(0)
+    }
+
+    function test_6_limits_row_claude_only_plus_badge_and_fallback() {
+      var otok = mockOtokComp.createObject(root, { limits: makeLimits() })
+      var lrow = limitsRowComp.createObject(root, { otok: otok })
+      wait(20)
+
+      // 3 Claude/Fable rings + "+2" badge for Gemini 5h (99 %) and Gemini tj. (100 %)
+      compare(lrow.shownLimits.length, 3)
+      compare(lrow.otherLimits.length, 2)
+      verify(lrow.hasMore)
+      verify(!lrow.otherLow)
+      compare(lrow.otherTip, "Gemini 5 h 99\u202F% · tj. 100\u202F%")
+      compare(findAllByName(lrow, "limitRing").length, 3)
+
+      var wrap = findByName(lrow, "moreLimitsWrap")
+      var badge = findByName(lrow, "moreLimitsBadge")
+      var badgeText = findByName(lrow, "moreLimitsText")
+      var badgeTip = findByName(lrow, "moreLimitsTip")
+      verify(wrap && wrap.visible)
+      verify(badge && badgeText && badgeTip)
+      compare(badgeText.text, "+2")
+      compare(badgeTip.text, "Gemini 5 h 99\u202F% · tj. 100\u202F%")
+      compare(String(badgeText.color), String(otok.dim(0.75)))
+      var wantedCollapsed = lrow.wanted
+
+      // Clicking badge opens full overview via toggleAll("", false)
+      mouseClick(badge, badge.width / 2, badge.height / 2)
+      wait(10)
+      compare(otok.toggleAllCalls.length, 1)
+      compare(otok.toggleAllCalls[0], ["", false])
+
+      // Warning color and bounded tooltip when all 3 non-Claude limits are present on a 360 px card
+      otok.limits = [
+        { group: "Claude", short: "5h", pct: 7, stale: false, resets: "3 h" },
+        { group: "Claude", short: "7d", pct: 96, stale: false, resets: "2 d" },
+        { group: "Claude Fable", short: "7d", pct: 56, stale: false, resets: "4 d" },
+        { group: "Gemini", short: "5h", pct: 0, stale: false, resets: "4 h" },
+        { group: "Gemini", short: "7d", pct: 0, stale: false, resets: "6 d" },
+        { group: "Claude Google", short: "7d", pct: 85, stale: false, resets: "1 d" }
+      ]
+      wait(10)
+      compare(lrow.otherLimits.length, 3)
+      compare(badgeText.text, "+3")
+      compare(lrow.otherMinRest, 15)
+      verify(lrow.otherLow)
+      compare(String(badgeText.color), String(otok.ink(Commons.Color.warning)))
+      compare(lrow.otherTip, "Gemini 5 h 100\u202F% · tj. 100\u202F% · Google tj. 15\u202F%")
+      verify(badgeTip.width <= 340, "moreTip width (" + badgeTip.width + ") prelazi 340 px")
+      verify(badgeTip.mapToItem(lrow, 0, 0).x >= 0, "moreTip izlazi lijevo (x=" + badgeTip.mapToItem(lrow, 0, 0).x + ")")
+
+      // Even an extra-long hidden limits list stays clamped inside 340 px and x >= 0
+      otok.limits = [
+        { group: "Claude", short: "5h", pct: 7, stale: false },
+        { group: "Gemini", short: "5h", pct: 0, stale: false },
+        { group: "Gemini", short: "7d", pct: 0, stale: false },
+        { group: "Claude Google", short: "5h", pct: 10, stale: false },
+        { group: "Claude Google", short: "7d", pct: 15, stale: false },
+        { group: "Vrlo dugi naziv limita", short: "7d", pct: 20, stale: false }
+      ]
+      wait(10)
+      verify(badgeTip.width <= 340, "clamped moreTip width (" + badgeTip.width + ") prelazi 340 px")
+      verify(badgeTip.mapToItem(lrow, 0, 0).x >= 0, "clamped moreTip izlazi lijevo (x=" + badgeTip.mapToItem(lrow, 0, 0).x + ")")
+
+      // Urgent color when <= 5 % left (pct = 97 -> 3 % left)
+      otok.limits = [
+        { group: "Claude", short: "5h", pct: 10, stale: false },
+        { group: "Gemini", short: "5h", pct: 97, stale: false }
+      ]
+      wait(10)
+      compare(lrow.otherMinRest, 3)
+      verify(lrow.otherLow)
+      compare(String(badgeText.color), String(otok.ink(Commons.Color.urgent)))
+
+      // Stale low hidden limit does not trigger warning color
+      otok.limits = [
+        { group: "Claude", short: "5h", pct: 10, stale: false },
+        { group: "Gemini", short: "5h", pct: 97, stale: true }
+      ]
+      wait(10)
+      compare(lrow.otherMinRest, -1)
+      verify(!lrow.otherLow)
+      compare(String(badgeText.color), String(otok.dim(0.75)))
+
+      // 5 non-Claude limits take more wanted width than 3 Claude + "+2"
+      otok.limits = [
+        { group: "Gemini", short: "5h", pct: 1, stale: false },
+        { group: "Gemini", short: "7d", pct: 2, stale: false },
+        { group: "Claude Google", short: "5h", pct: 3, stale: false },
+        { group: "Claude Google", short: "7d", pct: 4, stale: false },
+        { group: "Ostali", short: "7d", pct: 5, stale: false }
+      ]
+      wait(10)
+      verify(lrow.wanted > wantedCollapsed)
+
+      // Fallback without Claude limits: shows other limits directly, hides "+N"
+      otok.limits = [
+        { group: "Gemini", short: "5h", pct: 1, stale: false },
+        { group: "Claude Google", short: "7d", pct: 5, stale: false }
+      ]
+      wait(10)
+      compare(lrow.mainLimits.length, 0)
+      compare(lrow.shownLimits.length, 2)
+      verify(!lrow.hasMore)
+      verify(!wrap.visible)
+      compare(findAllByName(lrow, "limitRing").length, 2)
+
+      lrow.destroy()
+      wait(0)
+      otok.destroy()
+    }
+
+    function test_7_music_uses_clipping_rectangle_and_island_row_done_big_works() {
+      var otok = mockOtokComp.createObject(root, {
+        music: {
+          trackTitle: "Test pjesma",
+          trackArtist: "Izvođač",
+          identity: "Spotify",
+          trackArtUrl: "",
+          isPlaying: true,
+          canGoPrevious: true,
+          canTogglePlaying: true,
+          canGoNext: true,
+          previous: function() {},
+          togglePlaying: function() {},
+          next: function() {}
+        }
+      })
+      var music = musicComp.createObject(root, { otok: otok })
+      wait(20)
+
+      var art = findByName(music, "musicArt")
+      verify(art !== null)
+      verify(String(art).indexOf("ClippingRectangle") === 0, "musicArt mora biti ClippingRectangle, dobiveno: " + String(art))
+      verify(art.radius > 0)
+      compare(art.radius, Style.space(9))
+      compare(art.width, Style.space(34))
+      compare(art.height, Style.space(34))
+
+      music.destroy()
+      wait(0)
+
+      // Verify live big "done" row in IslandRow.qml still works cleanly after dead-branch cleanup
+      var doneRow = islandRowComp.createObject(root, {
+        otok: otok,
+        kind: "done",
+        big: true,
+        jobs: [{
+          key: "bot:Doktor:11111111-2222-3333-4444-555555555555",
+          app: "orca",
+          chat: "11111111-2222-3333-4444-555555555555",
+          name: "Doktor",
+          text: "Pregled gotov",
+          said: "Sve je prošlo uredno.",
+          ms: 120000
+        }]
+      })
+      wait(20)
+      verify(doneRow.clickable)
+      verify(doneRow.talks)
+      verify(doneRow.height > 0)
+
+      doneRow.destroy()
+      wait(0)
+      otok.destroy()
     }
   }
 }

@@ -9,7 +9,7 @@ Prije i poslije svake promjene otoka:
 
 ```bash
 python3 -m unittest discover -s tests -v
-/usr/lib/qt6/bin/qmllint Overview.qml Service.qml
+/usr/lib/qt6/bin/qmllint Overview.qml LimitsRow.qml Music.qml IslandRow.qml Service.qml
 QML_XHR_ALLOW_FILE_READ=1 QT_QPA_PLATFORM=offscreen \
   /usr/lib/qt6/bin/qmltestrunner -import tests/mock_qs -input tests/tst_poliranje.qml
 ```
@@ -27,7 +27,7 @@ python3 -I tests/snimke.py
 - `test_watch.py`: watch.py s lažnim podacima: tekst poruka, pitanja s karticom,
   adrese chatova, poslovi botova i radnika, događaji počeo/gotov/treba te/greška, transkript, Amp tempo (8 / 60 / 300 s).
 - `test_news.py`: news.py: limiti, upozorenje na 80 % i 95 % jednom, PR provjere.
-- `tst_poliranje.qml`: offscreen Qt6 QML testovi za pregled (`Overview.qml`: Orbovi/Runner, `first`, sklopljeni limiti) i red čekanja kapljica (`Service.qml`).
+- `tst_poliranje.qml`: offscreen Qt6 QML testovi za pregled (`Overview.qml`: 5 brzih ikona, Orbovi/Runner, `first`, sklopljeni limiti), `LimitsRow.qml` (`+N` oznaka i fallback), `Music.qml` (`ClippingRectangle`), `IslandRow.qml` i `Service.qml` (brze radnje, red čekanja kapljica).
 - `snimke.py`: svako stanje otoka s izmišljenim podacima; spremi slike u `tests/snimke/<vrijeme>/` i vraća otok Orci (`otok demo ''`).
 
 Drugu kopiju dodatka testiraj s `OTOK_DIR=/put/do/kopije python3 -m unittest discover -s tests -v`.

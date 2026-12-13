@@ -131,9 +131,8 @@ Item {
           if (row.job.title) return row.job.title
           if (row.alert) return o.alertTitle(row.job)
           // One alone is only its name: that it works or is done says the ring or the check at the end (Damir, 12.12.2026.).
-          if (row.kind === "work" || (!row.many && (row.kind === "start" || row.kind === "done"))) return row.job.name
-          if (row.kind === "start") return o.startTitle(row.jobs)
-          return o.doneTitle(row.jobs)
+          if (row.kind === "start" && row.many) return o.startTitle(row.jobs)
+          return row.job.name || ""
         }
       }
       Plain {
@@ -148,7 +147,7 @@ Item {
         wrapMode: Text.Wrap
         maximumLineCount: row.big && !row.overview ? 3 : 2
         text: row.many || row.kind === "sum" ? row.otok.names(row.jobs) : row.kind === "done" && row.big ? row.otok.doneAbout(row.job) : row.big ? row.job.where || row.job.text
-            : row.kind === "done" ? row.otok.doneText(row.job) : row.kind === "start" ? row.otok.startText(row.job, 40) : row.job.text
+            : row.kind === "start" ? row.otok.startText(row.job, 40) : row.job.text
       }
     }
     Row {
@@ -204,7 +203,7 @@ Item {
           opacity: slot.offers ? 0 : 1
           Behavior on opacity { NumberAnimation { duration: Style.duration(160) } }
           Gauge { visible: row.kind === "limit" || row.kind === "prwait"; pct: row.kind === "prwait" ? 28 : row.otok.limitLeft(row.job); tint: row.kind === "prwait" ? Commons.Color.warning : row.tint; anchors.centerIn: parent }
-          Ring { visible: row.kind !== "limit" && row.kind !== "prwait"; kind: row.sending ? "start" : row.went ? "done" : ({ work: "start", prdone: "done", prfail: "error", sum: row.asksToo ? "need" : "done" })[row.kind] || row.kind; tint: row.tint; live: row.live; wait: row.kind === "done" && !row.big ? 1400 : 120; anchors.centerIn: parent }
+          Ring { visible: row.kind !== "limit" && row.kind !== "prwait"; kind: row.sending ? "start" : row.went ? "done" : ({ work: "start", prdone: "done", prfail: "error", sum: row.asksToo ? "need" : "done" })[row.kind] || row.kind; tint: row.tint; live: row.live; anchors.centerIn: parent }
         }
         // What a click on the mark does, in words, only while the mouse is on it; it lies over the row.
         Tip {
@@ -259,7 +258,7 @@ Item {
       font.pixelSize: Style.font.bodySmall
       color: row.otok.dim(row.ask !== "" ? 0.65 : 0.85)
       wrapMode: Text.Wrap
-      maximumLineCount: row.kind === "done" && !row.otok.looking ? 6 : row.kind === "need" ? 40 : 14
+      maximumLineCount: row.kind === "need" ? 40 : 14
       text: row.said
     }
     Column {

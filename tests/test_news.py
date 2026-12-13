@@ -153,6 +153,11 @@ class Checks(unittest.TestCase):
         rows, _ = c.update([self.pr("fail")], NOW + 30)
         self.assertEqual(rows, [])
 
+    def test_job_title_is_short_pr_number(self):
+        c = n.Checks(None)
+        for kind in ("prdone", "prfail", "prwait"):
+            self.assertEqual(c.job(self.pr("ok"), kind)["title"], "PR #7", kind)
+
     def test_open_rows_for_the_overview(self):
         rows = n.open_rows([self.pr("fail"), self.pr("none")])
         self.assertEqual([(r["url"], r["kind"]) for r in rows], [(URL, "prfail"), (URL, "pr")])
