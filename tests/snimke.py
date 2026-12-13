@@ -49,7 +49,7 @@ LIMITS = [
 # Limits near their end, as the overview and the card draw them from 9.12.2026. (what is left: yellow from 20 %, red from 5 %, locked at 0)
 EDGE = [dict(l, pct=p) for l, p in zip(LIMITS, (19, 81, 96, 100, 41))]
 PRS = [{"key": "pr:https://github.com/x/y/pull/7", "app": "news", "kind": "prwait", "url": "https://github.com/x/y/pull/7",
-        "title": "PR #7: provjere traju", "text": "Gumb Spremi", "critical": False, "since": NOW - 90000}]
+        "title": "PR #7", "text": "Gumb Spremi", "critical": False, "since": NOW - 90000}]
 
 
 BOTS = [{"bot": b, "name": b.replace("Pomocnik", "Pomoćnik"), "avatar": b} for b in ("Doktor", "Dizajner", "Pomocnik", "Pregled")]
@@ -103,7 +103,7 @@ STATES = {
 
 # The small island beside the clock (1.6.0): name -> (snapshot, IPC calls, "name|text|time|more")
 OK = [dict(l, pct=min(l["pct"], 60)) for l in LIMITS]
-PRF = [dict(PRS[0], kind="prfail", title="PR #7 je pao", critical=True)]
+PRF = [dict(PRS[0], kind="prfail", title="PR #7", critical=True)]
 DIZ = job("bot:Dizajner:" + U1, "Dizajner", "Crta pilulu", since=NOW - 47 * 60000)
 PILLS = {
     "idle": (snap(limits=OK), [], "|||0"),

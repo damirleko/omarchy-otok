@@ -1,4 +1,5 @@
 import QtQuick
+import Quickshell.Widgets
 import qs.Commons
 import qs.Commons as Commons
 
@@ -9,8 +10,9 @@ Item {
   property real inset: Style.space(16)
   readonly property var player: otok.music
   height: Math.max(Style.space(52), info.implicitHeight + Style.space(18))  // a long title takes a second line
-  Rectangle {
+  ClippingRectangle {
     id: art
+    objectName: "musicArt"
     x: row.inset
     anchors.verticalCenter: parent.verticalCenter
     width: Style.space(34); height: width; radius: Style.space(9)

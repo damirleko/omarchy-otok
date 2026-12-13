@@ -22,9 +22,8 @@ Item {
   readonly property bool hasRight: hasAmp || view.otok.openPrs.length > 0 || view.otok.limits.length > 0
   // With few on the left, what was done goes there too, so the right side, which has the orbs and the runner, is not the tall one.
   readonly property bool roomy: hasRight && !otok.film.some && !asks.length && works.length < 3
-  function isMainLimit(l) { return l.group === "Claude" || l.group === "Claude Fable" }
-  readonly property var mainLimits: view.otok.limits.filter(isMainLimit)
-  readonly property var otherLimits: view.otok.limits.filter(function(l) { return !isMainLimit(l) })
+  readonly property var mainLimits: view.otok.limits.filter(function(l) { return view.otok.isMainLimit(l) })
+  readonly property var otherLimits: view.otok.limits.filter(function(l) { return !view.otok.isMainLimit(l) })
   property bool moreLimits: false
   readonly property string otherLimitNames: {
     var names = []
@@ -193,12 +192,14 @@ Item {
       width: parent.width
       height: Style.space(42)
       Row {
+        objectName: "quickRow"
         x: view.pad; anchors.verticalCenter: parent.verticalCenter
         spacing: Style.space(8)
         Chip {
-          height: Style.space(28); image: view.otok.ampIcon; glyph: "\u{F0415}"; tip: "Nova Amp nit"; tipLeft: true; tipBelow: true
-          onClicked: view.otok.quick("amp")
-          Rectangle {  // a plus on the logo: a new thread
+          objectName: "quickClaudeNew"
+          height: Style.space(28); image: view.otok.claudeIcon; glyph: "✻"; tip: "Nova Claude sesija"; tipLeft: true; tipBelow: true
+          onClicked: view.otok.quick("claude-new")
+          Rectangle {  // a plus on the logo: a new session
             visible: parent.pictured
             anchors { right: parent.right; bottom: parent.bottom; rightMargin: -Style.space(1) }
             width: Style.space(12); height: width; radius: width / 2
@@ -206,10 +207,10 @@ Item {
             Plain { anchors.centerIn: parent; elide: Text.ElideNone; font.pixelSize: Style.font.caption; font.bold: true; color: view.otok.filledInk; text: "+" }
           }
         }
-        Chip { height: Style.space(28); glyph: "\u{F0F81}"; tip: "Space horvind-admin"; tipBelow: true; onClicked: view.otok.quick("admin") }
-        Chip { height: Style.space(28); glyph: "\u{F104F}"; tip: "Space omarchy-otok"; tipBelow: true; onClicked: view.otok.quick("otok") }
-        Chip { height: Style.space(28); image: view.otok.claudeIcon; glyph: "✻"; tip: "Claude Desktop"; tipBelow: true; onClicked: view.otok.quick("claude") }
-        Chip { height: Style.space(28); image: view.otok.orcaIcon; glyph: "O"; tip: "Orca"; tipBelow: true; onClicked: view.otok.quick("orca") }
+        Chip { objectName: "quickClaude"; height: Style.space(28); image: view.otok.claudeIcon; glyph: "✻"; tip: "Claude Desktop"; tipBelow: true; onClicked: view.otok.quick("claude") }
+        Chip { objectName: "quickGithub"; height: Style.space(28); image: view.otok.githubIcon; glyph: "\u{F02A4}"; tip: "GitHub Desktop"; tipBelow: true; onClicked: view.otok.quick("github") }
+        Chip { objectName: "quickOrca"; height: Style.space(28); image: view.otok.orcaIcon; glyph: "O"; tip: "Orca"; tipBelow: true; onClicked: view.otok.quick("orca") }
+        Chip { objectName: "quickAmp"; height: Style.space(28); image: view.otok.ampIcon; glyph: "\u{F0415}"; tip: "Amp"; tipBelow: true; onClicked: view.otok.quick("amp") }
       }
     }
     Column {
