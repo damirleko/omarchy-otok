@@ -24,6 +24,9 @@ Item {
 
   // Red-yellow "needs Damir", the same as the ✻ of damir.claude-sesije.
   readonly property color attention: "#FF5A1F"
+  // The microphone and camera in use (Damir, 13.12.2026.); on a light theme darker, at least 3:1 on the capsule.
+  readonly property color micColor: light ? "#C25A00" : "#F0A35E"
+  readonly property color camColor: light ? "#2F8A3C" : "#7FD18B"
   readonly property var holdMs: ({ start: 6000, pr: 7000, limit: 8000, alert: 10000, sum: 10000, list: 10000, live: 10000, all: 15000 })
   readonly property var rank: ({ start: 1, pr: 3, limit: 4, alert: 5, sum: 5, list: 6, live: 6, all: 6 })
 
@@ -157,6 +160,7 @@ Item {
   readonly property bool filmBlinks: filmRest.running
   onFilmingChanged: {
     if (!filming) { filmBack(); return }
+    useBack()
     var name = Hyprland.focusedMonitor ? Hyprland.focusedMonitor.name : ""
     // Not for one that has run for long, when the bar starts anew.
     if (Style.reduceMotion || covered || calendar || !miniOn(name) || Date.now() - film.rec > 5000
@@ -184,6 +188,46 @@ Item {
   NumberAnimation { id: filmIn; target: root; property: "filmFlow"; to: 440; onFinished: filmRest.start() }
   Timer { id: filmRest; interval: 1200; onTriggered: root.filmBack() }
   NumberAnimation { id: filmOut; target: root; property: "filmFlow"; to: 0; onFinished: root.filmHidden = false }
+  // ---- the microphone and camera in use (sketch A, Damir, 13.12.2026.): the sign stays in the capsule (LiveFace.qml);
+  // when it begins, a drop brings it out once (UseDrop.qml), and the mouse on it says who (UseTip.qml).
+  property real useFlow: 0  // as Drop.at
+  property string useAt: ""
+  property point useSpout: Qt.point(0, 0)
+  property bool useMic: false
+  property bool useCam: false
+  readonly property bool useRings: useRest.running
+  Connections {
+    target: film
+    function onStarted(mic, cam) {
+      var name = root.dropScreen()
+      if (name === "" || root.covered || root.calendar || root.filming || root.dropping || islands.instances.some(function(i) { return i.up })) return
+      useOut.stop(); useIn.stop(); useRest.stop()
+      root.useFlow = 0
+      root.useMic = mic; root.useCam = cam
+      root.useAt = name
+      useIn.start()
+    }
+  }
+  function useBack() {
+    if (useFlow <= 0 || useOut.running) return
+    useIn.stop()
+    useRest.stop()
+    useOut.duration = useFlow * 1.26
+    useOut.start()
+  }
+  onUseFlowChanged: {
+    var m = useFlow > 0 ? miniOn(useAt) : null
+    if (m) { var b = m.box(); useSpout = Qt.point(b.x + Style.space(42), b.y + b.height - 0.5) }
+  }
+  NumberAnimation { id: useIn; target: root; property: "useFlow"; to: 440; duration: root.dropIn; onFinished: useRest.start() }
+  Timer { id: useRest; interval: 600; onTriggered: root.useBack() }
+  NumberAnimation { id: useOut; target: root; property: "useFlow"; to: 0 }
+  property string useTipAt: ""
+  property point useTipSpot: Qt.point(0, 0)
+  function useTip(name, on, box) {
+    if (on) { useTipSpot = Qt.point(box.x, box.y + box.height); useTipAt = name }
+    else if (useTipAt === name) useTipAt = ""
+  }
   // The small island there, if it is around the clock.
   function miniOn(name) { return minis.find(function(m) { return m.withClock && m.screenName === name }) || null }
 
@@ -207,6 +251,7 @@ Item {
     return !Style.reduceMotion && m && miniOn(m.name) ? m.name : ""
   }
   function drop(job, kind, name) {
+    useBack()
     dropFace = { avatar: job.avatar, worker: job.worker === true, appIcon: appIcon(job) }
     dropKind = kind
     dropAt = name
@@ -399,7 +444,7 @@ Item {
 
   // The calendar hangs from the clock: the island waits until it is closed.
   readonly property bool calendar: minis.some(function(m) { return m.calendarOpen })
-  onCalendarChanged: { if (calendar) { filmBack(); dropAbort() } if (calendar && shown) close(); else pump() }
+  onCalendarChanged: { if (calendar) { filmBack(); dropAbort(); useBack() } if (calendar && shown) close(); else pump() }
 
   // ---- events, gathered for 0.4 s so several at once become one row
 
@@ -408,7 +453,7 @@ Item {
   function opened() { opening = false }
   // A closed island has no field to type in, so it must not keep the keyboard either.
   onShownChanged: {
-    if (shown) { filmBack(); dropAbort(); if (!looking) { live = false; calm.stop() }; return }
+    if (shown) { filmBack(); dropAbort(); useBack(); if (!looking) { live = false; calm.stop() }; return }
     if (ended) rest.restart()
     looking = onMini = opening = hovered = false
     lookJob = null
@@ -498,7 +543,7 @@ Item {
     target: Hyprland
     function onRawEvent(event) { if (event.name === "fullscreen") Hyprland.refreshToplevels() }
   }
-  onCoveredChanged: { if (covered) dropAbort(); notifyDone(); pump() }
+  onCoveredChanged: { if (covered) { dropAbort(); useBack() } notifyDone(); pump() }
   onHeldChanged: {
     if (typingKey !== "" || keys) { if (held) leftField.stop(); else leftField.restart(); return }
     if (!shown) return
@@ -1025,7 +1070,7 @@ Item {
       if (snapshot !== "") try { s = JSON.parse(snapshot) } catch (e) { return "nije JSON" }
       root.demo = snapshot !== ""
       root.demoMusic = s && s.music || null
-      if (root.demo) { film.take(Object.assign({ rec: 0, reminders: [] }, s.live)); root.takeNews({ limits: s.limits, prs: s.prs, open: s.open }); root.take(s); return "ok" }
+      if (root.demo) { film.take(Object.assign({}, film.none, s.live)); root.takeNews({ limits: s.limits, prs: s.prs, open: s.open }); root.take(s); return "ok" }
       root.live = false; root.ended = null; calm.stop(); dropAnim.stop(); root.dropping = false
       root.shown = null; root.pending = ({}); root.buffer = []; root.active = []; root.rawWait = []; root.applyWait()
       root.takeNews(root.lastNews)

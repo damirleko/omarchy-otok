@@ -1,5 +1,5 @@
 """live.py: the recording and the reminders."""
-import json, os, tempfile, unittest
+import json, os, tempfile, unittest, unittest.mock
 from otok import load
 
 live = load("live")
@@ -36,3 +36,76 @@ class Live(unittest.TestCase):
                     self.assertEqual(live.recording(), 0)
             finally:
                 live.RUN = old
+
+
+def node(i, cls, state="running", **props):
+    return {"id": i, "type": "PipeWire:Interface:Node", "info": {"state": state, "props": dict({"media.class": cls}, **{k.replace("_", "."): v for k, v in props.items()})}}
+
+
+def link(out, into):
+    return {"id": 900 + into, "type": "PipeWire:Interface:Link", "info": {"output-node-id": out, "input-node-id": into}}
+
+
+MIC = node(1, "Audio/Source", node_name="alsa_input.usb")
+SINK = node(2, "Audio/Sink", node_name="alsa_output.pci")
+WEBCAM = node(3, "Video/Source", device_api="v4l2")
+SCREEN = node(4, "Video/Source", node_name="xdg-desktop-portal-hyprland")
+
+
+def chrome(i, cls="Stream/Input/Audio", state="running", **props):
+    return node(i, cls, state, application_name="Google Chrome input", application_process_id=50, **props)
+
+
+class Use(unittest.TestCase):
+    def apps(self, *objects, windows=(), held=(), parent=lambda pid: 0):
+        return live.read_use(json.dumps(list(objects)), list(windows), list(held), False, parent)
+
+    def test_microphone(self):
+        got = self.apps(MIC, chrome(10), link(1, 10))
+        self.assertEqual(got, {"apps": [{"name": "Google Chrome", "at": "", "mic": True, "cam": False}], "watch": True})
+
+    def test_what_is_played_is_not_the_microphone(self):
+        for stream, source in ((chrome(10, stream_capture_sink=True), SINK), (chrome(10, stream_monitor="true"), MIC), (chrome(10), SINK)):
+            self.assertEqual(self.apps(MIC, SINK, stream, link(source["id"], 10))["apps"], [])
+
+    def test_paused_stream_is_watched(self):
+        self.assertEqual(self.apps(MIC, chrome(10, state="idle"), link(1, 10)), {"apps": [], "watch": True})
+        self.assertEqual(self.apps(MIC, SINK), {"apps": [], "watch": False})
+
+    def test_camera_and_not_a_shared_screen(self):
+        video = chrome(11, "Stream/Input/Video")
+        self.assertEqual(self.apps(SCREEN, video, link(4, 11))["apps"], [])
+        got = self.apps(MIC, WEBCAM, chrome(10), video, link(1, 10), link(3, 11))["apps"]
+        self.assertEqual(got, [{"name": "Google Chrome", "at": "", "mic": True, "cam": True}])
+
+    def test_camera_opened_directly(self):
+        got = self.apps(held=[(60, "obs")])["apps"]
+        self.assertEqual(got, [{"name": "OBS", "at": "", "mic": False, "cam": True}])
+
+    def test_call_is_named_by_the_window_of_a_parent(self):
+        windows = [{"pid": 40, "title": "Nice to Meet you - YouTube - Google Chrome"}, {"pid": 40, "title": "Meet - abc-defg-hij - Google Chrome"}]
+        got = self.apps(MIC, chrome(10), link(1, 10), windows=windows, parent={50: 40}.get)
+        self.assertEqual(got["apps"][0]["at"], "Meet")
+        got = self.apps(MIC, chrome(10), link(1, 10), windows=windows[:1], parent={50: 40}.get)
+        self.assertEqual(got["apps"][0]["at"], "")
+
+    def test_no_answer_is_not_silence(self):
+        self.assertIsNone(live.read_use("", [], [], False))
+
+    def test_holders(self):
+        with tempfile.TemporaryDirectory() as d:
+            for pid, target, exe in (("7", "/dev/video0", "/usr/bin/obs"), ("8", "/dev/video0", "/usr/bin/wireplumber"), ("9", "/dev/null", "/usr/bin/cat")):
+                os.makedirs(f"{d}/{pid}/fd")
+                os.symlink(target, f"{d}/{pid}/fd/3")
+                os.symlink(exe, f"{d}/{pid}/exe")
+            self.assertEqual(live.holders(d), [(7, "obs")])
+
+    def test_holders_past_a_closed_file(self):
+        with tempfile.TemporaryDirectory() as d:
+            os.makedirs(f"{d}/7/fd")
+            os.symlink("/dev/video0", f"{d}/7/fd/3")
+            os.symlink("/usr/bin/obs", f"{d}/7/exe")
+            open(f"{d}/7/fd/1", "w").close()  # not a link, as one closed meanwhile
+            listdir = os.listdir
+            with unittest.mock.patch.object(live.os, "listdir", lambda p: sorted(listdir(p))):
+                self.assertEqual(live.holders(d), [(7, "obs")])
