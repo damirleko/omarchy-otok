@@ -68,13 +68,16 @@ Item {
       property bool keys: false
       property bool looking: true
       property color attention: "#FF5A1F"
-      property var waitFolders: []
-      property var tallyToday: []
-      property int doneCount: 0
-      property var limitDay: []
+      property var jots: []
       property double dayStart: 1765580400000
-      property var opened: []
-      function openFolder(w) { opened = opened.concat([w.path]) }
+      property var jotted: []
+      property var ticked: []
+      property bool jotStarted: false
+      property string typed: ""
+      function startJot() { jotStarted = true; typingKey = "jot" }
+      function jot(t) { jotted = jotted.concat([t]) }
+      function tick(n) { ticked = ticked.concat([n.id]) }
+      function leaveField(t) { typingKey = "" }
 
       function dim(p) { return Util.alpha(Commons.Color.popups.text, p) }
       function ink(c) { return c }
@@ -983,70 +986,54 @@ Item {
       wait(0)
     }
 
-    function test_20_spare_room_holds_what_waits_and_the_day_as_signs() {
-      // Damir, 14.12.2026.: under the left side what waits (a folder a sign) and the day in numbers, no words.
-      var folders = [
-        { repo: "omarchy-otok", dir: "omarchy-otok-mediji-m1", path: "/p/m1", branch: "mediji-m1", kind: "branch", count: 0, since: 1765640000000 },
-        { repo: "orca-arhiva", dir: "orca-arhiva", path: "/p/oa", branch: "main", kind: "dirty", count: 7, since: 1765641000000 },
-        { repo: "orca-arhiva", dir: "orca-arhiva", path: "/p/oa", branch: "main", kind: "branch", count: 0, since: 1765639000000 }
-      ]
-      var otok = mockOtokComp.createObject(root, {
-        limits: makeLimits(), openPrs: [{ key: "pr:1", url: "https://github.com/d/x/pull/1", repo: "x", text: "PR", kind: "pr" }],
-        waitFolders: folders, tallyToday: [{ app: "orca", n: 42 }, { app: "amp", n: 5 }], doneCount: 47,
-        limitDay: [[1765590000000, 10], [1765630000000, 59]]
-      })
+    function test_20_quick_note_field_and_the_newest_notes() {
+      // Damir, 14.12.2026.: a field for a quick note into ~/Work/inbox.md, the newest open ones under it with a check.
+      var otok = mockOtokComp.createObject(root, { limits: makeLimits(), jots: [
+        { id: "2025-12-13 22:40 provjeriti mediji-m1", text: "provjeriti mediji-m1", at: "2025-12-13 22:40" },
+        { id: "2025-12-12 18:10 pitati Karla", text: "pitati Karla", at: "2025-12-12 18:10" },
+        { id: "2025-12-01 09:05 treća", text: "treća", at: "2025-12-01 09:05" },
+        { id: "2025-11-30 09:05 četvrta", text: "četvrta", at: "2025-11-30 09:05" }] })
+      otok.dayStart = new Date(2025, 11, 13).getTime()
       var view = overviewComp.createObject(root, { otok: otok })
       wait(20)
-      compare(view.waitDirs.length, 2)  // one sign a folder
-      var oa = view.waitDirs.filter(function(d) { return d.path === "/p/oa" })[0]
-      compare(oa.count, 7)
-      verify(oa.ahead)
-      compare(view.waitTip(view.waitDirs[0]), "omarchy-otok-mediji-m1 · mediji-m1 · 47 min")
-      compare(view.repoGlyph("omarchy-otok"), "\u{F104F}")
-      compare(view.repoGlyph("nesto"), "\u{F024B}")
-      var spare = findByName(view, "spare")
-      verify(spare)
-      var room = spare.room
-      var waitPart = findByName(view, "waitPart"), dayPart = findByName(view, "dayPart")
-      // Shown only when the right side leaves room for it; it never makes the card taller.
-      compare(waitPart.visible, waitPart.implicitHeight <= room)
-      var tall = view.implicitHeight
-      var tiles = findAllByName(view, "waitTile")
-      compare(tiles.length, 2)
-      var badges = findAllByName(tiles[1], "tileBadge")
-      verify(badges.length > 0)
-      tiles[1].clicked()
-      compare(otok.opened, ["/p/oa"])
-      compare(findAllByName(view, "tallyTile").length, 2)
-      compare(findByName(view, "limitSpark").points.length, 2)
-      verify(waitPart.visible)  // it fits
-      verify(spare.childrenRect.height <= spare.room)  // what is shown stays in the free room
-      // With nothing that waits and nothing done there is no part at all.
-      otok.waitFolders = []
-      wait(0)
-      verify(!waitPart.visible)
-      verify(dayPart.visible)  // what waits made room for the day
-      verify(spare.childrenRect.height <= spare.room)
-      otok.doneCount = 0
-      wait(0)
-      verify(!dayPart.visible)
+      verify(findByName(view, "jotPart").visible)  // always there, also with nothing in it
+      compare(findAllByName(view, "jotRow").length, 3)
+      compare(view.jotWhen("2025-12-13 22:40"), "danas 22:40")
+      compare(view.jotWhen("2025-12-12 18:10"), "jučer 18:10")
+      compare(view.jotWhen("2025-12-01 09:05"), "1.12. 09:05")
+      compare(view.jotWhen("x"), "")
+      findAllByName(view, "jotTick")[1].clicked()
+      compare(otok.ticked, ["2025-12-12 18:10 pitati Karla"])
+      // A click on the field takes the keyboard; Enter keeps the note and empties the field.
+      var input = findByName(view, "jotInput")
+      verify(!input.mine)
+      otok.startJot()
+      verify(input.mine)
+      input.text = "nova ideja"
+      view.keep(input.text)
+      compare(otok.jotted, ["nova ideja"])
+      compare(input.text, "")
+      view.keep("   ")
+      compare(otok.jotted, ["nova ideja"])  // nothing to keep
       view.destroy(); otok.destroy()
-      // With no room under the left side neither is there, and the card is as tall as without them.
-      var bare = mockOtokComp.createObject(root, { limits: makeLimits() })
-      var plain = overviewComp.createObject(root, { otok: bare })
-      wait(20)
-      var h = plain.implicitHeight
-      plain.destroy()
-      var small = mockOtokComp.createObject(root, { limits: makeLimits(), waitFolders: folders, tallyToday: [{ app: "orca", n: 1 }], doneCount: 1 })
-      small.doneToday = [1, 2, 3, 4, 5, 6].map(function(i) { return { at: 1765640000000 + i, name: "Doktor", text: "Posao " + i, ms: 60000 } })
-      var full = overviewComp.createObject(root, { otok: small })
-      wait(20)
-      var sp = findByName(full, "spare")
-      verify(sp.room < findByName(full, "waitPart").implicitHeight)
-      verify(!findByName(full, "waitPart").visible)
-      verify(!findByName(full, "dayPart").visible)
-      verify(full.implicitHeight >= h)
-      full.destroy(); small.destroy()
+      // The real island keeps the keyboard for the note while questions change, and a demo note is first.
+      var svc = loadRealService()
+      svc.demo = true
+      svc.startJot()
+      compare(svc.typingKey, "jot")
+      svc.applyWait()
+      compare(svc.typingKey, "jot")
+      svc.jot("  prva  ")
+      svc.jot("")
+      compare(svc.jots.length, 1)
+      compare(svc.jots[0].text, "prva")
+      svc.tick(svc.jots[0])
+      compare(svc.jots.length, 0)
+      // Two the same in one minute: a check takes only the one.
+      svc.jots = [{ id: "x", text: "isto" }, { id: "x", text: "isto" }]
+      svc.tick(svc.jots[1])
+      compare(svc.jots.length, 1)
+      svc.destroy()
       wait(0)
     }
 

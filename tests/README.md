@@ -31,8 +31,8 @@ python3 -I tests/snimke.py
   odmah), save() bez rušenja, novo pitanje se ne briše.
 - `test_watch.py`: watch.py s lažnim podacima: tekst poruka, pitanja s karticom,
   adrese chatova, poslovi botova i radnika, događaji počeo/gotov/treba te/greška, transkript, Amp tempo (8 / 60 / 300 s), broj poslova danas po aplikaciji (`tally.json`, i preko 50).
-- `test_news.py`: news.py: limiti, upozorenje na 80 % i 95 % jednom, PR provjere, grana PR-a, povijest Claude 5 h limita kroz dan (`limit-day.json`).
-- `test_pending.py`: pending.py s privremenim git repoima: necommitane izmjene, grana s vlastitim commitima, grana spojena squashom i prazna grana se ne broje.
+- `test_news.py`: news.py: limiti, upozorenje na 80 % i 95 % jednom, PR provjere.
+- `test_inbox.py`: inbox.py: brza bilješka u `~/Work/inbox.md` (zaglavlje, najnovije prve, najviše 5, kvačica stavlja [x], tuđi retci ostaju, kontrolni znakovi).
 - `tst_poliranje.qml`: offscreen Qt6 QML testovi za pregled (`Overview.qml`: 5 brzih ikona, Orbovi/Runner, `first`, sklopljeni limiti), `LimitsRow.qml` (`+N` oznaka i fallback), `Music.qml` (`ClippingRectangle`), `IslandRow.qml` i `Service.qml` (brze radnje, red čekanja kapljica).
 - `tst_obavijesti.qml`: obavijesti sustava (stavka 292): primanje (riječi, gumbi, hitnost, replaces_id, povlačenje,
   notify.sh se odbacuje), grupe po aplikaciji i razgovoru, povijest (50, samo danas, datoteka), kartica (gumbi odmah,
