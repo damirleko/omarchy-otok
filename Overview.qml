@@ -1,14 +1,15 @@
 import QtQuick
+import QtQuick.Shapes
+import Quickshell.Widgets
 import qs.Commons
 import qs.Commons as Commons
 
-// A right click on the small island or the clock (sketch B, Damir, 7.12.2026.): on the left who needs
-// Damir, who works and a message to a bot; on the right what was done today, his pull requests and
-// the limits. A part with nothing in it is not there.
+// Overview card: on the left active tools, who asks and who works; on the right what was done today,
+// open pull requests and AI limits. A part with nothing in it is not shown.
 Item {
   id: view
   required property var otok
-  required property var rows  // who asks, then who works; they stand still while Damir types an answer
+  required property var rows  // who asks, then who works; they stand still while typing an answer
   required property var fresh  // id -> a row with what is new in it
   required property int more
   required property bool live
@@ -17,13 +18,37 @@ Item {
   readonly property color soft: otok.dim(0.65)
   readonly property real pad: Style.space(18)
   readonly property int doneMost: 4
+  readonly property int doneMax: 12
   readonly property int prMost: 3
+  property bool moreDone: false
+  property bool morePrs: false
   readonly property bool hasAmp: view.otok.ampOrbs.length > 0 || view.otok.ampRunner.length > 0
   readonly property bool hasRight: hasAmp || view.otok.openPrs.length > 0 || view.otok.limits.length > 0
-  // With few on the left, what was done goes there too, so the right side, which has the orbs and the runner, is not the tall one.
+  // With few on the left, what was done goes there too, so the right side is not the tall one.
   readonly property bool roomy: hasRight && !otok.film.some && !asks.length && works.length < 3
   readonly property var mainLimits: view.otok.limits.filter(function(l) { return view.otok.isMainLimit(l) })
   readonly property var otherLimits: view.otok.limits.filter(function(l) { return !view.otok.isMainLimit(l) })
+  readonly property var mainLimitGroups: {
+    var groups = [], byKey = {}
+    mainLimits.forEach(function(l) {
+      var id = String(l.accountId || l.account || "")
+      if (!byKey[id]) {
+        byKey[id] = {
+          id: id,
+          account: String(l.account || ""),
+          accountFull: String(l.accountFull || l.account || ""),
+          plan: String(l.plan || ""),
+          active: l.active !== false,
+          paused: l.paused === true,
+          statusText: String(l.statusText || (l.paused === true ? "pauzirano" : "")),
+          limits: []
+        }
+        groups.push(byKey[id])
+      }
+      byKey[id].limits.push(l)
+    })
+    return groups
+  }
   property bool moreLimits: false
   readonly property string otherLimitNames: {
     var names = []
@@ -42,10 +67,50 @@ Item {
     })
     return min
   }
-  implicitHeight: Math.max(people.implicitHeight + (composer.visible ? composer.height + 1 : 0), facts.implicitHeight) + foot.height
+  readonly property int otherShown: otherMinRest >= 0 ? (view.otok.limitsUsed ? 100 - otherMinRest : otherMinRest) : -1
+  implicitHeight: Math.max(people.implicitHeight, facts.implicitHeight) + foot.height
 
   component Small: Plain { font.pixelSize: Style.font.bodySmall }
   function limitLabel(l) { return otok.limitLabel(l) }
+  function limitRowLabel(l) {
+    if (l.rowLabel) return l.rowLabel
+    if (l.group === "Claude Fable") return "Fable"
+    return l.short === "5h" ? "5 h" : "Tj."
+  }
+  function accountTip(g) {
+    var parts = []
+    if (g.accountFull || g.account) parts.push(g.accountFull || g.account)
+    if (g.plan) parts.push(g.plan)
+    parts.push(g.paused ? (g.statusText || "pauzirano") : (g.active ? "aktivan" : "neaktivan"))
+    return parts.join(" · ")
+  }
+  function prRepo(p) {
+    if (p && p.repo) return p.repo
+    var parts = String((p && p.url) || "").split("/")
+    return parts.length > 4 ? parts[4] : ""
+  }
+  function doneIcon(j) {
+    if (!j) return ""
+    if (j.app === "orca") return view.otok.orcaIcon || ""
+    return view.otok.appIcon(j) || ""
+  }
+  function doneGlyph(j) {
+    if (!j) return "\u{F05E1}"
+    if (j.app === "orca") return "O"
+    if (j.app === "amp") return "\u{F0415}"
+    if (j.app === "terminal") return "\u{F018D}"
+    if (j.app === "claude") return "✻"
+    return "\u{F05E1}"
+  }
+  function toolMeta(id) {
+    if (id === "claude-new") return { name: "quickClaudeNew", image: view.otok.claudeIcon, glyph: "✻", tip: "Nova Claude sesija", plus: true }
+    if (id === "claude") return { name: "quickClaude", image: view.otok.claudeIcon, glyph: "✻", tip: "Claude Desktop", plus: false }
+    if (id === "github") return { name: "quickGithub", image: view.otok.githubIcon, glyph: "\u{F02A4}", tip: "GitHub Desktop", plus: false }
+    if (id === "orca") return { name: "quickOrca", image: view.otok.orcaIcon, glyph: "O", tip: "Orca", plus: false }
+    if (id === "amp") return { name: "quickAmp", image: view.otok.ampIcon, glyph: "\u{F0415}", tip: "Amp", plus: false }
+    return null
+  }
+
   readonly property color hair: Util.alpha(Commons.Color.popups.text, 0.1)
   component Rule: Item {  // a thin line, short of both sides
     width: parent ? parent.width : 0
@@ -62,7 +127,7 @@ Item {
     property string iconName: ""
     width: parent.width
     height: Style.space(26)
-    Small { id: signed; width: Style.space(20); text: parent.sign; color: view.soft; elide: Text.ElideNone }
+    Small { id: signed; width: Style.space(20); anchors.verticalCenter: parent.verticalCenter; text: parent.sign; color: view.soft; elide: Text.ElideNone }
     AmpIcon {
       objectName: parent.iconName
       visible: parent.shape !== ""
@@ -71,8 +136,8 @@ Item {
       shape: parent.shape || "orb"
       thread: parent.jobs.length ? parent.jobs[0].chat || "" : ""
     }
-    Small { anchors.left: signed.right; text: parent.text; font.bold: true }
-    Small { anchors.right: parent.right; text: parent.end; color: view.soft }
+    Small { anchors { left: signed.right; verticalCenter: parent.verticalCenter } text: parent.text; font.bold: true }
+    Small { anchors { right: parent.right; verticalCenter: parent.verticalCenter } text: parent.end; color: view.soft }
   }
   // A part of the right column, with a line over it unless it is the first.
   component Part: Item {
@@ -83,20 +148,25 @@ Item {
     Rectangle { objectName: "partRule"; visible: !parent.first; x: view.pad; y: Style.space(9); width: parent.width - 2 * x; height: 1; color: view.hair }
     Column { id: body; x: view.pad + Style.space(2); y: Style.space(10); width: parent.width - 2 * x; topPadding: Style.space(11); bottomPadding: Style.space(10) }
   }
-  // One line there; it can be clicked.
+  // One line there; it can be clicked. Supports an optional 16x16 app badge or a compact muted tag (e.g. repo).
   component Entry: Item {
     id: entry
     property string head: ""
     property real headWidth: 0
+    property string badgeImage: ""
+    property string badgeGlyph: ""
+    property string tag: ""
     property string text
     property string end
     property color endColor: view.soft
     property int lines: 2  // a list of the same rows keeps them one line high
     property string tip: ""  // the end is then a sign, and these are its words, said while the mouse is on it
+    readonly property bool hasBadge: badgeImage !== "" || badgeGlyph !== ""
+    readonly property bool hasTag: tag !== ""
     signal clicked()
     signal rightClicked()  // as on a row of the card: what it tells is seen
     width: parent.width
-    height: entryText.implicitHeight + Style.space(8)
+    height: Math.max(entryText.implicitHeight, hasBadge ? Style.space(16) : 0) + Style.space(8)
     Rectangle {
       anchors { fill: parent; leftMargin: -Style.space(6); rightMargin: -Style.space(6) }
       radius: Style.space(9)
@@ -105,9 +175,59 @@ Item {
       Behavior on opacity { NumberAnimation { duration: Style.duration(160); easing.type: Easing.OutCubic } }
     }
     Small { id: entryHead; width: entry.headWidth; y: Style.space(4); text: entry.head; color: view.soft }
+    Item {
+      id: entryBadge
+      objectName: "entryIcon"
+      visible: entry.hasBadge
+      anchors.left: entryHead.right
+      anchors.leftMargin: entry.hasBadge ? Style.space(6) : 0
+      y: Style.space(3)
+      width: entry.hasBadge ? Style.space(16) : 0
+      height: Style.space(16)
+      readonly property bool pictured: entry.badgeImage !== "" && badgePic.status === Image.Ready
+      ClippingRectangle {
+        anchors.fill: parent
+        visible: entryBadge.pictured
+        radius: Style.space(4)
+        color: "transparent"
+        Image { id: badgePic; anchors.fill: parent; source: entry.badgeImage; fillMode: Image.PreserveAspectCrop; mipmap: true }
+      }
+      Small {
+        anchors.centerIn: parent
+        visible: !entryBadge.pictured && entry.badgeGlyph !== ""
+        elide: Text.ElideNone
+        font.pixelSize: Style.font.caption
+        color: view.soft
+        text: entry.badgeGlyph
+      }
+    }
+    Rectangle {
+      id: entryTag
+      objectName: "entryTag"
+      visible: entry.hasTag
+      anchors.left: entry.hasBadge ? entryBadge.right : entryHead.right
+      anchors.leftMargin: entry.hasTag ? Style.space(6) : 0
+      y: Style.space(3)
+      width: entry.hasTag ? Math.min(tagLabel.implicitWidth + Style.space(8), Style.space(96)) : 0
+      height: Style.space(16)
+      radius: Style.space(4)
+      color: Util.alpha(Commons.Color.popups.text, 0.07)
+      Plain {
+        id: tagLabel
+        anchors { left: parent.left; right: parent.right; leftMargin: Style.space(4); rightMargin: Style.space(4); verticalCenter: parent.verticalCenter }
+        font.pixelSize: Style.font.caption
+        color: view.soft
+        text: entry.tag
+      }
+    }
     Small {
       id: entryText
-      anchors { left: entryHead.right; leftMargin: Style.space(8); right: entryEnd.left; rightMargin: Style.space(8) }
+      anchors {
+        left: entry.hasTag ? entryTag.right : entry.hasBadge ? entryBadge.right : entryHead.right
+        leftMargin: Style.space(8)
+        right: entryEnd.left
+        rightMargin: Style.space(8)
+      }
       y: Style.space(4)
       wrapMode: Text.Wrap
       maximumLineCount: entry.lines
@@ -131,58 +251,136 @@ Item {
     }
     MouseArea { id: entryMouse; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; acceptedButtons: Qt.LeftButton | Qt.RightButton; onClicked: function(e) { if (e.button === Qt.RightButton) entry.rightClicked(); else entry.clicked() } }
   }
-  // A bar for one limit: name, remaining-time ring with renew tooltip on hover, remaining percent, lock at 0 %, pulse <= 5 %, bar.
+  // Minimal expand/collapse row for lists ("› Još N" / "⌄ Manje").
+  component ExpandRow: Item {
+    id: exp
+    property bool expanded: false
+    property int extraCount: 0
+    signal toggled()
+    width: parent.width
+    height: expLabel.implicitHeight + Style.space(8)
+    Rectangle {
+      anchors { fill: parent; leftMargin: -Style.space(6); rightMargin: -Style.space(6) }
+      radius: Style.space(9)
+      color: Util.alpha(Commons.Color.popups.text, 0.07)
+      opacity: expMouse.containsMouse ? 1 : 0
+      Behavior on opacity { NumberAnimation { duration: Style.duration(160); easing.type: Easing.OutCubic } }
+    }
+    Small {
+      id: expArrow
+      width: Style.space(16)
+      anchors.verticalCenter: parent.verticalCenter
+      elide: Text.ElideNone
+      text: exp.expanded ? "\u{F0140}" : "\u{F0142}"
+      color: view.soft
+    }
+    Small {
+      id: expLabel
+      anchors { left: expArrow.right; leftMargin: Style.space(4); verticalCenter: parent.verticalCenter }
+      text: exp.expanded ? "Manje" : ("Još " + exp.extraCount)
+      color: view.soft
+    }
+    MouseArea { id: expMouse; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: exp.toggled() }
+  }
+
+  // Minimal Option A limit bar: short label on left, percent (or red locked capsule) on right, thin 5 px bar below.
+  // Renew / blocked / paused details show only in hover Tip. Color always follows actual remaining (limitLeft).
   component LimitBar: Column {
     id: limit
     objectName: "limitBar"
     required property var modelData
+    property bool compact: false
     readonly property bool stale: modelData.stale === true
+    readonly property bool blocked: modelData.blocked === true
+    readonly property bool muted: stale || blocked
     readonly property int rest: view.otok.limitLeft(modelData)
-    readonly property color tone: stale ? view.soft : view.otok.limitTint(rest)
-    readonly property bool low: rest <= 20 && !stale
+    readonly property int shown: view.otok.limitShown(modelData)
+    readonly property bool locked: rest === 0 && !stale
+    readonly property color tone: muted ? view.soft : view.otok.limitTint(rest)
+    readonly property bool low: rest <= 20 && !muted
+    readonly property string hoverTip: {
+      if (modelData.paused === true || stale) return "Pauzirano"
+      if (blocked) return modelData.blockedUntil ? ("Čeka tjedni limit · " + modelData.blockedUntil) : "Čeka tjedni limit"
+      var r = view.otok.renewsIn(modelData)
+      return r ? ("\u{F0150} Obnova za " + r) : ""
+    }
     width: parent.width
-    spacing: Style.space(5)
-    Beat { id: beat; objectName: "limitBeat"; beating: limit.rest <= 5 && limit.rest > 0 && !limit.stale && limit.visible }
+    spacing: Style.space(4)
+    Beat { id: beat; objectName: "limitBeat"; beating: limit.rest <= 5 && limit.rest > 0 && !limit.muted && limit.visible }
     Item {
       id: head
       width: parent.width
-      height: Math.max(named.implicitHeight, Style.space(16))
-      Small { id: named; anchors.verticalCenter: parent.verticalCenter; font.bold: true; elide: Text.ElideNone; text: view.limitLabel(limit.modelData) }
-      Gauge { id: window; x: named.width + Style.space(8); anchors.verticalCenter: parent.verticalCenter; width: Style.space(16); line: Style.space(2); pct: view.otok.windowLeft(limit.modelData); tint: limit.stale ? view.soft : view.otok.dim(0.75) }
-      Row {
+      height: Math.max(named.implicitHeight, lockedPill.visible ? lockedPill.height : Style.space(16))
+      z: aim.hovered ? 20 : 0
+      Small {
+        id: named
+        objectName: "limitName"
+        anchors.verticalCenter: parent.verticalCenter
+        font.bold: true
+        elide: Text.ElideRight
+        width: Math.max(0, parent.width - (lockedPill.visible ? lockedPill.width : pctText.implicitWidth) - Style.space(6))
+        color: limit.muted ? view.soft : Commons.Color.popups.text
+        text: limit.compact ? view.limitRowLabel(limit.modelData) : view.limitLabel(limit.modelData)
+      }
+      Rectangle {
+        id: lockedPill
+        objectName: "limitLockedPill"
+        visible: limit.locked
         anchors { right: parent.right; verticalCenter: parent.verticalCenter }
-        spacing: Style.space(6)
+        height: Style.space(18)
+        width: lockedRow.implicitWidth + Style.space(10)
+        radius: height / 2
+        color: Util.alpha(Commons.Color.urgent, 0.18)
+        border.width: 1
+        border.color: Util.alpha(Commons.Color.urgent, 0.45)
+        Row {
+          id: lockedRow
+          anchors.centerIn: parent
+          spacing: Style.space(4)
+          Small { anchors.verticalCenter: parent.verticalCenter; elide: Text.ElideNone; text: "\u{F033E}"; color: view.otok.ink(Commons.Color.urgent) }
+          Small { objectName: "limitLockedPct"; anchors.verticalCenter: parent.verticalCenter; font.bold: true; elide: Text.ElideNone; text: view.otok.percent(limit.shown); color: view.otok.ink(Commons.Color.urgent) }
+        }
+      }
+      Small {
+        id: pctText
+        objectName: "limitPct"
+        visible: !limit.locked
+        anchors { right: parent.right; verticalCenter: parent.verticalCenter }
         opacity: 1 - 0.4 * beat.value
-        Small { visible: limit.rest === 0 && !limit.stale; anchors.verticalCenter: parent.verticalCenter; elide: Text.ElideNone; text: "\u{F033E}"; color: view.otok.ink(Commons.Color.urgent) }
-        Small { font.bold: true; elide: Text.ElideNone; text: view.otok.percent(limit.rest); color: limit.low ? view.otok.ink(limit.tone) : view.otok.dim(0.95) }
+        font.bold: true
+        elide: Text.ElideNone
+        text: view.otok.percent(limit.shown)
+        color: limit.muted ? view.soft : limit.low ? view.otok.ink(limit.tone) : view.otok.dim(0.95)
       }
       HoverHandler { id: aim }
       Tip {
+        objectName: "limitTip"
         open: aim.hovered && text !== ""
-        x: window.x + window.width + Style.space(8)
-        anchors.verticalCenter: parent.verticalCenter
-        text: view.otok.renewsIn(limit.modelData) ? "\u{F0150} " + view.otok.renewsIn(limit.modelData) : ""
+        anchors { bottom: parent.top; bottomMargin: Style.space(4); horizontalCenter: parent.horizontalCenter }
+        text: limit.hoverTip
         ink: view.otok.filledInk
       }
     }
     Rectangle {
       id: track
       width: parent.width
-      height: Style.space(6)
+      height: Style.space(5)
       radius: height / 2
       color: Util.alpha(Commons.Color.popups.text, 0.12)
       Rectangle {
+        id: fillBar
+        objectName: "limitFill"
         height: parent.height
         radius: parent.radius
-        width: limit.rest > 0 ? Math.max(height, parent.width * limit.rest / 100) : 0
-        color: limit.tone
+        width: limit.shown > 0 ? Math.max(height, parent.width * limit.shown / 100) : 0
+        color: limit.muted ? Util.alpha(Commons.Color.popups.text, 0.28) : limit.tone
         Behavior on width { enabled: !Style.reduceMotion; NumberAnimation { duration: 260; easing.type: Easing.OutCubic } }
       }
       // A soft glow under the bar while it beats.
       Rectangle {
         visible: beat.value > 0
         x: -Style.space(2); y: -Style.space(2)
-        width: Math.max(parent.height, parent.width * limit.rest / 100) + Style.space(4); height: parent.height + Style.space(4); radius: height / 2
+        width: Math.max(parent.height, parent.width * limit.shown / 100) + Style.space(4); height: parent.height + Style.space(4); radius: height / 2
         color: "transparent"
         border { width: Style.space(2); color: Util.alpha(limit.tone, 0.45 * beat.value) }
       }
@@ -193,35 +391,45 @@ Item {
     id: people
     width: parent.width - facts.width
     move: Transition { enabled: !Style.reduceMotion; NumberAnimation { properties: "y"; duration: (keyedAsks.moving || keyedWorks.moving) ? Style.duration(220) : 0; easing.type: Easing.OutCubic }
-      // A row still fading in when the card widens is moved, and that stops its fade: this ends it whole.
-      // Always on for that, also at the first opening; only rows that change places slide.
       NumberAnimation { property: "opacity"; to: 1; duration: Style.duration(220); easing.type: Easing.OutCubic } }
     add: Transition { enabled: !Style.reduceMotion; NumberAnimation { property: "opacity"; from: 0; to: 1; duration: Style.duration(220); easing.type: Easing.OutCubic } }
-    // Quick actions (sketch B, Damir, 12.12.2026.): round, the words only on the mouse. z lifts the tips over what is below.
+    // Quick actions: only installed and currently running tools. Hidden completely when empty.
     Item {
+      id: quickBar
+      objectName: "quickBar"
       z: 5
+      readonly property var tools: (view.otok.activeTools || []).filter(function(id) { return view.toolMeta(id) !== null })
+      visible: tools.length > 0
       width: parent.width
-      height: Style.space(42)
+      height: visible ? Style.space(42) : 0
       Row {
         objectName: "quickRow"
         x: view.pad; anchors.verticalCenter: parent.verticalCenter
         spacing: Style.space(8)
-        Chip {
-          objectName: "quickClaudeNew"
-          height: Style.space(28); image: view.otok.claudeIcon; glyph: "✻"; tip: "Nova Claude sesija"; tipLeft: true; tipBelow: true
-          onClicked: view.otok.quick("claude-new")
-          Rectangle {  // a plus on the logo: a new session
-            visible: parent.pictured
-            anchors { right: parent.right; bottom: parent.bottom; rightMargin: -Style.space(1) }
-            width: Style.space(12); height: width; radius: width / 2
-            color: Commons.Color.accent
-            Plain { anchors.centerIn: parent; elide: Text.ElideNone; font.pixelSize: Style.font.caption; font.bold: true; color: view.otok.filledInk; text: "+" }
+        Repeater {
+          objectName: "quickRepeater"
+          model: quickBar.tools
+          Chip {
+            required property string modelData
+            required property int index
+            readonly property var meta: view.toolMeta(modelData)
+            objectName: meta.name
+            height: Style.space(28)
+            image: meta.image
+            glyph: meta.glyph
+            tip: meta.tip
+            tipLeft: index === 0
+            tipBelow: true
+            onClicked: view.otok.quick(modelData)
+            Rectangle {  // a plus on the logo: a new session
+              visible: parent.meta.plus && parent.pictured
+              anchors { right: parent.right; bottom: parent.bottom; rightMargin: -Style.space(1) }
+              width: Style.space(12); height: width; radius: width / 2
+              color: Commons.Color.accent
+              Plain { anchors.centerIn: parent; elide: Text.ElideNone; font.pixelSize: Style.font.caption; font.bold: true; color: view.otok.filledInk; text: "+" }
+            }
           }
         }
-        Chip { objectName: "quickClaude"; height: Style.space(28); image: view.otok.claudeIcon; glyph: "✻"; tip: "Claude Desktop"; tipBelow: true; onClicked: view.otok.quick("claude") }
-        Chip { objectName: "quickGithub"; height: Style.space(28); image: view.otok.githubIcon; glyph: "\u{F02A4}"; tip: "GitHub Desktop"; tipBelow: true; onClicked: view.otok.quick("github") }
-        Chip { objectName: "quickOrca"; height: Style.space(28); image: view.otok.orcaIcon; glyph: "O"; tip: "Orca"; tipBelow: true; onClicked: view.otok.quick("orca") }
-        Chip { objectName: "quickAmp"; height: Style.space(28); image: view.otok.ampIcon; glyph: "\u{F0415}"; tip: "Amp"; tipBelow: true; onClicked: view.otok.quick("amp") }
       }
     }
     Column {
@@ -251,10 +459,10 @@ Item {
         width: people.width
         topPadding: Style.space(index ? 0 : 8)
         Item {
-        width: parent.width
-        height: asking.height
-        Tile { x: Style.space(10); width: parent.width - 2 * x; height: parent.height; color: Util.alpha(view.otok.waitColor, 0.12) }
-        IslandRow { id: asking; x: Style.space(9); width: parent.width - 2 * x; otok: view.otok; live: view.live; kind: ask.modelData.kind; jobs: (view.fresh[ask.modelData.id] || ask.modelData).jobs; big: true; overview: true }
+          width: parent.width
+          height: asking.height
+          Tile { x: Style.space(10); width: parent.width - 2 * x; height: parent.height; color: Util.alpha(view.otok.waitColor, 0.12) }
+          IslandRow { id: asking; x: Style.space(9); width: parent.width - 2 * x; otok: view.otok; live: view.live; kind: ask.modelData.kind; jobs: (view.fresh[ask.modelData.id] || ask.modelData).jobs; big: true; overview: true }
         }
         Item { width: 1; height: Style.space(8) }
         Rule {}
@@ -262,14 +470,20 @@ Item {
     }
     Column {
       width: parent.width
-      topPadding: Style.space(view.asks.length ? 6 : 21)  // its head on one line with the first on the right
+      topPadding: Style.space(view.asks.length ? 6 : quickBar.visible ? 8 : 21)
       bottomPadding: Style.space(6)
       visible: view.works.length > 0 || !view.asks.length || view.more > 0  // a third question is only in "još"
-      Item { visible: view.works.length > 0 || !view.asks.length; x: view.pad + Style.space(2); width: parent.width - 2 * x; height: Style.space(26); Head { sign: "\u{F0493}"; text: "Radi sada" } }  // with nobody at work, no empty head
-      Small { visible: !view.works.length && !view.asks.length; x: view.pad + Style.space(6); height: Style.space(28); verticalAlignment: Text.AlignVCenter; elide: Text.ElideNone; font.pixelSize: Style.font.title; text: "\u{F0594}"; color: view.soft }  // a moon: nobody works
+      Item { objectName: "workHead"; visible: view.works.length > 0; x: view.pad + Style.space(2); width: parent.width - 2 * x; height: visible ? Style.space(26) : 0; Head { sign: "\u{F0493}"; text: "Radi sada" } }
+      Row {
+        objectName: "idleWorkRow"
+        visible: !view.works.length && !view.asks.length
+        x: view.pad + Style.space(2)
+        height: visible ? Style.space(28) : 0
+        spacing: Style.space(8)
+        Small { anchors.verticalCenter: parent.verticalCenter; elide: Text.ElideNone; font.pixelSize: Style.font.body; text: "\u{F0594}"; color: view.soft }
+        Small { anchors.verticalCenter: parent.verticalCenter; text: "Miruje"; color: view.soft }
+      }
       move: Transition { enabled: !Style.reduceMotion; NumberAnimation { properties: "y"; duration: keyedWorks.moving ? Style.duration(220) : 0; easing.type: Easing.OutCubic }
-        // A row still fading in when the card widens is moved, and that stops its fade: this ends it whole.
-        // Always on for that, also at the first opening; only rows that change places slide.
         NumberAnimation { property: "opacity"; to: 1; duration: Style.duration(220); easing.type: Easing.OutCubic } }
       add: Transition { enabled: !Style.reduceMotion; NumberAnimation { property: "opacity"; from: 0; to: 1; duration: Style.duration(220); easing.type: Easing.OutCubic } }
       KeyedModel { id: keyedWorks; source: view.works }
@@ -300,7 +514,7 @@ Item {
             Item {
               width: parent.width
               height: who.implicitHeight
-              Plain { id: who; anchors { left: parent.left; right: turning.left; rightMargin: Style.space(8) } font.pixelSize: Style.font.body; font.bold: true; text: work.job.name }  // that it works says the ring and the time
+              Plain { id: who; anchors { left: parent.left; right: turning.left; rightMargin: Style.space(8) } font.pixelSize: Style.font.body; font.bold: true; text: work.job.name }
               Ring { id: turning; kind: "start"; tint: Commons.Color.accent; live: view.live; width: Style.space(14); anchors { right: time.left; rightMargin: Style.space(6); verticalCenter: parent.verticalCenter } }
               Small { id: time; anchors { right: parent.right; verticalCenter: parent.verticalCenter } elide: Text.ElideNone; text: view.otok.duration(work.ran); color: work.ran > view.otok.longMs ? view.otok.ink(Commons.Color.warning) : view.soft }
             }
@@ -322,55 +536,40 @@ Item {
   }
   // Between the two sides.
   Rectangle { x: people.width; y: Style.space(18); width: 1; height: view.height - foot.height - Style.space(24); color: view.hair }
-  // Always at the bottom.
-  Rule { visible: composer.visible; width: people.width; anchors.bottom: composer.top }
-  Compose {
-    id: composer
-    visible: view.otok.bots.length > 0
-    otok: view.otok
-    x: view.pad
-    width: people.width - 2 * x
-    anchors.bottom: foot.top
-  }
 
-
-  // Both sides grow with their words, so titles and limits are whole, but within bounds
-  // (Damir 9.12.2026.: "prilagodljivi otok", ne pretjerivati; then: more room where it reads clearer).
-  // What is longer still takes two lines or ends in "…".
+  // Both sides grow with their words, so titles and limits are whole, within bounds.
   property real leftWidth: leftMin
   readonly property real leftMin: Style.space(420)
   readonly property real leftMost: Style.space(520)
   readonly property real factsMin: Style.space(300)
   readonly property real factsMost: Style.space(460)
-  // Taken right after the rows are there, once, like the right side.
   function measureLeft() {
     var most = 0
     ;[askRows, workRows].forEach(function(r) { for (var i = 0; i < r.count; i++) if (r.itemAt(i)) most = Math.max(most, r.itemAt(i).wanted) })
     leftWidth = Math.max(leftMin, Math.min(leftMost, Math.ceil(most)))
   }
   FontMetrics { id: plainFont; font.family: Style.font.family; font.pixelSize: Style.font.bodySmall }
+  FontMetrics { id: captionFont; font.family: Style.font.family; font.pixelSize: Style.font.caption }
   FontMetrics { id: boldFont; font.family: Style.font.family; font.pixelSize: Style.font.bodySmall; font.bold: true }
   FontMetrics { id: signFont; font.family: Style.font.family; font.pixelSize: Style.font.title }
-  // A limit's row as wide as it is drawn: the name bold, the ring of its time, then what is left.
   function limitWidth(l) {
-    return boldFont.advanceWidth(limitLabel(l)) + Style.space(8 + 14 + 8 + 16) + boldFont.advanceWidth(otok.percent(otok.limitLeft(l)))
+    return boldFont.advanceWidth(limitLabel(l)) + Style.space(24) + boldFont.advanceWidth(otok.percent(100)) + Style.space(20)
   }
-  // What was done may take two lines, so it does not widen the island.
   readonly property real factsNeed: {
     var row = Style.space(36 + 8 + 8), most = 0
     var sign = Math.max.apply(null, ["\u{F015A}", "\u{F0150}", "\u{F05E1}", "\u{F4DD}", "\u{F09DE}"].map(function(s) { return signFont.advanceWidth(s) }))
     otok.openPrs.slice(0, prMost).forEach(function(p) {
-      most = Math.max(most, row + plainFont.advanceWidth(p.text || "") + sign)
+      var repo = prRepo(p)
+      var tagW = repo ? Math.min(captionFont.advanceWidth(repo) + Style.space(8), Style.space(96)) + Style.space(6) : 0
+      most = Math.max(most, row + tagW + plainFont.advanceWidth(p.text || "") + sign)
     })
     otok.limits.forEach(function(l) { most = Math.max(most, limitWidth(l)) })
     if (mainLimits.length > 0 && otherLimits.length > 0) {
-      var rightText = otherMinRest >= 0 ? otok.percent(otherMinRest) : String(otherLimits.length)
+      let rightText = otherShown >= 0 ? otok.percent(otherShown) : String(otherLimits.length)
       most = Math.max(most, Style.space(16 + 4 + 12) + plainFont.advanceWidth(otherLimitNames) + plainFont.advanceWidth(rightText))
     }
     return Math.ceil(most + 2 * (pad + Style.space(2)) + Style.space(4))
   }
-  // Taken once, when it opens: it does not twitch when a longer title comes meanwhile (Dizajner 9.12.2026.);
-  // that one is cut with "…" until the next opening.
   property real factsWidth: factsMin
   property var seenHere: ({})  // PRs right-clicked as seen while it is open
   Component.onCompleted: {
@@ -383,9 +582,6 @@ Item {
     id: facts
     x: people.width
     width: view.factsWidth
-    // Where the Amp threads work, side by side (Damir, 12.12.2026.): the orbs (always two places, so their side never
-    // grows) and the runner kolepc, whose circles take what is left of the row and wrap when there are many.
-    // A click opens the thread.
     Part {
       objectName: "ampPart"
       visible: view.hasAmp
@@ -396,7 +592,7 @@ Item {
         Column {
           id: orbsSide
           width: Style.space(108)
-          z: orbsFleet.hot ? 1 : 0  // a sign of the orbs may lie over the runner's head, not under it
+          z: orbsFleet.hot ? 1 : 0
           Head { shape: "orb"; iconName: "orbsIcon"; jobs: view.otok.ampOrbs; text: "Orbovi"; end: view.otok.ampOrbs.length + "/" + view.otok.orbsMost }
           Fleet { id: orbsFleet; bound: facts; otok: view.otok; jobs: view.otok.ampOrbs; slots: view.otok.orbsMost; shape: "orb"; meter: true; live: view.live; freeTip: "Slobodan orb" }
         }
@@ -421,42 +617,177 @@ Item {
       first: !view.hasAmp && view.roomy
       Head { sign: "\u{F04C2}"; text: "Otvoreni PR-ovi"; end: view.otok.openPrs.length }
       Repeater {
-        model: view.otok.openPrs.slice(0, view.prMost)
+        objectName: "prsRepeater"
+        model: view.morePrs ? view.otok.openPrs : view.otok.openPrs.slice(0, view.prMost)
         Entry {
           required property var modelData
           head: "#" + modelData.url.split("/").pop()
           headWidth: Style.space(36)
+          tag: view.prRepo(modelData)
           lines: 1
           text: modelData.text
-          // GitHub's state of the checks as a sign (Damir, 7.12.2026.). A draft has a sign of its own, but checks
-          // that fail or still run come first; with no checks listed, a dot.
           readonly property bool draft: modelData.draft === true && modelData.kind !== "prfail" && modelData.kind !== "prwait"
           readonly property string checks: ({ prfail: "Provjere su pale", prwait: "Provjere traju", prdone: "Provjere su prošle" })[modelData.kind] || "bez provjera"
           end: draft ? "\u{F4DD}" : ({ prfail: "\u{F015A}", prwait: "\u{F0150}", prdone: "\u{F05E1}" })[modelData.kind] || "\u{F09DE}"
           tip: modelData.draft === true ? "Nacrt · " + checks.toLowerCase() : checks.charAt(0).toUpperCase() + checks.slice(1)
           endColor: modelData.kind === "prfail" && !view.seenHere[modelData.url] ? view.otok.ink(Commons.Color.urgent) : !draft && modelData.kind === "prdone" ? view.otok.ink(Commons.Color.accent) : view.soft
           onClicked: view.otok.openPr(modelData)
-          // Seen: the list of open PRs keeps its red until news.py asks again, so it calms here at once.
           onRightClicked: { view.otok.seenPr(modelData); var s = Object.assign({}, view.seenHere); s[modelData.url] = true; view.seenHere = s }
         }
+      }
+      ExpandRow {
+        objectName: "morePrsRow"
+        visible: view.otok.openPrs.length > view.prMost
+        expanded: view.morePrs
+        extraCount: Math.max(0, view.otok.openPrs.length - view.prMost)
+        onToggled: view.morePrs = !view.morePrs
       }
     }
     Part {
       objectName: "limitsPart"
       visible: view.otok.limits.length > 0
       first: !view.hasAmp && view.roomy && view.otok.openPrs.length === 0
-      Head { sign: "\u{F04C5}"; text: "Limiti" }
-      // A bar for each limit, like Usage in Claude Desktop (Damir, 8.12.2026.), but what is left, not what is used
-      // (Damir, 9.12.2026.): the bar empties and is yellow from 20 % left, red from 5 %, where it also beats. The
-      // ring by the name is the time of the limit that is left; its words come on the mouse (Damir, 12.12.2026.:
-      // less text). An old number is grey. Non-Claude limits collapse under a single row (Damir, 9.12.2026.).
+      Item {
+        width: parent.width
+        height: Style.space(26)
+        z: modeToggle.hovered ? 20 : 0
+        Head { sign: "\u{F04C5}"; text: "Limiti" }
+        Chip {
+          id: modeToggle
+          objectName: "limitsModeToggle"
+          anchors { right: parent.right; verticalCenter: parent.verticalCenter }
+          height: Style.space(24)
+          glyph: "\u200B"  // round chip; custom Shape avoids font-glyph fallback
+          tip: view.otok.limitsUsed ? "Prikaz: potrošeno" : "Prikaz: ostalo"
+          tipRight: true
+          tint: Commons.Color.accent
+          glow: view.otok.limitsUsed ? 0.25 : 0
+          border.color: view.otok.limitsUsed ? Util.alpha(Commons.Color.accent, 0.45) : Util.alpha(Commons.Color.popups.text, 0.16)
+          onClicked: view.otok.toggleLimitsMode()
+          Shape {
+            id: swapIcon
+            objectName: "limitsSwapIcon"
+            anchors.centerIn: parent
+            width: Style.space(14); height: width
+            preferredRendererType: Shape.CurveRenderer
+            rotation: view.otok.limitsUsed ? 180 : 0
+            Behavior on rotation { enabled: !Style.reduceMotion; NumberAnimation { duration: Style.duration(200); easing.type: Easing.OutCubic } }
+            readonly property color stroke: view.otok.limitsUsed ? view.otok.ink(Commons.Color.accent) : Commons.Color.popups.text
+            ShapePath {
+              strokeColor: swapIcon.stroke; strokeWidth: Style.space(1.4); fillColor: "transparent"
+              capStyle: ShapePath.RoundCap; joinStyle: ShapePath.RoundJoin
+              startX: Style.space(2.2); startY: Style.space(4.5)
+              PathLine { x: Style.space(11.8); y: Style.space(4.5) }
+              PathMove { x: Style.space(9.2); y: Style.space(2.2) }
+              PathLine { x: Style.space(11.8); y: Style.space(4.5) }
+              PathLine { x: Style.space(9.2); y: Style.space(6.8) }
+            }
+            ShapePath {
+              strokeColor: swapIcon.stroke; strokeWidth: Style.space(1.4); fillColor: "transparent"
+              capStyle: ShapePath.RoundCap; joinStyle: ShapePath.RoundJoin
+              startX: Style.space(11.8); startY: Style.space(9.5)
+              PathLine { x: Style.space(2.2); y: Style.space(9.5) }
+              PathMove { x: Style.space(4.8); y: Style.space(7.2) }
+              PathLine { x: Style.space(2.2); y: Style.space(9.5) }
+              PathLine { x: Style.space(4.8); y: Style.space(11.8) }
+            }
+          }
+        }
+      }
       Column {
         id: limitRows
         width: parent.width
-        spacing: Style.space(10)
+        spacing: Style.space(8)
+        topPadding: Style.space(4)
+        // Main Claude limits grouped into subtle cards per account.
         Repeater {
-          model: view.mainLimits.length > 0 ? view.mainLimits : view.otherLimits
-          LimitBar {}
+          objectName: "accountCardsRepeater"
+          model: view.mainLimitGroups
+          Rectangle {
+            id: card
+            objectName: "accountCard"
+            required property var modelData
+            readonly property bool showHeader: view.mainLimitGroups.length > 1 || modelData.account !== ""
+            readonly property bool compactTwo: modelData.paused === true && modelData.limits.length === 2
+            width: parent.width
+            implicitHeight: cardBody.implicitHeight + Style.space(20)
+            radius: Style.space(12)
+            color: Util.alpha(Commons.Color.popups.text, 0.045)
+            border.width: 1
+            border.color: Util.alpha(Commons.Color.popups.text, 0.08)
+            Column {
+              id: cardBody
+              anchors { left: parent.left; right: parent.right; top: parent.top; margins: Style.space(10) }
+              spacing: Style.space(8)
+              Item {
+                id: accHead
+                objectName: "accountHeader"
+                visible: card.showHeader
+                width: parent.width
+                height: visible ? Style.space(16) : 0
+                z: accAim.hovered ? 20 : 0
+                Row {
+                  anchors { left: parent.left; verticalCenter: parent.verticalCenter }
+                  spacing: Style.space(6)
+                  Rectangle {
+                    objectName: "accountDot"
+                    anchors.verticalCenter: parent.verticalCenter
+                    width: Style.space(7); height: width; radius: width / 2
+                    color: card.modelData.active && !card.modelData.paused ? Commons.Color.accent : "transparent"
+                    border.width: card.modelData.active && !card.modelData.paused ? 0 : Style.space(1.4)
+                    border.color: view.soft
+                  }
+                  Small {
+                    objectName: "accountName"
+                    anchors.verticalCenter: parent.verticalCenter
+                    font.bold: true
+                    color: card.modelData.paused ? view.soft : Commons.Color.popups.text
+                    text: card.modelData.account || "Claude"
+                  }
+                }
+                Small {
+                  objectName: "accountPausedIcon"
+                  visible: card.modelData.paused
+                  anchors { right: parent.right; verticalCenter: parent.verticalCenter }
+                  elide: Text.ElideNone
+                  color: view.soft
+                  text: "\u{F03E4}"
+                }
+                HoverHandler { id: accAim }
+                Tip {
+                  objectName: "accountTip"
+                  open: accAim.hovered && text !== ""
+                  anchors { bottom: parent.top; bottomMargin: Style.space(4); left: parent.left }
+                  text: view.accountTip(card.modelData)
+                  ink: view.otok.filledInk
+                }
+              }
+              Column {
+                visible: !card.compactTwo
+                width: parent.width
+                spacing: Style.space(8)
+                Repeater {
+                  model: card.compactTwo ? [] : card.modelData.limits
+                  LimitBar { compact: true }
+                }
+              }
+              Row {
+                objectName: "pausedCompactRow"
+                visible: card.compactTwo
+                width: parent.width
+                spacing: Style.space(10)
+                Repeater {
+                  model: card.compactTwo ? card.modelData.limits : []
+                  LimitBar { compact: true; width: (parent.width - Style.space(10)) / 2 }
+                }
+              }
+            }
+          }
+        }
+        // Fallback when there are no Claude limits: show active providers directly.
+        Repeater {
+          model: view.mainLimits.length === 0 ? view.otherLimits : []
+          LimitBar { compact: false }
         }
         Item {
           id: moreLimitsRow
@@ -487,9 +818,10 @@ Item {
           }
           Small {
             id: moreRest
+            objectName: "moreLimitsRest"
             anchors { right: parent.right; verticalCenter: parent.verticalCenter }
             elide: Text.ElideNone
-            text: view.otherMinRest >= 0 ? view.otok.percent(view.otherMinRest) : String(view.otherLimits.length)
+            text: view.otherShown >= 0 ? view.otok.percent(view.otherShown) : String(view.otherLimits.length)
             color: view.otherMinRest >= 0 && view.otherMinRest <= 20 ? view.otok.ink(view.otok.limitTint(view.otherMinRest)) : view.soft
           }
           MouseArea {
@@ -505,11 +837,11 @@ Item {
           objectName: "otherLimitsCol"
           visible: view.mainLimits.length > 0 && view.otherLimits.length > 0 && view.moreLimits
           width: parent.width
-          spacing: Style.space(10)
+          spacing: Style.space(8)
           Repeater {
             objectName: "otherLimitsRepeater"
             model: otherLimitsCol.visible ? view.otherLimits : []
-            LimitBar {}
+            LimitBar { compact: false }
           }
         }
       }
@@ -520,17 +852,27 @@ Item {
     id: doneToday
     Part {
       Head { sign: "\u{F05E1}"; text: "Danas gotovo"; end: view.otok.doneToday.length || "" }
-      Small { visible: !view.otok.doneToday.length; elide: Text.ElideNone; font.pixelSize: Style.font.title; text: "\u{F05E1}"; color: Util.alpha(Commons.Color.popups.text, 0.3) }  // nothing yet: an empty check
+      Small { visible: !view.otok.doneToday.length; elide: Text.ElideNone; font.pixelSize: Style.font.title; text: "\u{F05E1}"; color: Util.alpha(Commons.Color.popups.text, 0.3) }
       Repeater {
-        model: view.otok.doneToday.slice(0, view.doneMost)
+        objectName: "doneRepeater"
+        model: view.otok.doneToday.slice(0, view.moreDone ? view.doneMax : view.doneMost)
         Entry {
           required property var modelData
           head: Qt.formatTime(new Date(modelData.at), "HH:mm")
           headWidth: Style.space(36)
+          badgeImage: view.doneIcon(modelData)
+          badgeGlyph: view.doneGlyph(modelData)
           text: modelData.text || modelData.name
           end: view.otok.duration(modelData.ms || 0)
           onClicked: view.otok.openJob(modelData)
         }
+      }
+      ExpandRow {
+        objectName: "moreDoneRow"
+        visible: view.otok.doneToday.length > view.doneMost
+        expanded: view.moreDone
+        extraCount: Math.max(0, Math.min(view.otok.doneToday.length, view.doneMax) - view.doneMost)
+        onToggled: view.moreDone = !view.moreDone
       }
     }
   }

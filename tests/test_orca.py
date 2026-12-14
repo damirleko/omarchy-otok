@@ -93,6 +93,23 @@ class Running(unittest.TestCase):
         self.watch(seconds=0.5)
         self.assertLess(time.monotonic() - start, 2.5)
 
+    def test_uninstalled_orca_skips_polling_and_emits_tools_without_bots(self):
+        os.remove(self.home + "/.local/bin/orca-ide")
+        p = subprocess.Popen([sys.executable, "-I", os.path.join(DIR, "watch.py")], stdin=subprocess.PIPE,
+                             stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
+                             env={"HOME": self.home, "PATH": "/usr/bin:/bin"})
+        time.sleep(1.2)
+        p.stdin.close()
+        out, err = p.communicate(timeout=5)
+        self.assertNotIn("ugašena", err)
+        lines = [json.loads(l) for l in out.splitlines() if l.strip()]
+        snaps = [l for l in lines if not l.get("beat")]
+        self.assertTrue(snaps)
+        self.assertNotIn("bots", snaps[0])
+        self.assertIn("tools", snaps[0])
+        self.assertFalse(snaps[0]["tools"]["installed"]["orca"])
+        self.assertFalse(snaps[0]["tools"]["orcaUp"])
+
 
 class Save(unittest.TestCase):
     def test_a_folder_that_cannot_be_written_does_not_kill(self):

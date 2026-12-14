@@ -203,7 +203,7 @@ Item {
           anchors.fill: parent
           opacity: slot.offers ? 0 : 1
           Behavior on opacity { NumberAnimation { duration: Style.duration(160) } }
-          Gauge { visible: row.kind === "limit" || row.kind === "prwait"; pct: row.kind === "prwait" ? 28 : row.otok.limitLeft(row.job); tint: row.kind === "prwait" ? Commons.Color.warning : row.tint; anchors.centerIn: parent }
+          Gauge { objectName: "rowGauge"; visible: row.kind === "limit" || row.kind === "prwait"; pct: row.kind === "prwait" ? 28 : row.otok.limitShown(row.job); tint: row.kind === "prwait" ? Commons.Color.warning : row.tint; anchors.centerIn: parent }
           Ring { visible: row.kind !== "limit" && row.kind !== "prwait"; kind: row.sending ? "start" : row.went ? "done" : ({ work: "start", prdone: "done", prfail: "error", sum: row.asksToo ? "need" : "done" })[row.kind] || row.kind; tint: row.tint; live: row.live; anchors.centerIn: parent }
         }
         // What a click on the mark does, in words, only while the mouse is on it; it lies over the row.

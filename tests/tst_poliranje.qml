@@ -41,22 +41,21 @@ Item {
       property var openPrs: []
       property var limits: []
       property var doneToday: []
-      property var bots: []
+      property var activeTools: []
       property var wait: []
       property var music: null
       property var clock: null
       property var film: ({ some: false, rec: 0, recTime: "", reminders: [] })
       property var replies: ({})
       property string typingKey: ""
-      property string newKey: "new"
-      property string toBot: ""
-      property bool sentNew: false
-      property string draft: ""
       property bool timed: false
       property double quietUntil: 0
       property int longMs: 30 * 60000
       property color waitColor: "#FF5A1F"
       property color filledInk: "#0F1215"
+      property color capsule: "#000000"
+      property string limitsMode: "left"
+      readonly property bool limitsUsed: limitsMode === "used"
       property string ampIcon: ""
       property string claudeIcon: ""
       property string githubIcon: ""
@@ -73,10 +72,16 @@ Item {
 
       function dim(p) { return Util.alpha(Commons.Color.popups.text, p) }
       function ink(c) { return c }
-      function isMainLimit(l) { return l.group === "Claude" || l.group === "Claude Fable" }
+      function isMainLimit(l) { return l.provider === "claude" || l.group === "Claude" || l.group === "Claude Fable" }
       function percent(n) { return n + "\u202F%" }
-      function limitLabel(l) { return l.group.replace("Claude Google", "Google").replace("Claude Fable", "Fable") + (l.short === "5h" ? " 5 h" : " tj.") }
+      function limitLabel(l) {
+        var g = String(l.group || "").replace("Claude Google", "Google").replace("Claude Fable", "Fable")
+        var u = l.rowLabel ? (l.rowLabel === "Tj." ? "tj." : l.rowLabel) : (l.short === "5h" ? "5 h" : "tj.")
+        return g === u ? g : (g + " " + u)
+      }
       function limitLeft(l) { return Math.max(0, 100 - l.pct) }
+      function limitShown(l) { return limitsUsed ? Math.max(0, Math.min(100, l.pct)) : limitLeft(l) }
+      function toggleLimitsMode() { limitsMode = limitsUsed ? "left" : "used"; return limitsMode }
       function limitTint(left) { return left <= 5 ? Commons.Color.urgent : left <= 20 ? Commons.Color.warning : Commons.Color.accent }
       function windowLeft(l) { return 50 }
       function renewsIn(l) { return l.resets || "2 h" }
@@ -596,12 +601,13 @@ Item {
       Style.reduceMotion = prevReduce
     }
 
-    function test_5_overview_five_quick_icons_and_service_quick_actions() {
+    function test_5_overview_active_quick_icons_and_service_active_tools() {
       var iconA = String(Qt.resolvedUrl("../assets/Doktor.png"))
       var iconB = String(Qt.resolvedUrl("../assets/Dizajner.png"))
       var iconC = String(Qt.resolvedUrl("../assets/Pomocnik.png"))
       var iconD = String(Qt.resolvedUrl("../assets/Pregled.png"))
       var otok = mockOtokComp.createObject(root, {
+        activeTools: [],
         claudeIcon: iconA,
         githubIcon: iconB,
         orcaIcon: iconC,
@@ -610,8 +616,28 @@ Item {
       var view = overviewComp.createObject(root, { otok: otok })
       wait(20)
 
-      var row = findByName(view, "quickRow")
-      verify(row !== null)
+      // Empty activeTools -> entire quickBar hidden with height 0
+      var quickBar = findByName(view, "quickBar")
+      var rep = findByName(view, "quickRepeater")
+      verify(quickBar !== null && rep !== null)
+      verify(!quickBar.visible)
+      compare(quickBar.height, 0)
+      compare(rep.count, 0)
+
+      // Single active tool (orca) -> quickBar visible with only quickOrca
+      otok.activeTools = ["orca"]
+      wait(10)
+      verify(quickBar.visible)
+      verify(quickBar.height > 0)
+      compare(rep.count, 1)
+      var orcaChip = findByName(view, "quickOrca")
+      verify(orcaChip !== null)
+      compare(orcaChip.tip, "Orca")
+      compare(orcaChip.tipLeft, true)
+
+      // All 5 active tools -> all 5 shown and clickable
+      otok.activeTools = ["claude-new", "claude", "github", "orca", "amp"]
+      wait(10)
       var expected = [
         { name: "quickClaudeNew", tip: "Nova Claude sesija", glyph: "✻", action: "claude-new", image: iconA },
         { name: "quickClaude", tip: "Claude Desktop", glyph: "✻", action: "claude", image: iconA },
@@ -619,10 +645,10 @@ Item {
         { name: "quickOrca", tip: "Orca", glyph: "O", action: "orca", image: iconC },
         { name: "quickAmp", tip: "Amp", glyph: "\u{F0415}", action: "amp", image: iconD }
       ]
-      compare(row.children.length, 5)
+      compare(rep.count, 5)
       for (var i = 0; i < expected.length; i++) {
-        var chip = row.children[i]
-        compare(chip.objectName, expected[i].name)
+        var chip = findByName(view, expected[i].name)
+        verify(chip !== null, expected[i].name)
         compare(chip.tip, expected[i].tip)
         compare(chip.glyph, expected[i].glyph)
         compare(chip.image, expected[i].image)
@@ -634,16 +660,39 @@ Item {
       wait(0)
       otok.destroy()
 
-      // Verify real Service.qml quick(), githubIcon and isMainLimit()
+      // Verify real Service.qml quick(), activeTools, githubIcon and isMainLimit()
       var svc = loadRealService()
       svc.demo = false
       compare(svc.githubIcon, "file:///usr/share/icons/hicolor/256x256/apps/github-desktop.png")
+      verify(svc.isMainLimit({ provider: "claude", group: "Claude" }))
       verify(svc.isMainLimit({ group: "Claude" }))
       verify(svc.isMainLimit({ group: "Claude Fable" }))
       verify(!svc.isMainLimit({ group: "Gemini" }))
       verify(!svc.isMainLimit({ group: "Claude Google" }))
-      verify(svc.spaceAdmin === undefined)
-      verify(svc.spaceOtok === undefined)
+      compare(svc.activeTools, [])
+      // Installed + running Orca -> only orca
+      svc.take({ active: [], wait: [], done: [], tools: { installed: { claude: true, github: true, orca: true, amp: true }, orcaUp: true } })
+      compare(svc.activeTools, ["orca"])
+      // Active Claude Desktop session + Amp thread -> claude-new, claude, orca, amp
+      svc.take({
+        active: [{ key: "cc:1", app: "claude", name: "Claude Desktop", since: 0 }, { key: "amp:1", app: "amp", name: "Amp", since: 0 }],
+        wait: [], done: [],
+        tools: { installed: { claude: true, github: true, orca: true, amp: true }, orcaUp: true }
+      })
+      compare(svc.activeTools, ["claude-new", "claude", "orca", "amp"])
+      // Uninstalled tool is never shown even if active
+      svc.take({
+        active: [{ key: "amp:1", app: "amp", name: "Amp", since: 0 }],
+        wait: [], done: [],
+        tools: { installed: { claude: false, github: false, orca: false, amp: false }, orcaUp: true }
+      })
+      compare(svc.activeTools, [])
+      // Direct demo override via activeTools in snapshot
+      svc.demo = true
+      svc.take({ active: [], wait: [], done: [], activeTools: ["github", "orca"] })
+      compare(svc.activeTools, ["github", "orca"])
+      svc.demo = false
+      svc.demoTools = null
 
       Quickshell.execLog = []
       svc.quick("claude-new")
@@ -756,6 +805,30 @@ Item {
       wait(10)
       verify(lrow.wanted > wantedCollapsed)
 
+      // Two Claude accounts in LimitsRow: only active/primary account in rings, second account + Gemini in "+N"
+      otok.limits = [
+        { provider: "claude", accountId: "main", account: "Main", active: true, primary: true, group: "Claude", short: "5h", rowLabel: "5 h", pct: 20, stale: false },
+        { provider: "claude", accountId: "main", account: "Main", active: true, primary: true, group: "Claude", short: "tj", rowLabel: "Tj.", pct: 95, stale: false },
+        { provider: "claude", accountId: "claude-drugi", account: "Drugi", active: false, primary: false, paused: true, group: "Claude", short: "5h", rowLabel: "5 h", pct: 0, stale: true },
+        { provider: "agy", accountId: "", account: "", active: true, group: "Gemini", short: "5h", rowLabel: "5 h", pct: 44, stale: false }
+      ]
+      wait(10)
+      compare(lrow.shownLimits.length, 2)
+      compare(lrow.otherLimits.length, 2)
+      compare(badgeText.text, "+2")
+      compare(lrow.otherTip, "Claude Drugi 5 h 100\u202F% · Gemini 5 h 56\u202F%")
+      // Switch to Potrošeno mode: shown percentages flip, colors stay based on limitLeft (95 % used = 5 % left -> urgent!)
+      otok.toggleLimitsMode()
+      wait(10)
+      compare(lrow.otherTip, "Claude Drugi 5 h 0\u202F% · Gemini 5 h 44\u202F%")
+      var rings = findAllByName(lrow, "limitRing")
+      compare(rings.length, 2)
+      compare(rings[0].shown, 20)
+      compare(rings[1].shown, 95)
+      compare(String(rings[1].tone), String(Commons.Color.urgent))
+      otok.toggleLimitsMode()
+      wait(10)
+
       // Fallback without Claude limits: shows other limits directly, hides "+N"
       otok.limits = [
         { group: "Gemini", short: "5h", pct: 1, stale: false },
@@ -852,6 +925,225 @@ Item {
       doneRow.destroy()
       wait(0)
       otok.destroy()
+    }
+
+    function test_15_compose_removed_and_idle_work_row() {
+      var otok = mockOtokComp.createObject(root, { limits: makeLimits() })
+      var view = overviewComp.createObject(root, { otok: otok, rows: [] })
+      wait(20)
+
+      // Idle: compact idleWorkRow shown, full workHead hidden
+      var idleRow = findByName(view, "idleWorkRow")
+      var workHead = findByName(view, "workHead")
+      verify(idleRow && idleRow.visible)
+      verify(idleRow.height <= Style.space(30))
+      verify(workHead && !workHead.visible)
+
+      // Working: workHead visible, idleWorkRow hidden
+      view.rows = makeWorkRows(1)
+      wait(10)
+      verify(!idleRow.visible)
+      verify(workHead.visible)
+
+      // Real Service.qml has no bot-compose properties or methods
+      var svc = loadRealService()
+      verify(svc.bots === undefined)
+      verify(svc.newKey === undefined)
+      verify(svc.startNew === undefined)
+      verify(svc.sendNew === undefined)
+      verify(svc.pickedBot === undefined)
+      svc.nextAsk()  // must not throw when wait is empty
+      svc.destroy()
+
+      view.destroy()
+      wait(0)
+      otok.destroy()
+    }
+
+    function test_16_minimal_limits_two_accounts_and_mode_toggle() {
+      var otok = mockOtokComp.createObject(root, {
+        limits: [
+          { provider: "claude", accountId: "main", account: "Main", accountFull: "Main", plan: "Pro 5x", active: true, primary: true, paused: false, group: "Claude", short: "5h", rowLabel: "5 h", pct: 0, stale: false, blocked: true, blockedUntil: "21:00" },
+          { provider: "claude", accountId: "main", account: "Main", accountFull: "Main", plan: "Pro 5x", active: true, primary: true, paused: false, group: "Claude", short: "tj", rowLabel: "Tj.", pct: 100, stale: false, resets: "21:00" },
+          { provider: "claude", accountId: "main", account: "Main", accountFull: "Main", plan: "Pro 5x", active: true, primary: true, paused: false, group: "Claude Fable", short: "tj", rowLabel: "Fable", pct: 56, stale: false, resets: "21:00" },
+          { provider: "claude", accountId: "claude-drugi", account: "Drugi", accountFull: "Claude Drugi", plan: "Pro", active: false, primary: false, paused: true, statusText: "pauzirano", group: "Claude", short: "5h", rowLabel: "5 h", pct: 0, stale: true },
+          { provider: "claude", accountId: "claude-drugi", account: "Drugi", accountFull: "Claude Drugi", plan: "Pro", active: false, primary: false, paused: true, statusText: "pauzirano", group: "Claude", short: "tj", rowLabel: "Tj.", pct: 0, stale: true },
+          { provider: "agy", accountId: "", account: "", active: true, group: "Gemini", short: "5h", rowLabel: "5 h", pct: 44, stale: false, resets: "15:13" }
+        ]
+      })
+      var view = overviewComp.createObject(root, { otok: otok })
+      wait(20)
+
+      // 2 account cards: Main (3 rows) and Drugi (paused, 2 compact side-by-side rows)
+      var cards = findAllByName(view, "accountCard")
+      compare(cards.length, 2)
+      var names = findAllByName(view, "accountName")
+      compare(names.map(function(n) { return n.text }), ["Main", "Drugi"])
+      var pausedRows = findAllByName(view, "pausedCompactRow")
+      compare(pausedRows.length, 2)
+      verify(!pausedRows[0].visible)
+      verify(pausedRows[1].visible)
+
+      // Main bars: 5 h is blocked/muted, Tj. is locked red capsule (0 % left), Fable is 44 % left
+      var mainBars = findAllByName(cards[0], "limitBar")
+      compare(mainBars.length, 3)
+      verify(mainBars[0].blocked && mainBars[0].muted)
+      verify(mainBars[1].locked)
+      compare(findByName(mainBars[1], "limitLockedPct").text, "0\u202F%")
+      compare(findByName(mainBars[2], "limitPct").text, "44\u202F%")
+      // Collapsed Gemini shows 56 % left in Ostalo mode
+      var moreRest = findByName(view, "moreLimitsRest")
+      compare(moreRest.text, "56\u202F%")
+
+      // Click round swap toggle button -> switches to Potrošeno mode, rotates 180°, keeps urgent color on locked Tj.
+      var toggle = findByName(view, "limitsModeToggle")
+      var swapIcon = findByName(view, "limitsSwapIcon")
+      verify(toggle && swapIcon)
+      compare(toggle.tip, "Prikaz: ostalo")
+      compare(swapIcon.rotation, 0)
+      mouseClick(toggle, toggle.width / 2, toggle.height / 2)
+      wait(20)
+      verify(otok.limitsUsed)
+      compare(toggle.tip, "Prikaz: potrošeno")
+      compare(findByName(mainBars[1], "limitLockedPct").text, "100\u202F%")
+      compare(findByName(mainBars[2], "limitPct").text, "56\u202F%")
+      compare(moreRest.text, "44\u202F%")
+      // Color stays urgent because actual remaining is 0 %
+      compare(String(mainBars[1].tone), String(Commons.Color.urgent))
+
+      // Real Service.qml limitsMode + toggleLimitsMode
+      var svc = loadRealService()
+      svc.demo = true
+      compare(svc.limitsMode, "left")
+      compare(svc.limitShown({ pct: 80 }), 20)
+      compare(svc.toggleLimitsMode(), "used")
+      verify(svc.limitsUsed)
+      compare(svc.limitShown({ pct: 80 }), 80)
+      compare(String(svc.limitTint(svc.limitLeft({ pct: 80 }))), String(Commons.Color.warning))
+      compare(String(svc.limitTint(svc.limitLeft({ pct: 100 }))), String(Commons.Color.urgent))
+      svc.destroy()
+
+      view.destroy()
+      wait(0)
+      otok.destroy()
+    }
+
+    function test_17_done_icons_and_expand_and_pr_repo_and_expand() {
+      var done = []
+      for (var i = 0; i < 6; i++) {
+        done.push({ at: 1765640000000 - i * 60000, app: i % 2 === 0 ? "orca" : "claude", name: "Agent", text: "Posao " + i, ms: 120000 })
+      }
+      var prs = [
+        { url: "https://github.com/damir/omarchy-otok/pull/1", repo: "omarchy-otok", text: "PR 1", kind: "prdone", draft: false },
+        { url: "https://github.com/damir/horvind-admin/pull/2", repo: "horvind-admin", text: "PR 2", kind: "prwait", draft: false },
+        { url: "https://github.com/damir/omarchy/pull/3", repo: "omarchy", text: "PR 3", kind: "prfail", draft: false },
+        { url: "https://github.com/damir/extra-repo/pull/4", text: "PR 4", kind: "pr", draft: true }
+      ]
+      var otok = mockOtokComp.createObject(root, { doneToday: done, openPrs: prs, limits: makeLimits() })
+      var view = overviewComp.createObject(root, { otok: otok })
+      wait(20)
+
+      // Done today shows 4 entries with 16x16 icons and "Još 2" expand row
+      var doneRep = findByName(view, "doneRepeater")
+      var moreDone = findByName(view, "moreDoneRow")
+      verify(doneRep && moreDone && moreDone.visible)
+      compare(doneRep.count, 4)
+      var icons = findAllByName(findByName(view, "peopleDone"), "entryIcon")
+      compare(icons.length, 4)
+      verify(icons[0].visible && icons[0].width === Style.space(16))
+      mouseClick(moreDone, moreDone.width / 2, moreDone.height / 2)
+      wait(10)
+      verify(view.moreDone)
+      compare(doneRep.count, 6)
+
+      // PRs show 3 entries with repo tags and "Još 1" expand row
+      var prsPart = findByName(view, "prsPart")
+      var prsRep = findByName(prsPart, "prsRepeater")
+      var morePrs = findByName(prsPart, "morePrsRow")
+      verify(prsRep && morePrs && morePrs.visible)
+      compare(prsRep.count, 3)
+      var tags = findAllByName(prsPart, "entryTag")
+      compare(tags.length, 3)
+      verify(tags[0].visible)
+      mouseClick(morePrs, morePrs.width / 2, morePrs.height / 2)
+      wait(10)
+      verify(view.morePrs)
+      compare(prsRep.count, 4)
+
+      view.destroy()
+      wait(0)
+      otok.destroy()
+    }
+
+    function test_18_island_row_limit_gauge_and_limits_row_muted_alpha_and_prefs_race() {
+      // 1) IslandRow limit notification ring follows limitShown in Ostalo and Potrošeno modes, tint stays by actual remaining
+      var otok = mockOtokComp.createObject(root, { limitsMode: "left" })
+      var limRow = islandRowComp.createObject(root, {
+        otok: otok,
+        kind: "limit",
+        jobs: [{ key: "limit:claude:Weekly (7-day)", app: "news", kind: "limit", title: "Claude tjedni: ostalo 20 %", text: "Obnova u 21:00", pct: 80, critical: false }]
+      })
+      wait(20)
+      var gauge = findByName(limRow, "rowGauge")
+      verify(gauge && gauge.visible)
+      compare(gauge.pct, 20)
+      compare(String(gauge.tint), String(Commons.Color.warning))
+      otok.toggleLimitsMode()
+      wait(10)
+      compare(gauge.pct, 80)
+      compare(String(gauge.tint), String(Commons.Color.warning))
+      limRow.destroy()
+      wait(0)
+
+      // 2) LimitsRow muted ring uses 0.28 alpha (never clamped to 0.9 by dim() in light theme)
+      var lightOtok = mockOtokComp.createObject(root, {
+        limits: [
+          { provider: "claude", accountId: "main", account: "Main", active: true, primary: true, group: "Claude", short: "5h", rowLabel: "5 h", pct: 0, stale: false, blocked: true },
+          { provider: "claude", accountId: "main", account: "Main", active: true, primary: true, group: "Claude", short: "tj", rowLabel: "Tj.", pct: 100, stale: false }
+        ]
+      })
+      var lrow = limitsRowComp.createObject(root, { otok: lightOtok })
+      wait(20)
+      var rings = findAllByName(lrow, "limitRing")
+      compare(rings.length, 2)
+      verify(rings[0].muted)
+      verify(Math.abs(rings[0].tone.a - 0.28) < 0.02, "Očekivan alpha ~0.28 za prigušeni prsten, dobiveno: " + rings[0].tone.a)
+      lrow.destroy()
+      lightOtok.destroy()
+      otok.destroy()
+      wait(0)
+
+      // 3) Service.qml prefsReady / limitsModeTouched guard prevents race overwriting saved or newly toggled mode
+      var svc = loadRealService()
+      svc.demo = false
+      verify(!svc.prefsReady && !svc.limitsModeTouched)
+      // Simulate news.started before prefsFile finishes loading -> must NOT overwrite news.py with default "left"
+      var newsProc = null, prefsFile = null
+      for (var i = 0; i < svc.data.length; i++) {
+        var obj = svc.data[i]
+        if (obj && obj.path && String(obj.path).endsWith("/prefs.json")) prefsFile = obj
+        if (obj && obj.command && String(obj.command).indexOf("news.py") >= 0) newsProc = obj
+      }
+      verify(prefsFile !== null && newsProc !== null)
+      verify(prefsFile.atomicWrites === true)
+      newsProc.writes = []
+      newsProc.started()
+      compare(newsProc.writes.length, 0)
+      // Saved "used" loads -> limitsMode becomes "used" and sends "mode used\n"
+      prefsFile._content = '{"limitsMode":"used"}'
+      prefsFile.loaded()
+      verify(svc.prefsReady)
+      compare(svc.limitsMode, "used")
+      verify(newsProc.writes.indexOf("mode used\n") >= 0)
+      // If user toggles before another loaded() event, loaded() must NOT overwrite user's choice
+      svc.toggleLimitsMode()
+      verify(svc.limitsModeTouched)
+      compare(svc.limitsMode, "left")
+      prefsFile._content = '{"limitsMode":"used"}'
+      prefsFile.loaded()
+      compare(svc.limitsMode, "left")
+      svc.destroy()
+      wait(0)
     }
   }
 }

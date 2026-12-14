@@ -20,7 +20,11 @@ case "$1" in
   focus)
     if [ -n "$addr" ]; then
       hyprctl dispatch "hl.dsp.focus({ window = \"address:$addr\" })" >/dev/null 2>&1
-    else
+    elif command -v orca-ide >/dev/null 2>&1; then
+      setsid -f orca-ide >/dev/null 2>&1
+    elif command -v orca >/dev/null 2>&1; then
+      setsid -f orca >/dev/null 2>&1
+    elif [ -x "$HOME/Applications/orca-linux.AppImage" ]; then
       setsid -f "$HOME/Applications/orca-linux.AppImage" >/dev/null 2>&1
     fi ;;
   settings|update)
