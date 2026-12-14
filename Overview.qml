@@ -107,6 +107,37 @@ Item {
     if (j.app === "claude") return "✻"
     return "\u{F05E1}"
   }
+  function appName(app) { return { claude: "Claude", amp: "Amp", orca: "Orca", terminal: "Terminal" }[app] || app }
+  // One sign a folder: changes not committed and a branch that waits are one folder (pending.py).
+  readonly property var waitDirs: {
+    var out = [], by = {};
+    (view.otok.waitFolders || []).forEach(function(w) {
+      var d = by[w.path]
+      if (!d) { d = by[w.path] = { path: w.path, dir: w.dir, repo: w.repo, branch: w.branch, count: 0, ahead: false, since: 0 }; out.push(d) }
+      if (w.kind === "dirty") d.count = w.count
+      else d.ahead = true
+      d.since = Math.max(d.since, w.since || 0)
+    })
+    return out
+  }
+  function waitTip(d) {
+    var parts = [d.dir]
+    if (d.ahead) parts.push(d.branch)
+    if (d.count > 0) parts.push(d.count + (d.count % 10 === 1 && d.count % 100 !== 11 ? " izmjena" : " izmjene"))
+    if (d.since > 0) parts.push(view.otok.duration(Math.max(0, view.otok.now - d.since)))
+    return parts.join(" · ")
+  }
+  // Known projects have their own sign, the others a folder.
+  function repoGlyph(name) {
+    var n = String(name || "").toLowerCase()
+    if (n.indexOf("otok") >= 0) return "\u{F104F}"
+    if (n.indexOf("horvind") >= 0) return "\u{F0247}"
+    if (n.indexOf("multiforge") >= 0) return "\u{F089B}"
+    if (n.indexOf("business") >= 0) return "\u{F00D6}"
+    if (n.indexOf("skladiste") >= 0) return "\u{F03D6}"
+    if (n.indexOf("orca") >= 0) return "\u{F003C}"
+    return "\u{F024B}"
+  }
   function toolMeta(id) {
     if (id === "claude-new") return { name: "quickClaudeNew", image: view.otok.claudeIcon, glyph: "✻", tip: "Nova Claude sesija", plus: true }
     if (id === "claude") return { name: "quickClaude", image: view.otok.claudeIcon, glyph: "✻", tip: "Claude Desktop", plus: false }
@@ -121,6 +152,58 @@ Item {
     width: parent ? parent.width : 0
     height: 1
     Rectangle { x: view.pad; width: parent.width - 2 * x; height: 1; color: view.hair }
+  }
+  // A rounded square with a sign or a logo and a small mark on its corner (a number or a sign), its words said while
+  // the mouse is on it: the island's icons with badges (Damir, 14.12.2026.: "kao što macOS radi").
+  component SignTile: Item {
+    id: tile
+    property string glyph: ""
+    property string image: ""
+    property string badge: ""
+    property color badgeColor: Commons.Color.accent
+    property string tip: ""
+    property bool tipLeft: false
+    signal clicked()
+    width: Style.space(36); height: width
+    Rectangle {
+      anchors.fill: parent
+      radius: Style.space(10)
+      color: Util.alpha(Commons.Color.popups.text, tileMouse.containsMouse ? 0.14 : 0.08)
+      Image {
+        id: logo
+        anchors.centerIn: parent
+        width: Style.space(20); height: width
+        source: tile.image
+        sourceSize: Qt.size(width * 2, height * 2)
+        visible: tile.image !== "" && status === Image.Ready
+        smooth: true
+      }
+      Plain {
+        anchors.centerIn: parent
+        visible: !logo.visible
+        elide: Text.ElideNone
+        font.pixelSize: Style.font.title
+        text: tile.glyph
+      }
+    }
+    Rectangle {
+      objectName: "tileBadge"
+      visible: tile.badge !== ""
+      anchors { right: parent.right; top: parent.top; rightMargin: -Style.space(5); topMargin: -Style.space(5) }
+      width: Math.max(height, badgeText.implicitWidth + Style.space(8)); height: Style.space(16)
+      radius: height / 2
+      color: tile.badgeColor
+      border { width: 2; color: Commons.Color.popups.background }
+      Plain { id: badgeText; anchors.centerIn: parent; elide: Text.ElideNone; font.pixelSize: Style.font.caption; font.bold: true; color: view.otok.filledInk; text: tile.badge }
+    }
+    MouseArea { id: tileMouse; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: tile.clicked() }
+    Tip {
+      open: tileMouse.containsMouse
+      anchors { top: parent.bottom; topMargin: Style.space(4) }
+      x: tile.tipLeft ? 0 : (tile.width - width) / 2
+      text: tile.tip
+      ink: view.otok.filledInk
+    }
   }
   component Tile: Rectangle { radius: Style.space(18); color: Util.alpha(Commons.Color.popups.text, 0.06) }
   component Head: Item {
@@ -603,6 +686,107 @@ Item {
       Binding { target: peopleDone.item; property: "first"; value: peopleDone.firstPart; when: peopleDone.item !== null }
     }
   }
+  // What waits and the day in numbers fill what the right side leaves free under the left one, as signs; they never
+  // make the card taller, so with no room they are not there (Damir, 14.12.2026.: less text, more signs).
+  Column {
+    id: spare
+    objectName: "spare"
+    y: people.implicitHeight
+    width: people.width
+    readonly property real room: facts.implicitHeight - people.implicitHeight
+    Part {
+      id: waitPart
+      objectName: "waitPart"
+      visible: view.waitDirs.length > 0 && implicitHeight <= spare.room
+      Head { sign: "\u{F051F}"; end: view.waitDirs.length }
+      Flow {
+        width: parent.width
+        spacing: Style.space(10)
+        topPadding: Style.space(6)
+        Repeater {
+          objectName: "waitRepeater"
+          model: view.waitDirs.slice(0, 12)
+          SignTile {
+            required property var modelData
+            required property int index
+            objectName: "waitTile"
+            glyph: view.repoGlyph(modelData.repo || modelData.dir)
+            badge: modelData.count > 0 ? String(modelData.count) : "\u{F062C}"
+            badgeColor: modelData.count > 0 ? Commons.Color.urgent : Commons.Color.warning
+            tip: view.waitTip(modelData)
+            tipLeft: index === 0
+            onClicked: view.otok.openFolder(modelData)
+          }
+        }
+      }
+    }
+    Part {
+      id: dayPart
+      objectName: "dayPart"
+      visible: (view.otok.doneCount || 0) > 0 && implicitHeight <= spare.room - (waitPart.visible ? waitPart.implicitHeight : 0)
+      Head { sign: "\u{F0128}"; end: view.otok.doneCount || "" }
+      Item {
+        width: parent.width
+        height: Style.space(46)
+        Row {
+          id: agents
+          anchors.bottom: parent.bottom
+          spacing: Style.space(10)
+          Repeater {
+            objectName: "tallyRepeater"
+            model: (view.otok.tallyToday || []).slice(0, 4)
+            SignTile {
+              required property var modelData
+              required property int index
+              objectName: "tallyTile"
+              image: view.doneIcon({ app: modelData.app })
+              glyph: view.doneGlyph({ app: modelData.app })
+              badge: String(modelData.n)
+              badgeColor: Util.alpha(Commons.Color.popups.text, 0.3)
+              tip: view.appName(modelData.app) + " · " + modelData.n
+              tipLeft: index === 0
+            }
+          }
+        }
+        Item {
+          id: spark
+          objectName: "limitSpark"
+          readonly property var points: view.otok.limitDay || []
+          visible: points.length > 0
+          anchors { left: agents.right; leftMargin: Style.space(16); right: parent.right; bottom: parent.bottom }
+          height: Style.space(36)
+          // Left of it the day starts, right of it the day ends; it grows through the day.
+          function at(p) { return Math.max(0, Math.min(1, (p[0] - view.otok.dayStart) / 86400000)) * width }
+          function level(p) { var v = view.otok.limitsUsed ? p[1] : 100 - p[1]; return (1 - Math.max(0, Math.min(100, v)) / 100) * (height - 4) + 2 }
+          Shape {
+            anchors.fill: parent
+            preferredRendererType: Shape.CurveRenderer
+            ShapePath {
+              strokeColor: Commons.Color.accent
+              strokeWidth: 2
+              fillColor: "transparent"
+              capStyle: ShapePath.RoundCap
+              joinStyle: ShapePath.RoundJoin
+              PathPolyline { path: spark.points.map(function(p) { return Qt.point(spark.at(p), spark.level(p)) }) }
+            }
+          }
+          Rectangle {
+            readonly property var last: spark.points.length ? spark.points[spark.points.length - 1] : [0, 0]
+            x: spark.at(last) - width / 2; y: spark.level(last) - height / 2
+            width: Style.space(6); height: width; radius: width / 2
+            color: Commons.Color.accent
+          }
+          MouseArea { id: sparkMouse; anchors.fill: parent; hoverEnabled: true }
+          Tip {
+            open: sparkMouse.containsMouse
+            anchors { right: parent.right; bottom: parent.top; bottomMargin: Style.space(4) }
+            text: spark.points.length ? "Claude 5 h · " + (view.otok.limitsUsed ? "potrošeno " : "ostalo ")
+                  + view.otok.percent(view.otok.limitsUsed ? spark.points[spark.points.length - 1][1] : 100 - spark.points[spark.points.length - 1][1]) : ""
+          }
+        }
+      }
+    }
+  }
   // Between the two sides.
   Rectangle { x: people.width; y: Style.space(18); width: 1; height: view.height - foot.height - Style.space(24); color: view.hair }
 
@@ -961,7 +1145,7 @@ Item {
   Component {
     id: doneToday
     Part {
-      Head { sign: "\u{F05E1}"; text: "Danas gotovo"; end: view.otok.doneToday.length || "" }
+      Head { sign: "\u{F05E1}"; text: "Danas gotovo"; end: view.otok.doneCount || view.otok.doneToday.length || "" }
       Small { visible: !view.otok.doneToday.length; elide: Text.ElideNone; font.pixelSize: Style.font.title; text: "\u{F05E1}"; color: Util.alpha(Commons.Color.popups.text, 0.3) }
       Repeater {
         objectName: "doneRepeater"

@@ -585,5 +585,38 @@ class Run(unittest.TestCase):
             self.assertEqual(w.file_said(f.name), "Drugo")
 
 
+class Tally(unittest.TestCase):
+    """How many jobs each app did today, past the 50 that done.json keeps (Damir, 14.12.2026.)."""
+    J = {"name": "Doktor", "app": "orca", "topic": "Otok"}
+
+    def test_one_thing_is_one_job_and_apps_apart(self):
+        t = {"day": w.today(NOW), "by": {}, "jobs": []}
+        for j in (self.J, self.J, dict(self.J, topic="Drugo"), dict(self.J, name="Amp", app="amp"), dict(self.J, topic="novi chat")):
+            t = w.count_done(t, j, NOW)
+        self.assertEqual(t["by"], {"orca": 2, "amp": 1})
+
+    def test_more_than_fifty(self):
+        t = {"day": w.today(NOW), "by": {}, "jobs": []}
+        for i in range(70):
+            t = w.count_done(t, dict(self.J, topic="posao %d" % i), NOW)
+        self.assertEqual(t["by"]["orca"], 70)
+
+    def test_a_new_day_starts_at_zero(self):
+        t = w.count_done({"day": w.today(NOW), "by": {}, "jobs": []}, self.J, NOW)
+        self.assertEqual(w.count_done(t, dict(self.J, topic="Sutra"), NOW + w.DAY)["by"], {"orca": 1})
+
+    def test_without_a_file_it_counts_what_done_has(self):
+        done = w.add_done(w.add_done([], dict(self.J, ms=0, text="a"), NOW - w.DAY), dict(self.J, ms=0, text="b", topic="Novo"), NOW)
+        with tempfile.TemporaryDirectory() as d:
+            old, w.TALLY = w.TALLY, d + "/tally.json"
+            try:
+                self.assertEqual(w.load_tally(done, NOW)["by"], {"orca": 1})
+                with open(w.TALLY, "w") as f:
+                    f.write("{")
+                self.assertEqual(w.load_tally([], NOW)["by"], {})
+            finally:
+                w.TALLY = old
+
+
 if __name__ == "__main__":
     unittest.main()

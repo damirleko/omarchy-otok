@@ -374,6 +374,7 @@ Item {
     limits = (n.limits || []).slice(0, 24)
     prs = (n.prs || []).slice(0, 20)
     openPrs = (n.open || []).slice(0, 20)
+    if (n.day !== undefined) limitDay = (n.day || []).slice(-200)
     closeEmpty()
   }
   function limitTint(left) { return left <= 5 ? Commons.Color.urgent : left <= 20 ? Commons.Color.warning : Commons.Color.accent }
@@ -578,6 +579,9 @@ Item {
     root.active = (snap.active || []).slice(0, 50)
     root.rawWait = (snap.wait || []).slice(-50)
     root.done = snap.done || []
+    if (snap.tally) root.tally = snap.tally
+    if (root.demo && snap.folders !== undefined) root.folders = snap.folders || []
+    if (root.demo && snap.day !== undefined) root.limitDay = snap.day || []
     if (snap.tools) {
       if (snap.tools.installed !== undefined) root.installedTools = snap.tools.installed || ({})
       if (snap.tools.orcaUp !== undefined) root.orcaUp = snap.tools.orcaUp === true
@@ -1085,11 +1089,48 @@ Item {
   // ---- done today (watch.py keeps it)
 
   property var done: []
-  readonly property var doneToday: {
+  // Read again with each new reading, so after midnight yesterday goes at once, not when the overview opens.
+  readonly property double dayStart: {
+    void done; void tally; void limitDay; void minute
     var d = new Date(browsing ? now : Date.now())
-    var day = new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime()
-    return done.filter(function(j) { return j.at >= day })
+    return new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime()
   }
+  readonly property var doneToday: done.filter(function(j) { return j.at >= root.dayStart })
+  // How many jobs each app did today (watch.py counts past the 50 it keeps): [{app, n}], the most first.
+  property var tally: ({})
+  readonly property var tallyToday: {
+    var d = new Date(dayStart), day = d.getFullYear() + "-" + ("0" + (d.getMonth() + 1)).slice(-2) + "-" + ("0" + d.getDate()).slice(-2)
+    var by = Object.assign({}, tally && tally.day === day && tally.by ? tally.by : {})
+    if (!Object.keys(by).length) doneToday.forEach(function(j) { var a = j.app || "other"; by[a] = (by[a] || 0) + 1 })
+    return Object.keys(by).map(function(a) { return { app: a, n: by[a] } }).sort(function(x, y) { return y.n - x.n })
+  }
+  readonly property int doneCount: Math.max(doneToday.length, tallyToday.reduce(function(s, t) { return s + t.n }, 0))
+  // The used percent of the Claude 5 h limit through today (news.py): [[ms, pct]].
+  property var limitDay: []
+
+  // ---- work that waits in ~/Projekti (pending.py; Na čekanju, Damir, 14.12.2026.)
+
+  property var folders: []  // pending.py
+  // A branch with an open pull request is not waiting: it is with the pull requests.
+  readonly property var waitFolders: folders.filter(function(w) {
+    return w.kind !== "branch" || !openPrs.some(function(p) { return p.branch === w.branch && p.repo === w.repo })
+  })
+  property double pendingAt: 0
+  function lookPending() { if (!demo && !pendingProc.running) { pendingAt = Date.now(); pendingProc.running = true } }
+  function openFolder(w) { if (!demo && w && w.path) Quickshell.execDetached(["xdg-open", w.path]) }
+  Process {
+    id: pendingProc
+    command: ["python3", "-I", root.script("pending.py")]
+    stdout: SplitParser {
+      onRead: function(line) {
+        try { if (!root.demo) root.folders = JSON.parse(line).slice(0, 30) } catch (e) { console.warn("damir.otok:", e) }
+      }
+    }
+    stderr: SplitParser { onRead: function(line) { console.warn("damir.otok:", line) } }
+  }
+  // Every 5 min while the screen is open, and when the overview opens after a minute.
+  Timer { interval: 300000; repeat: true; triggeredOnStart: true; running: !root.locked && !root.demo; onTriggered: root.lookPending() }
+  onBrowsingChanged: if (browsing && Date.now() - pendingAt > 60000) lookPending()
 
   // The date on the clock written another way.
   readonly property var clock: { var m = minis.find(function(m) { return m.clock && m.clock.cycleFormat }); return m ? m.clock : null }
