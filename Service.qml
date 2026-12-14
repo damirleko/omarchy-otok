@@ -348,6 +348,10 @@ Item {
   }
   NumberAnimation { id: dropAnim; target: root; property: "dropT"; to: root.dropIn + root.dropStay + root.dropOut; onFinished: root.dropping = false }
   onDroppingChanged: if (!dropping) pump()
+  // Who starts comes into the capsule only after its drop went back into it: the drop first, then its face slides in
+  // left of the clock (Damir, 14.12.2026.). A start that will not drop (no animations, Ne ometaj, a card open, which
+  // may be held for long) holds nothing.
+  readonly property bool startComing: (dropping && dropKind === "start") || (!!pending.start && !shown && !Style.reduceMotion && !quiet)
   // The capsule may stretch meanwhile, so the drop follows it.
   onDropTChanged: {
     var m = dropping ? miniOn(dropAt) : null
