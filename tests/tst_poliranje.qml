@@ -1005,12 +1005,13 @@ Item {
       compare(shown.length, fourth.visible ? 4 : 3)
       verify(!more.children[1].visible)  // there is no 5th note
       verify(view.implicitHeight >= more.y + (fourth.visible ? fourth.height : 0))
-      // A taller right side (open PRs) leaves room: the 4th and 5th come, in order, and tick off like the others.
+      // A taller right side (Amp orbs, runner and open PRs) leaves room: the 4th and 5th come, in order, and tick off like the others.
       var five = otok.jots.concat([{ id: "2025-11-29 09:05 peta", text: "peta", at: "2025-11-29 09:05" }])
       var prs = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12].map(function(n) { return { url: "https://github.com/org/repo/pull/" + n, text: "PR " + n, kind: "prdone", draft: false } })
-      var roomy = mockOtokComp.createObject(root, { limits: makeLimits(), openPrs: prs, jots: five })
+      var amp = function(n, exec) { return { key: "amp:t" + n, app: "amp", chat: "t" + n, exec: exec, name: "Amp", avatar: "", text: "x", since: 1765642000000 } }
+      var roomy = mockOtokComp.createObject(root, { limits: makeLimits(), openPrs: prs, jots: five,
+        ampOrbs: [amp(1, "orb")], ampRunner: [amp(2, "runner"), amp(3, "runner")] })
       var tall = overviewComp.createObject(root, { otok: roomy })
-      tall.morePrs = true
       wait(20)
       var more2 = findByName(tall, "jotMore")
       verify(more2.room >= more2.children[0].height + more2.children[1].height)
@@ -1162,14 +1163,18 @@ Item {
       var view = overviewComp.createObject(root, { otok: otok })
       wait(20)
 
-      // Done today: 5 rows in view, the 6th under the wheel, and "Još 1"; the card does not grow with the list.
+      // Done today: 5 rows in view, the 6th under the wheel, no "Još" row; the card does not grow with the list.
       var doneList = findByName(view, "doneList")
-      var moreDone = findByName(view, "moreDoneRow")
-      verify(doneList && moreDone && moreDone.visible)
+      verify(doneList)
+      verify(!findByName(view, "moreDoneRow"))
       compare(doneList.rows, 5)
       verify(doneList.contentHeight > doneList.height)  // one more under the wheel
       verify(doneList.most > 0)
       verify(findAllByName(doneList, "listFade")[0].visible)  // the bottom fades while there is more
+      var track = findAllByName(doneList, "listTrack")[0], thumb = findAllByName(doneList, "listThumb")[0]
+      verify(track.visible)  // and a thin track says how much more
+      verify(thumb.height < track.height)
+      compare(thumb.y, 0)
       var icons = findAllByName(findByName(view, "peopleDone"), "entryIcon")
       compare(icons.length, 6)
       verify(icons[0].visible && icons[0].width === Style.space(16))
@@ -1181,44 +1186,26 @@ Item {
       wait(10)
       compare(doneList.contentY, doneList.most)
       verify(!findAllByName(doneList, "listFade")[0].visible)  // at the end nothing fades
-      mouseClick(moreDone, moreDone.width / 2, moreDone.height / 2)
-      wait(10)
-      verify(view.moreDone)
-      compare(doneList.rows, view.listMax)
-      compare(doneList.height, doneList.contentHeight)  // all 6 fit in 12: no scroll
-      compare(doneList.contentY, 0)  // and none of it is hidden above
-      // "Manje" back to 5 keeps it in bounds.
-      doneList.contentY = doneList.most
-      mouseClick(moreDone, moreDone.width / 2, moreDone.height / 2)
-      wait(10)
-      verify(!view.moreDone)
-      verify(doneList.contentY <= doneList.most)
-      verify(doneList.contentY >= 0)
+      compare(thumb.y + thumb.height, track.height)  // and the thumb is at the bottom of its track
 
-      // PRs: 5 rows with repo tags; with 4 of them no "Još", nothing scrolls.
+      // PRs: 5 rows with repo tags; with 4 of them nothing scrolls and there is no track.
       var prsPart = findByName(view, "prsPart")
       var prsList = findByName(prsPart, "prsList")
-      var morePrs = findByName(prsPart, "morePrsRow")
-      verify(prsList && morePrs)
-      verify(!morePrs.visible)
+      verify(prsList)
       compare(prsList.height, prsList.contentHeight)
+      verify(!findAllByName(prsList, "listTrack")[0].visible)
       var tags = findAllByName(prsPart, "entryTag")
       compare(tags.length, 4)  // all four in view; the 4th takes its repo from the address
       verify(tags[0].visible)
-      // Seven PRs: five in view, "Još 2", and 12 rows after a click.
+      // Seven PRs: five in view, two under the wheel, no "Još" row.
       var seven = []
       for (var k = 0; k < 7; k++) seven.push({ url: "https://github.com/damir/r/pull/" + (k + 1), repo: "r", text: "PR " + k, kind: "pr" })
       otok.openPrs = seven
       wait(20)
-      verify(morePrs.visible)
-      compare(morePrs.extraCount, 2)
+      verify(!findByName(prsPart, "morePrsRow"))
+      compare(prsList.rows, 5)
       verify(prsList.contentHeight > prsList.height)
-      var five = prsList.height
-      mouseClick(morePrs, morePrs.width / 2, morePrs.height / 2)
-      wait(10)
-      verify(view.morePrs)
-      verify(prsList.height > five)
-      compare(prsList.height, prsList.contentHeight)
+      verify(findAllByName(prsList, "listTrack")[0].visible)
 
       view.destroy()
       wait(0)
