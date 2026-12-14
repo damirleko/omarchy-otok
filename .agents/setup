@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # Priprema orba za otok (damir.otok, dodatak Omarchy trake).
-# qmllint i python3 su u orb slici (kolepc). Testovi su u Damirovoj mapi
-# /home/damir/Work/otok-testovi (u orbu samo za čitanje).
-# Orb nema Omarchy ni Quickshell: izgled se proba na kolepcu, ne ovdje.
+# qmllint i python3 su u orb slici (kolepc). Testovi su u repou (tests/).
+# Orb nema Omarchy, Quickshell ni QML module za crtanje: skice, snimke i
+# qmltestrunner rade se na runneru kolepc, ne ovdje.
 set -euo pipefail
 
 cd "$(dirname "${BASH_SOURCE[0]}")/.."
@@ -14,17 +14,21 @@ done
 printf '    %s\n    qmllint %s\n' "$(python3 --version)" "$(qmllint --version | awk '{print $NF}')"
 
 amp_agents="$HOME/.config/amp/AGENTS.md"
-marker="# otok orb environment"
+marker="# otok orb environment v2"
+# Stari blok (prije v2) upućivao je na ~/Work/otok-testovi; snimke ga još imaju.
+if grep -Fqx "# otok orb environment" "$amp_agents" 2>/dev/null; then
+    sed -i '/^# otok orb environment$/,+5d' "$amp_agents"
+fi
 if ! grep -Fqx "$marker" "$amp_agents" 2>/dev/null; then
     mkdir -p "$(dirname "$amp_agents")"
     cat >> "$amp_agents" <<NOTE
 
-# otok orb environment
+$marker
 - Kod otoka je u $repo_root (kopija iz gita); na kolepcu je ~/.config/omarchy/plugins/damir.otok.
-- Testovi: \`cd /home/damir/Work/otok-testovi && OTOK_DIR=$repo_root python3 -B -m unittest -v\`
-  (mapa je samo za čitanje, zato -B; snimke.py treba pravu traku i ovdje ne radi).
+- Testovi: \`cd $repo_root && python3 -B -m unittest discover -s tests\` (snimke.py treba pravu traku i ovdje ne radi).
 - QML: \`qmllint *.qml\`.
-- Orb nema Omarchy ni Quickshell; izgled Damir proba na kolepcu nakon git pull.
+- Orb nema Omarchy, Quickshell ni QML module za crtanje: skice, snimke, qmltestrunner i vizualni
+  pregled rade se na runneru kolepc. Kod, qmllint i python testove orb smije raditi.
 NOTE
 fi
 
