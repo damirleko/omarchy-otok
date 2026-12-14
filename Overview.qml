@@ -169,6 +169,25 @@ Item {
     Rectangle { objectName: "partRule"; visible: !parent.first; x: view.pad; y: Style.space(9); width: parent.width - 2 * x; height: 1; color: view.hair }
     Column { id: body; x: view.pad + Style.space(2); y: Style.space(10); width: parent.width - 2 * x; topPadding: Style.space(11); bottomPadding: Style.space(10) }
   }
+  // One quick note: its words, when, and a check that ticks it off.
+  component JotRow: Item {
+    id: jotRow
+    property var note: null
+    objectName: "jotRow"
+    width: parent ? parent.width : 0
+    height: Math.max(jotText.implicitHeight + jotWhen.implicitHeight, Style.space(24)) + Style.space(10)
+    Small { id: jotText; y: Style.space(5); width: parent.width - tickChip.width - Style.space(10); text: jotRow.note ? jotRow.note.text : "" }
+    Small { id: jotWhen; anchors.top: jotText.bottom; text: jotRow.note ? view.jotWhen(jotRow.note.at) : ""; color: view.soft; font.pixelSize: Style.font.caption }
+    Chip {
+      id: tickChip
+      objectName: "jotTick"
+      anchors { right: parent.right; verticalCenter: parent.verticalCenter }
+      glyph: "\u{F012C}"
+      tip: "Gotovo"
+      tipRight: true
+      onClicked: if (jotRow.note) view.otok.tick(jotRow.note)
+    }
+  }
   // One line there; it can be clicked. Supports an optional 16x16 app badge or a compact muted tag (e.g. repo).
   component Entry: Item {
     id: entry
@@ -708,25 +727,22 @@ Item {
       Repeater {
         objectName: "jotRepeater"
         model: (view.otok.jots || []).slice(0, 3)
-        Item {
-          required property var modelData
-          objectName: "jotRow"
-          width: parent.width
-          height: Math.max(jotText.implicitHeight + jotWhen.implicitHeight, Style.space(24)) + Style.space(10)
-          Small { id: jotText; y: Style.space(5); width: parent.width - tickChip.width - Style.space(10); text: parent.modelData.text }
-          Small { id: jotWhen; anchors.top: jotText.bottom; text: view.jotWhen(parent.modelData.at); color: view.soft; font.pixelSize: Style.font.caption }
-          Chip {
-            id: tickChip
-            objectName: "jotTick"
-            anchors { right: parent.right; verticalCenter: parent.verticalCenter }
-            glyph: "\u{F012C}"
-            tip: "Gotovo"
-            tipRight: true
-            onClicked: view.otok.tick(parent.modelData)
-          }
-        }
+        JotRow { required property var modelData; note: modelData }
       }
     }
+  }
+  // The 4th and 5th note fill what the right side leaves free under the left one; they never make the card
+  // taller, so with no room they are not there (Damir, 14.12.2026., skica A).
+  Column {
+    id: jotMore
+    objectName: "jotMore"
+    readonly property var notes: (view.otok.jots || []).slice(3, 5)
+    readonly property real room: facts.implicitHeight - people.implicitHeight
+    x: view.pad + Style.space(2)
+    y: people.implicitHeight - Style.space(10)
+    width: people.width - 2 * x
+    JotRow { id: jot4; note: jotMore.notes[0] || null; visible: note !== null && height <= jotMore.room }
+    JotRow { note: jotMore.notes[1] || null; visible: jot4.visible && note !== null && jot4.height + height <= jotMore.room }
   }
   // Between the two sides.
   Rectangle { x: people.width; y: Style.space(18); width: 1; height: view.height - foot.height - Style.space(24); color: view.hair }

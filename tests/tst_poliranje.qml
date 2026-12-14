@@ -997,7 +997,28 @@ Item {
       var view = overviewComp.createObject(root, { otok: otok })
       wait(20)
       verify(findByName(view, "jotPart").visible)  // always there, also with nothing in it
-      compare(findAllByName(view, "jotRow").length, 3)
+      var shown = findAllByName(view, "jotRow").filter(function(r) { return r.visible })
+      var more = findByName(view, "jotMore")
+      // Three always; the 4th only when the right side leaves room under the left one, never making the card taller.
+      var fourth = more.children[0]
+      compare(fourth.visible, fourth.height <= more.room)
+      compare(shown.length, fourth.visible ? 4 : 3)
+      verify(!more.children[1].visible)  // there is no 5th note
+      verify(view.implicitHeight >= more.y + (fourth.visible ? fourth.height : 0))
+      // A taller right side (open PRs) leaves room: the 4th and 5th come, in order, and tick off like the others.
+      var five = otok.jots.concat([{ id: "2025-11-29 09:05 peta", text: "peta", at: "2025-11-29 09:05" }])
+      var prs = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12].map(function(n) { return { url: "https://github.com/org/repo/pull/" + n, text: "PR " + n, kind: "prdone", draft: false } })
+      var roomy = mockOtokComp.createObject(root, { limits: makeLimits(), openPrs: prs, jots: five })
+      var tall = overviewComp.createObject(root, { otok: roomy })
+      tall.morePrs = true
+      wait(20)
+      var more2 = findByName(tall, "jotMore")
+      verify(more2.room >= more2.children[0].height + more2.children[1].height)
+      verify(more2.children[0].visible && more2.children[1].visible)
+      compare(findAllByName(tall, "jotRow").filter(function(r) { return r.visible }).length, 5)
+      findAllByName(more2, "jotTick")[1].clicked()
+      compare(roomy.ticked, ["2025-11-29 09:05 peta"])
+      tall.destroy(); roomy.destroy()
       compare(view.jotWhen("2025-12-13 22:40"), "danas 22:40")
       compare(view.jotWhen("2025-12-12 18:10"), "jučer 18:10")
       compare(view.jotWhen("2025-12-01 09:05"), "1.12. 09:05")
