@@ -17,9 +17,11 @@ Item {
   readonly property var works: rows.filter(function(r) { return r.kind === "work" })
   readonly property color soft: otok.dim(0.65)
   readonly property real pad: Style.space(18)
-  readonly property int doneMost: 4
-  readonly property int doneMax: 12
-  readonly property int prMost: 3
+  // A long list shows this many rows and scrolls the rest in the same place; "Još" lets it grow to listMax
+  // (Damir, 14.12.2026.).
+  readonly property int doneMost: 5
+  readonly property int prMost: 5
+  readonly property int listMax: 12
   property bool moreDone: false
   property bool moreNotes: false
   readonly property int notesMost: 3
@@ -335,6 +337,53 @@ Item {
     }
   }
   // Minimal expand/collapse row for lists ("› Još N" / "⌄ Manje").
+  // Rows of a part that scroll in their own place: as tall as its first `rows` rows, the rest under the wheel, the
+  // bottom fading while there is more. The card does not grow with the list.
+  component ScrollList: Flickable {
+    id: list
+    property var model: []
+    property Component row: null
+    property int rows: 5
+    readonly property real out: Style.space(6)  // the rows' hover reaches this far past both sides, so the clip leaves it
+    x: -out
+    width: parent ? parent.width + 2 * out : 0
+    height: {
+      var h = 0, n = 0, kids = col.children
+      for (var i = 0; i < kids.length && n < rows; i++) if (kids[i].visible && kids[i].height > 0) { h += kids[i].height; n++ }
+      return h
+    }
+    contentHeight: col.implicitHeight
+    clip: true
+    // The wheel is handled below: what this list cannot take goes on to the overview's own scroll.
+    interactive: false
+    readonly property real most: Math.max(0, contentHeight - height)
+    readonly property bool more: contentY < most - 1
+    function keepIn() { if (contentY > most) contentY = most; if (contentY < 0) contentY = 0 }
+    onHeightChanged: keepIn()
+    onContentHeightChanged: keepIn()
+    WheelHandler {
+      objectName: "listWheel"
+      target: null
+      onWheel: function(e) {
+        var dy = e.pixelDelta.y !== 0 ? e.pixelDelta.y : e.angleDelta.y / 2
+        var next = Math.max(0, Math.min(list.most, list.contentY - dy))
+        e.accepted = next !== list.contentY
+        if (e.accepted) list.contentY = next
+      }
+    }
+    Column { id: col; x: list.out; width: list.width - 2 * list.out; Repeater { model: list.model; delegate: list.row } }
+    Rectangle {
+      objectName: "listFade"
+      parent: list
+      visible: list.more
+      anchors { left: parent.left; right: parent.right; bottom: parent.bottom }
+      height: Style.space(18)
+      gradient: Gradient {
+        GradientStop { position: 0; color: Qt.rgba(view.otok.capsule.r, view.otok.capsule.g, view.otok.capsule.b, 0) }
+        GradientStop { position: 1; color: view.otok.capsule }
+      }
+    }
+  }
   component ExpandRow: Item {
     id: exp
     property bool expanded: false
@@ -802,10 +851,11 @@ Item {
       visible: view.otok.openPrs.length > 0
       first: !view.hasAmp && view.roomy && view.noteGroups.length === 0
       Head { sign: "\u{F04C2}"; text: "Otvoreni PR-ovi"; end: view.otok.openPrs.length }
-      Repeater {
-        objectName: "prsRepeater"
-        model: view.morePrs ? view.otok.openPrs : view.otok.openPrs.slice(0, view.prMost)
-        Entry {
+      ScrollList {
+        objectName: "prsList"
+        rows: view.morePrs ? view.listMax : view.prMost
+        model: view.otok.openPrs
+        row: Entry {
           required property var modelData
           head: "#" + modelData.url.split("/").pop()
           headWidth: Style.space(36)
@@ -1039,10 +1089,11 @@ Item {
     Part {
       Head { sign: "\u{F05E1}"; text: "Danas gotovo"; end: view.otok.doneCount || view.otok.doneToday.length || "" }
       Small { visible: !view.otok.doneToday.length; elide: Text.ElideNone; font.pixelSize: Style.font.title; text: "\u{F05E1}"; color: Util.alpha(Commons.Color.popups.text, 0.3) }
-      Repeater {
-        objectName: "doneRepeater"
-        model: view.otok.doneToday.slice(0, view.moreDone ? view.doneMax : view.doneMost)
-        Entry {
+      ScrollList {
+        objectName: "doneList"
+        rows: view.moreDone ? view.listMax : view.doneMost
+        model: view.otok.doneToday
+        row: Entry {
           required property var modelData
           head: Qt.formatTime(new Date(modelData.at), "HH:mm")
           headWidth: Style.space(36)
@@ -1057,7 +1108,7 @@ Item {
         objectName: "moreDoneRow"
         visible: view.otok.doneToday.length > view.doneMost
         expanded: view.moreDone
-        extraCount: Math.max(0, Math.min(view.otok.doneToday.length, view.doneMax) - view.doneMost)
+        extraCount: Math.max(0, view.otok.doneToday.length - view.doneMost)
         onToggled: view.moreDone = !view.moreDone
       }
     }

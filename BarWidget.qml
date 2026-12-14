@@ -55,7 +55,7 @@ BarWidget {
 
   // Under the mouse it stands still.
   property var face: null
-  Binding { target: root; property: "face"; when: !!root.otok && !root.otok.opening && !root.otok.looking && !hit.hovered; value: root.otok ? root.otok.face : null; restoreMode: Binding.RestoreNone }
+  Binding { target: root; property: "face"; when: !!root.otok && !root.otok.opening && !root.otok.looking && !hit.hovered && !root.otok.startComing; value: root.otok ? root.otok.face : null; restoreMode: Binding.RestoreNone }
   readonly property real clockWidth: withClock ? slot.x - clockSlot.x : 0
   // It stretches and shrinks like the island of a phone (Damir, 6.12.2026.). The bar keeps its
   // middle section centered, so the clock and the weather make way to both sides.

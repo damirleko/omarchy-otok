@@ -1037,6 +1037,27 @@ Item {
       wait(0)
     }
 
+    function test_21_a_new_face_waits_for_its_drop() {
+      // Damir, 14.12.2026.: who starts shows in the capsule only after its drop went back into it.
+      var svc = loadRealService()
+      svc.demo = true
+      verify(!svc.startComing)
+      svc.dropKind = "start"; svc.dropping = true
+      verify(svc.startComing)
+      svc.dropKind = "done"
+      verify(!svc.startComing)  // only a start waits
+      svc.dropping = false
+      svc.pending = { start: { jobs: [], at: Date.now() } }
+      verify(svc.startComing)  // gathered, its drop not out yet
+      svc.shown = { k: "note", jobs: [] }
+      verify(!svc.startComing)  // a card is open: no drop now, the face comes at once
+      svc.shown = null
+      svc.hushed = true
+      verify(!svc.startComing)  // Ne ometaj: no drop, nothing to wait for
+      svc.destroy()
+      wait(0)
+    }
+
     function test_16_minimal_limits_two_accounts_and_mode_toggle() {
       var otok = mockOtokComp.createObject(root, {
         limits: [
@@ -1120,32 +1141,63 @@ Item {
       var view = overviewComp.createObject(root, { otok: otok })
       wait(20)
 
-      // Done today shows 4 entries with 16x16 icons and "Još 2" expand row
-      var doneRep = findByName(view, "doneRepeater")
+      // Done today: 5 rows in view, the 6th under the wheel, and "Još 1"; the card does not grow with the list.
+      var doneList = findByName(view, "doneList")
       var moreDone = findByName(view, "moreDoneRow")
-      verify(doneRep && moreDone && moreDone.visible)
-      compare(doneRep.count, 4)
+      verify(doneList && moreDone && moreDone.visible)
+      compare(doneList.rows, 5)
+      verify(doneList.contentHeight > doneList.height)  // one more under the wheel
+      verify(doneList.most > 0)
+      verify(findAllByName(doneList, "listFade")[0].visible)  // the bottom fades while there is more
       var icons = findAllByName(findByName(view, "peopleDone"), "entryIcon")
-      compare(icons.length, 4)
+      compare(icons.length, 6)
       verify(icons[0].visible && icons[0].width === Style.space(16))
+      // The wheel scrolls the list in its place, down to its end and no further.
+      mouseWheel(doneList, doneList.width / 2, doneList.height / 2, 0, -120)
+      wait(10)
+      verify(doneList.contentY > 0)
+      for (var w = 0; w < 10; w++) mouseWheel(doneList, doneList.width / 2, doneList.height / 2, 0, -120)
+      wait(10)
+      compare(doneList.contentY, doneList.most)
+      verify(!findAllByName(doneList, "listFade")[0].visible)  // at the end nothing fades
       mouseClick(moreDone, moreDone.width / 2, moreDone.height / 2)
       wait(10)
       verify(view.moreDone)
-      compare(doneRep.count, 6)
+      compare(doneList.rows, view.listMax)
+      compare(doneList.height, doneList.contentHeight)  // all 6 fit in 12: no scroll
+      compare(doneList.contentY, 0)  // and none of it is hidden above
+      // "Manje" back to 5 keeps it in bounds.
+      doneList.contentY = doneList.most
+      mouseClick(moreDone, moreDone.width / 2, moreDone.height / 2)
+      wait(10)
+      verify(!view.moreDone)
+      verify(doneList.contentY <= doneList.most)
+      verify(doneList.contentY >= 0)
 
-      // PRs show 3 entries with repo tags and "Još 1" expand row
+      // PRs: 5 rows with repo tags; with 4 of them no "Još", nothing scrolls.
       var prsPart = findByName(view, "prsPart")
-      var prsRep = findByName(prsPart, "prsRepeater")
+      var prsList = findByName(prsPart, "prsList")
       var morePrs = findByName(prsPart, "morePrsRow")
-      verify(prsRep && morePrs && morePrs.visible)
-      compare(prsRep.count, 3)
+      verify(prsList && morePrs)
+      verify(!morePrs.visible)
+      compare(prsList.height, prsList.contentHeight)
       var tags = findAllByName(prsPart, "entryTag")
-      compare(tags.length, 3)
+      compare(tags.length, 4)  // all four in view; the 4th takes its repo from the address
       verify(tags[0].visible)
+      // Seven PRs: five in view, "Još 2", and 12 rows after a click.
+      var seven = []
+      for (var k = 0; k < 7; k++) seven.push({ url: "https://github.com/damir/r/pull/" + (k + 1), repo: "r", text: "PR " + k, kind: "pr" })
+      otok.openPrs = seven
+      wait(20)
+      verify(morePrs.visible)
+      compare(morePrs.extraCount, 2)
+      verify(prsList.contentHeight > prsList.height)
+      var five = prsList.height
       mouseClick(morePrs, morePrs.width / 2, morePrs.height / 2)
       wait(10)
       verify(view.morePrs)
-      compare(prsRep.count, 4)
+      verify(prsList.height > five)
+      compare(prsList.height, prsList.contentHeight)
 
       view.destroy()
       wait(0)
