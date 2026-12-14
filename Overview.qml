@@ -17,18 +17,13 @@ Item {
   readonly property var works: rows.filter(function(r) { return r.kind === "work" })
   readonly property color soft: otok.dim(0.65)
   readonly property real pad: Style.space(18)
-  // A long list shows this many rows and scrolls the rest in the same place; "Još" lets it grow to listMax
-  // (Damir, 14.12.2026.).
+  // A long list shows this many rows and scrolls the rest in the same place, with no "Još" row
+  // (Damir, 14.12.2026.; the row went 15.12.2026.).
   readonly property int doneMost: 5
   readonly property int prMost: 5
-  readonly property int listMax: 12
-  property bool moreDone: false
-  property bool moreNotes: false
   readonly property int notesMost: 3
-  readonly property int notesMax: 12
   // The notifications of today in groups (Notes.qml); none, or no notes at all in a test, is no part.
   readonly property var noteGroups: otok.notes ? otok.notes.groups : []
-  property bool morePrs: false
   readonly property bool hasAmp: view.otok.ampOrbs.length > 0 || view.otok.ampRunner.length > 0
   readonly property bool hasRight: hasAmp || view.otok.openPrs.length > 0 || view.otok.limits.length > 0
   // With few on the left, what was done goes there too, so the right side is not the tall one.
@@ -299,6 +294,8 @@ Item {
     required property var modelData
     readonly property var newest: modelData.notes[0]
     readonly property bool on: noteMouse.containsMouse || cross.hovered
+    // The list it is in (a ScrollList: the row's column, its content item, the list), or null.
+    readonly property var list: parent && parent.parent && parent.parent.parent && parent.parent.parent.contentY !== undefined ? parent.parent.parent : null
     width: parent.width
     height: Math.max(noteWords.implicitHeight, Style.space(26)) + Style.space(10)
     Rectangle {
@@ -352,10 +349,11 @@ Item {
       glyph: "\u{F0156}"
       tip: "Obriši"
       tipRight: true
+      // In a list that scrolls the tip would be cut at its top, so in the upper half it opens below.
+      tipBelow: note.list !== null && note.y - note.list.contentY < note.list.height / 2
       onClicked: view.otok.notes.forget(note.modelData.notes.map(function(n) { return n.id }))
     }
   }
-  // Minimal expand/collapse row for lists ("› Još N" / "⌄ Manje").
   // Rows of a part that scroll in their own place: as tall as its first `rows` rows, the rest under the wheel, the
   // bottom fading while there is more. The card does not grow with the list.
   component ScrollList: Flickable {
@@ -372,7 +370,8 @@ Item {
       return h
     }
     contentHeight: col.implicitHeight
-    clip: true
+    // Clipped only while there is more under the wheel: with all rows in view the tips of their buttons are whole.
+    clip: most > 0
     // The wheel is handled below: what this list cannot take goes on to the overview's own scroll.
     interactive: false
     readonly property real most: Math.max(0, contentHeight - height)
@@ -391,6 +390,23 @@ Item {
       }
     }
     Column { id: col; x: list.out; width: list.width - 2 * list.out; Repeater { model: list.model; delegate: list.row } }
+    // A thin track on the right says how much more there is and where in it the list stands.
+    Rectangle {
+      objectName: "listTrack"
+      parent: list
+      visible: list.most > 0
+      x: list.width - width - Style.space(1)
+      width: Style.space(2); radius: width / 2
+      height: list.height
+      color: Util.alpha(Commons.Color.popups.text, 0.08)
+      Rectangle {
+        objectName: "listThumb"
+        width: parent.width; radius: width / 2
+        height: Math.max(Style.space(12), parent.height * list.height / Math.max(1, list.contentHeight))
+        y: list.most > 0 ? (parent.height - height) * list.contentY / list.most : 0
+        color: Util.alpha(Commons.Color.popups.text, 0.35)
+      }
+    }
     Rectangle {
       objectName: "listFade"
       parent: list
@@ -402,36 +418,6 @@ Item {
         GradientStop { position: 1; color: view.otok.capsule }
       }
     }
-  }
-  component ExpandRow: Item {
-    id: exp
-    property bool expanded: false
-    property int extraCount: 0
-    signal toggled()
-    width: parent.width
-    height: expLabel.implicitHeight + Style.space(8)
-    Rectangle {
-      anchors { fill: parent; leftMargin: -Style.space(6); rightMargin: -Style.space(6) }
-      radius: Style.space(9)
-      color: Util.alpha(Commons.Color.popups.text, 0.07)
-      opacity: expMouse.containsMouse ? 1 : 0
-      Behavior on opacity { NumberAnimation { duration: Style.duration(160); easing.type: Easing.OutCubic } }
-    }
-    Small {
-      id: expArrow
-      width: Style.space(16)
-      anchors.verticalCenter: parent.verticalCenter
-      elide: Text.ElideNone
-      text: exp.expanded ? "\u{F0140}" : "\u{F0142}"
-      color: view.soft
-    }
-    Small {
-      id: expLabel
-      anchors { left: expArrow.right; leftMargin: Style.space(4); verticalCenter: parent.verticalCenter }
-      text: exp.expanded ? "Manje" : ("Još " + exp.extraCount)
-      color: view.soft
-    }
-    MouseArea { id: expMouse; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: exp.toggled() }
   }
 
   // Minimal Option A limit bar: short label on left, percent (or red locked capsule) on right, thin 5 px bar below.
@@ -849,17 +835,11 @@ Item {
           onClicked: view.otok.notes.clear()
         }
       }
-      Repeater {
-        objectName: "notesRepeater"
-        model: view.noteGroups.slice(0, view.moreNotes ? view.notesMax : view.notesMost)
-        NoteEntry {}
-      }
-      ExpandRow {
-        objectName: "moreNotesRow"
-        visible: view.noteGroups.length > view.notesMost
-        expanded: view.moreNotes
-        extraCount: Math.max(0, Math.min(view.noteGroups.length, view.notesMax) - view.notesMost)
-        onToggled: view.moreNotes = !view.moreNotes
+      ScrollList {
+        objectName: "notesList"
+        rows: view.notesMost
+        model: view.noteGroups
+        row: NoteEntry {}
       }
     }
     Part {
@@ -869,7 +849,7 @@ Item {
       Head { sign: "\u{F04C2}"; text: "Otvoreni PR-ovi"; end: view.otok.openPrs.length }
       ScrollList {
         objectName: "prsList"
-        rows: view.morePrs ? view.listMax : view.prMost
+        rows: view.prMost
         model: view.otok.openPrs
         row: Entry {
           required property var modelData
@@ -886,13 +866,6 @@ Item {
           onClicked: view.otok.openPr(modelData)
           onRightClicked: { view.otok.seenPr(modelData); var s = Object.assign({}, view.seenHere); s[modelData.url] = true; view.seenHere = s }
         }
-      }
-      ExpandRow {
-        objectName: "morePrsRow"
-        visible: view.otok.openPrs.length > view.prMost
-        expanded: view.morePrs
-        extraCount: Math.max(0, view.otok.openPrs.length - view.prMost)
-        onToggled: view.morePrs = !view.morePrs
       }
     }
     Part {
@@ -1107,7 +1080,7 @@ Item {
       Small { visible: !view.otok.doneToday.length; elide: Text.ElideNone; font.pixelSize: Style.font.title; text: "\u{F05E1}"; color: Util.alpha(Commons.Color.popups.text, 0.3) }
       ScrollList {
         objectName: "doneList"
-        rows: view.moreDone ? view.listMax : view.doneMost
+        rows: view.doneMost
         model: view.otok.doneToday
         row: Entry {
           required property var modelData
@@ -1119,13 +1092,6 @@ Item {
           end: view.otok.duration(modelData.ms || 0)
           onClicked: view.otok.openJob(modelData)
         }
-      }
-      ExpandRow {
-        objectName: "moreDoneRow"
-        visible: view.otok.doneToday.length > view.doneMost
-        expanded: view.moreDone
-        extraCount: Math.max(0, view.otok.doneToday.length - view.doneMost)
-        onToggled: view.moreDone = !view.moreDone
       }
     }
   }
