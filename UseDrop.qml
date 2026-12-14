@@ -13,7 +13,6 @@ Drop {
   property bool rings: false
   readonly property real grown: Math.max(0, Math.min(1, (at - 150) / 250))  // the sign grows with the drop
   readonly property real middle: rootY + Style.spaceReal(value("wideY", at))
-  fill: Commons.Color.background  // as the capsule
 
   Rectangle {
     id: wave

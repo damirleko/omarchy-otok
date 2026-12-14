@@ -6,6 +6,7 @@ import qs.Commons as Commons
 Row {
   id: dots
   property color ink: Commons.Color.popups.text
+  property bool live: true  // on screen, so it may move
   property real size: Style.space(5)
   spacing: Style.space(4)
   Repeater {
@@ -17,7 +18,7 @@ Row {
       color: dots.ink
       opacity: 0.3
       SequentialAnimation on opacity {
-        running: dots.visible && !Style.reduceMotion
+        running: dots.visible && dots.live && !Style.reduceMotion
         loops: Animation.Infinite
         PauseAnimation { duration: 160 * dot.index }
         NumberAnimation { to: 0.85; duration: 280; easing.type: Easing.InOutSine }

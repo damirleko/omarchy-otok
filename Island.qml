@@ -224,6 +224,7 @@ PanelWindow {
   }
 
   FilmDrop {
+    fill: win.ground  // the capsule's own color
     at: win.otok.filmAt === win.modelData.name ? win.otok.filmFlow : 0
     blinks: visible && win.otok.filmBlinks
     x: win.otok.filmSpout.x
@@ -233,6 +234,7 @@ PanelWindow {
 
   // Who started or finished: a drop with its logo (AgentDrop.qml).
   AgentDrop {
+    fill: win.ground  // the capsule's own color
     at: win.otok.dropAt === win.modelData.name ? win.otok.dropFlow : 0
     life: win.otok.dropLife
     done: win.otok.dropKind === "done"
@@ -244,6 +246,7 @@ PanelWindow {
 
   // The microphone or camera began to be used (UseDrop.qml), and who uses it (UseTip.qml).
   UseDrop {
+    fill: win.ground  // the capsule's own color
     at: win.otok.useAt === win.modelData.name ? win.otok.useFlow : 0
     rings: visible && win.otok.useRings
     mic: win.otok.useMic; cam: win.otok.useCam
@@ -358,7 +361,7 @@ PanelWindow {
       topPadding: Style.space(tall ? 5 : 0)
       bottomPadding: topPadding
       Loader { active: win.before; visible: active; width: parent.width; sourceComponent: LiveRows { otok: win.otok; inset: Style.space(16) } }
-      Loader { active: win.limited && !!win.otok.music; visible: active; width: parent.width; sourceComponent: Music { otok: win.otok } }
+      Loader { active: win.limited && win.up && !!win.otok.music; visible: active; width: parent.width; sourceComponent: Music { otok: win.otok } }
       // Rows that stay slide to their new place; only a new one fades in (Pomocnik 9.12.2026., Apple's HIG).
       move: Transition { enabled: !Style.reduceMotion; NumberAnimation { properties: "y"; duration: keyedRows.moving ? Style.duration(220) : 0; easing.type: Easing.OutCubic }
         // A row still fading in when the card widens is moved, and that stops its fade: this ends it whole.

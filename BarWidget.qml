@@ -134,6 +134,7 @@ BarWidget {
     x: root.beforeSide
     width: root.leadRoom
     face: root.face
+    cut: pill.color
     opacity: root.leadRoom === 0 ? 0 : 1  // an empty clip does not cut everything off
   }
   PillEnd {
@@ -143,6 +144,7 @@ BarWidget {
     x: (root.withClock ? root.gap : pill.x) + root.side
     y: pill.y
     face: root.face
+    cut: pill.color
     opacity: root.room === 0 ? 0 : 1
     // Around the middle of the capsule, which is before this when it holds the clock.
     transform: Press { origin.x: (root.withClock ? root.gap - root.clockWidth : pill.x) + pill.width / 2 - tail.x }

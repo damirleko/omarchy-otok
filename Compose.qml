@@ -34,6 +34,7 @@ Item {
         }
         Face {
           anchors.fill: parent
+          cut: row.otok.capsule
           radius: Style.space(9)
           avatar: one.modelData.avatar
           sign: one.modelData.name.charAt(0)

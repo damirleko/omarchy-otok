@@ -449,7 +449,7 @@ Item {
     var other = last ? (l.k === "work" ? l.list[turn % l.list.length] : null) : second(l, turn)
     var shift = last && l.k !== "idle" ? 1 : 0
     var line = last || l.list[turn % l.list.length], beat = rhythm(l, line, last)
-    return { line: line, second: other, check: !!last, wide: wide, idle: l.k === "idle" && !last, alarm: l.alarm, time: shift ? "" : l.time, more: l.more + shift - (other ? 1 : 0),
+    return { line: line, second: other, idle: l.k === "idle" && !last, time: shift ? "" : l.time, more: l.more + shift - (other ? 1 : 0),
       rhythm: beat.kind, rhythmTone: beat.tone,
       checks: l.k === "pr" || !prs.length ? "" : prs[0].kind }
   }

@@ -102,6 +102,7 @@ Item {
         model: row.jobs.slice(0, 3)
         Face {
           required property var modelData
+          cut: row.otok.capsule
           readonly property bool gemini: modelData.group === "Gemini"
           avatar: modelData.avatar || ""
           worker: modelData.worker === true

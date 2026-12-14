@@ -509,6 +509,21 @@ Item {
       wait(0)
     }
 
+    function test_14_rhythm_dots_and_faces_follow_live_and_the_capsule() {
+      var r = Qt.createQmlObject('import QtQuick; import "../"; Rhythm { kind: "ask"; live: false }', root, "rhythm.qml")
+      var dots = r.children.filter(function(c) { return c.hasOwnProperty("size") })[0]
+      verify(dots)
+      verify(!dots.live)  // covered: the dots must not keep blinking
+      r.live = true
+      verify(dots.live)
+      r.destroy()
+      // A face cuts its ring in the color of what is behind it, not in the theme's own.
+      var f = Qt.createQmlObject('import QtQuick; import "../"; MiniFace { cut: "#000000"; d: ({ avatar: "", tone: "#ff0000" }) }', root, "face.qml")
+      compare(String(f.cut), "#000000")
+      f.destroy()
+      wait(0)
+    }
+
     function test_4_beat_stops_when_hidden_and_no_hidden_or_duplicate_limit_bars() {
       var prevReduce = Style.reduceMotion
       Style.reduceMotion = false

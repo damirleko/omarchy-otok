@@ -8,6 +8,7 @@ Item {
   id: root
   property var face: null
   property bool live: true  // on screen, so it may move
+  property color cut: "black"  // the capsule behind it
   readonly property bool shown: !!face && !face.idle
   implicitWidth: shown ? now.x + now.needs + Style.space(8) : 0
   implicitHeight: Style.space(20)
@@ -40,7 +41,7 @@ Item {
       height: parent.height
       spacing: Style.space(4)
       Glyph { visible: !!one.d && one.d.pin === true; text: "\u{F0403}"; color: Commons.Color.accent }
-      MiniFace { visible: one.icon === "face"; d: one.d; anchors.verticalCenter: parent.verticalCenter }
+      MiniFace { visible: one.icon === "face"; d: one.d; cut: root.cut; anchors.verticalCenter: parent.verticalCenter }
       Glyph { visible: one.icon === "pr"; text: "\u{F04C2}"; font.pixelSize: Style.space(14) }
       Checks { visible: one.icon === "checks"; live: root.live; width: Style.space(14); anchors.verticalCenter: parent.verticalCenter }
       Glyph { visible: one.icon === "failed"; text: "\u{F05D6}"; color: Commons.Color.urgent; font.pixelSize: Style.space(14) }

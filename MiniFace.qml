@@ -8,6 +8,7 @@ import qs.Commons as Commons
 Rectangle {
   id: face
   property var d: null  // a line of Service.qml: avatar, worker, tone
+  property color cut: Commons.Color.background  // what is behind it: the capsule
   readonly property bool ringed: !!d && d.tone !== undefined
   width: Style.space(18); height: width; radius: width / 2
   color: ringed ? d.tone : "transparent"
@@ -15,7 +16,7 @@ Rectangle {
   ClippingRectangle {
     anchors.centerIn: parent
     width: face.width - (face.ringed ? Style.space(3) : 0); height: width; radius: width / 2
-    color: Qt.tint(Commons.Color.background, Util.alpha(Commons.Color.popups.text, 0.14))
+    color: Qt.tint(face.cut, Util.alpha(Commons.Color.popups.text, 0.14))
     Image {
       anchors.fill: parent
       source: face.d && face.d.avatar ? Qt.resolvedUrl("assets/" + face.d.avatar + ".png") : ""
@@ -35,7 +36,7 @@ Rectangle {
       anchors { right: parent.right; bottom: parent.bottom; margins: Style.space(1) }
       width: Style.space(6); height: width; radius: width / 2
       color: "#D97757"
-      border { width: 1; color: Commons.Color.background }
+      border { width: 1; color: face.cut }
     }
     Plain { anchors.centerIn: parent; visible: !!face.d && !face.d.avatar && logo.status !== Image.Ready; font.pixelSize: Style.font.bodySmall; text: "✻"; color: "#D97757" }
   }

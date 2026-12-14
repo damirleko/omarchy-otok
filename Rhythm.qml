@@ -36,7 +36,7 @@ Item {
       }
     }
   }
-  Dots { visible: root.kind === "ask"; anchors.centerIn: parent; ink: root.tint; size: Style.space(4); spacing: Style.space(3) }
+  Dots { visible: root.kind === "ask"; anchors.centerIn: parent; ink: root.tint; live: root.live; size: Style.space(4); spacing: Style.space(3) }
   Rectangle {
     visible: root.kind === "error"
     anchors.centerIn: parent
