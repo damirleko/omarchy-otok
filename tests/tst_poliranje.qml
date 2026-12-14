@@ -775,11 +775,13 @@ Item {
       // No length from the player: buttons only, no bar.
       verify(!findByName(music, "musicBar").visible)
       compare(findByName(music, "musicPlay").opacity, 0.8)
+      verify(!findByName(music, "musicElapsed").visible)
+      verify(!findByName(music, "musicTotal").visible)
 
       music.destroy()
       wait(0)
 
-      // With a length: the bar and "3:12 / 8:24"; a button the player lacks stays, faint.
+      // With a length: the bar, "3:12" left and "8:24" right of the buttons; a button the player lacks stays, faint.
       var otokTimed = mockOtokComp.createObject(root, {
         music: {
           trackTitle: "Test", isPlaying: false, lengthSupported: true, positionSupported: true,
@@ -790,9 +792,10 @@ Item {
       var timed = musicComp.createObject(root, { otok: otokTimed })
       wait(20)
       verify(findByName(timed, "musicBar").visible)
-      compare(findByName(timed, "musicTime").text, "3:12 / 8:24")
+      compare(findByName(timed, "musicElapsed").text, "3:12")
+      compare(findByName(timed, "musicTotal").text, "8:24")
       compare(timed.clock(3725), "1:02:05")
-      compare(findByName(timed, "musicPrev").opacity, 0.25)
+      compare(findByName(timed, "musicPrev").opacity, 0.35)
       verify(findByName(timed, "musicPrev").visible)
       timed.destroy()
       otokTimed.destroy()
