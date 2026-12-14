@@ -100,7 +100,8 @@ Item {
       function canTalk(j) { return j.app === "orca" && /^bot:/.test(j.key || "") && !!j.chat }
       function talk(j) { return Object.assign({}, j, { key: "done:" + j.key, to: j.chat, options: [], about: "" }) }
       function appIcon(j) { return "" }
-      function openJob(j) {}
+      property var openedJobs: []
+      function openJob(j) { openedJobs = openedJobs.concat([j]) }
       function openPr(j) {}
       function seenPr(j) {}
       function quick(w) { quickCalls = quickCalls.concat([w]) }
@@ -911,6 +912,26 @@ Item {
       otokTimed.destroy()
       wait(0)
 
+      // A live stream in Chrome: the greatest length there is (2 562 047 788 h). Only the time passed, no bar,
+      // no length (Damir, 15.12.2026.: "2562047788:00:54" in the island).
+      var otokLive = mockOtokComp.createObject(root, {
+        music: {
+          trackTitle: "Uživo", isPlaying: false, lengthSupported: true, positionSupported: true,
+          length: 9223372036854.775, position: 54, canGoPrevious: false, canTogglePlaying: true, canGoNext: false,
+          togglePlaying: function() {}
+        }
+      })
+      var live = musicComp.createObject(root, { otok: otokLive })
+      wait(20)
+      verify(!live.timed && live.counting)
+      verify(!findByName(live, "musicBar").visible)
+      verify(!findByName(live, "musicTotal").visible)
+      verify(findByName(live, "musicElapsed").visible)
+      compare(findByName(live, "musicElapsed").text, "0:54")
+      live.destroy()
+      otokLive.destroy()
+      wait(0)
+
       // Verify live big "done" row in IslandRow.qml still works cleanly after dead-branch cleanup
       var doneRow = islandRowComp.createObject(root, {
         otok: otok,
@@ -1187,6 +1208,10 @@ Item {
       compare(doneList.contentY, doneList.most)
       verify(!findAllByName(doneList, "listFade")[0].visible)  // at the end nothing fades
       compare(thumb.y + thumb.height, track.height)  // and the thumb is at the bottom of its track
+      // The wheel's area lies over the rows, but a click still opens the row under it.
+      verify(findByName(doneList, "listWheel").acceptedButtons === Qt.NoButton)
+      mouseClick(doneList, doneList.width / 2, Style.space(10))
+      compare(otok.openedJobs.length, 1)
 
       // PRs: 5 rows with repo tags; with 4 of them nothing scrolls and there is no track.
       var prsPart = findByName(view, "prsPart")
