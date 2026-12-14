@@ -959,6 +959,23 @@ Item {
       otok.destroy()
     }
 
+    function test_19_pill_shows_only_the_face_of_an_agent_but_keeps_pr_number() {
+      // Damir, 14.12.2026.: no name next to the agent's face in the capsule; a PR keeps "PR #N".
+      var p = Qt.createQmlObject('import QtQuick; import "../"; PillFace { live: false }', root, "pill.qml")
+      p.face = { idle: false, line: { id: "a", icon: "face", avatar: "", tone: "#ff0000", name: "Claude Desktop" } }
+      var names = findAllByName(p, "pillName")
+      verify(names.length > 0)
+      names.forEach(function(n) { compare(n.text, "") })
+      var withFace = p.implicitWidth
+      p.destroy()
+      var q = Qt.createQmlObject('import QtQuick; import "../"; PillFace { live: false }', root, "pill2.qml")
+      q.face = { idle: false, line: { id: "b", icon: "checks", name: "PR #19" } }
+      verify(findAllByName(q, "pillName").some(function(n) { return n.text === "PR #19" }))
+      verify(q.implicitWidth > withFace)
+      q.destroy()
+      wait(0)
+    }
+
     function test_16_minimal_limits_two_accounts_and_mode_toggle() {
       var otok = mockOtokComp.createObject(root, {
         limits: [

@@ -2,8 +2,9 @@ import QtQuick
 import qs.Commons
 import qs.Commons as Commons
 
-// Who works, left of the clock: a face and a name, no words about the job (R3, Damir, 14.12.2026.); those are in the
-// card, the drop and the overview. The line makes way for the next one. `face` comes from Service.qml.
+// Who works, left of the clock: only the face, no name and no words about the job (R3, Damir, 14.12.2026.;
+// the name went on 14.12.2026.); those are in the card, the drop and the overview. A PR keeps its short
+// "PR #N", which its icon alone cannot tell. The line makes way for the next one. `face` comes from Service.qml.
 Item {
   id: root
   property var face: null
@@ -48,10 +49,11 @@ Item {
     }
     Small {
       id: name
+      objectName: "pillName"
       x: lead.width + Style.space(5)
       width: Math.min(implicitWidth, Style.space(120))
       font.bold: true
-      text: one.d ? one.d.name : ""
+      text: one.d && one.icon !== "face" ? one.d.name : ""
     }
   }
   Line { d: root.before; visible: root.turned < 1; y: -Style.space(16) * root.turned; opacity: 1 - root.turned }
