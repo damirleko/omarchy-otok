@@ -428,19 +428,29 @@ Item {
     nudged.stop(); calm.stop(); live = false; ended = null
     openJob(job)
   }
-  // The line around the small island and the open one, not see-through: the drop draws it over itself.
-  function edgeOf(tone) { return Qt.tint(Commons.Color.background, Util.alpha(tone, 0.7)) }
+  // One full black shape without a line (A, Damir, 14.12.2026.), the small island and the card alike: the color is carried by
+  // what is in it. On a light theme the words are dark, so there it is the theme's own background.
+  readonly property color capsule: light ? Commons.Color.background : "#000000"
+  // The lines between the parts of the small island, and the little tip for the microphone (UseTip.qml).
   readonly property color edge: Qt.tint(Commons.Color.background, Util.alpha(Commons.Color.popups.text, 0.2))
+  // What the job does, as a rhythm in the color of its state (Rhythm.qml).
+  function rhythm(l, line, last) {
+    if (last) return { kind: "done", tone: Commons.Color.accent }
+    if (l.k === "idle") return { kind: "", tone: "transparent" }
+    if (l.k === "wait" ? line.job.kind === "error" : l.alarm !== "") return { kind: "error", tone: Commons.Color.urgent }
+    if (l.k === "wait") return { kind: "ask", tone: attention }
+    return { kind: "work", tone: line.tone || Commons.Color.warning }
+  }
   readonly property var face: {
-    var l = lines, tone = l.k === "wait" ? waitColor : Commons.Color.urgent
+    var l = lines
     // Whoever just finished takes the first place, unless somebody needs Damir or a pull request failed.
     var last = l.k === "idle" ? ended : ended && ended.nudge && l.alarm === "" ? ended : null
     // Who works moves to the second circle; the line it replaced is one more of the rest.
     var other = last ? (l.k === "work" ? l.list[turn % l.list.length] : null) : second(l, turn)
     var shift = last && l.k !== "idle" ? 1 : 0
-    return { line: last || l.list[turn % l.list.length], second: other, check: !!last, wide: wide, idle: l.k === "idle" && !last, alarm: l.alarm, time: shift ? "" : l.time, more: l.more + shift - (other ? 1 : 0),
-      tone: last ? Commons.Color.accent : tone,
-      edge: last ? edgeOf(Commons.Color.accent) : l.alarm ? edgeOf(tone) : edge,
+    var line = last || l.list[turn % l.list.length], beat = rhythm(l, line, last)
+    return { line: line, second: other, check: !!last, wide: wide, idle: l.k === "idle" && !last, alarm: l.alarm, time: shift ? "" : l.time, more: l.more + shift - (other ? 1 : 0),
+      rhythm: beat.kind, rhythmTone: beat.tone,
       checks: l.k === "pr" || !prs.length ? "" : prs[0].kind }
   }
 

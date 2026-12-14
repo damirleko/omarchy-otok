@@ -59,17 +59,21 @@ BarWidget {
   readonly property real clockWidth: withClock ? slot.x - clockSlot.x : 0
   // It stretches and shrinks like the island of a phone (Damir, 6.12.2026.). The bar keeps its
   // middle section centered, so the clock and the weather make way to both sides.
-  property real stretch: words.implicitWidth
+  property real stretch: tail.implicitWidth
+  property real leadStretch: lead.implicitWidth  // who it is, left of the clock
   component Spring: SpringAnimation { spring: 2.4; damping: 0.42; epsilon: 0.25 }  // it leaves calmly
   // The same both ways: a spring that asks which way it goes is set only after it has started (measured).
   Behavior on stretch { enabled: !Style.reduceMotion; Spring { spring: 3; damping: 0.3 } }  // the calm one of Island.qml
+  Behavior on leadStretch { enabled: !Style.reduceMotion; Spring { spring: 3; damping: 0.3 } }
   readonly property real room: Math.max(0, 2 * Math.round(stretch / 2))  // even, so the middle stays on whole pixels
   // What is before the clock: the recording and reminders. It does not move under the open calendar.
   property real wanted: 0
   Binding { target: root; property: "wanted"; when: !root.calendarOpen; value: before.implicitWidth; restoreMode: Binding.RestoreNone }
   property real grown: wanted
   Behavior on grown { enabled: !Style.reduceMotion; Spring {} }
-  readonly property real side: vertical ? 0 : 2 * Math.round(grown / 2)
+  readonly property real beforeSide: vertical ? 0 : 2 * Math.round(grown / 2)
+  readonly property real leadRoom: vertical ? 0 : Math.max(0, 2 * Math.round(leadStretch / 2))
+  readonly property real side: beforeSide + leadRoom  // all of the capsule before the clock
   readonly property bool filled: !vertical && !!otok && (withClock || room + side > 0)
 
   implicitWidth: !filled ? 0 : side + room + Style.space(12)
@@ -79,7 +83,7 @@ BarWidget {
   // Where the capsule is on its screen: the bar spans it, so the bar's coordinates are the screen's.
   function box() { var p = pill.mapToItem(null, 0, 0); return Qt.rect(p.x, p.y, pill.width, pill.height) }
 
-  readonly property color edge: face ? face.edge : otok ? otok.edge : Commons.Color.popups.border
+  readonly property color edge: otok ? otok.edge : Commons.Color.popups.border  // only the lines between its parts; the capsule has none
   // Where the open island drips from: the middle of the capsule's lower line, but under the clock,
   // not under what is beside it.
   function spout() { var b = box(); return Qt.point(b.x + Math.max(side + Style.space(30), Math.min(b.width / 2, side + clockWidth - Style.space(30))), b.y + b.height - 0.5) }
@@ -104,7 +108,7 @@ BarWidget {
   onOtokChanged: join()
   Component.onCompleted: { if (joined !== otok) join(); look.restart(); registerHit() }
   Component.onDestruction: {
-    if (joined && (hit.hovered || beforeHit.hovered || useHit.hovered)) joined.unlook()
+    if (joined && (hit.hovered || leadHit.hovered || beforeHit.hovered || useHit.hovered)) joined.unlook()
     if (joined) joined.removeMini(root)
     moveBack()
     unregisterHit()
@@ -119,28 +123,34 @@ BarWidget {
     width: root.side + root.clockWidth + root.room
     height: Style.space(20)
     radius: height / 2
-    color: Commons.Color.background
-    border.width: 1
-    border.color: root.edge
+    color: root.otok ? root.otok.capsule : Commons.Color.background  // full black, no line (A, Damir, 14.12.2026.)
     transform: Press { origin.x: pill.width / 2 }
   }
+  // Who works: the face and name left of the clock, the rhythm of the job right of it (R3).
   PillFace {
-    id: words
-    light: !!root.otok && root.otok.light
+    id: lead
+    parent: pill
+    live: !!root.otok && !root.otok.covered
+    x: root.beforeSide
+    width: root.leadRoom
+    face: root.face
+    opacity: root.leadRoom === 0 ? 0 : 1  // an empty clip does not cut everything off
+  }
+  PillEnd {
+    id: tail
     live: !!root.otok && !root.otok.covered
     width: root.room
     x: (root.withClock ? root.gap : pill.x) + root.side
     y: pill.y
     face: root.face
-    divider: root.withClock || root.side > 0
-    opacity: root.room === 0 ? 0 : 1  // an empty clip does not cut everything off
+    opacity: root.room === 0 ? 0 : 1
     // Around the middle of the capsule, which is before this when it holds the clock.
-    transform: Press { origin.x: (root.withClock ? root.gap - root.clockWidth : pill.x) + pill.width / 2 - words.x }
+    transform: Press { origin.x: (root.withClock ? root.gap - root.clockWidth : pill.x) + pill.width / 2 - tail.x }
   }
   LiveFace {
     id: before
     parent: pill
-    width: root.side
+    width: root.beforeSide
     live: root.otok ? root.otok.film : null
     hidden: !!root.otok && root.otok.filmHidden && root.otok.filmAt === root.screenName  // the other screens have no drop
     edge: root.edge
@@ -179,7 +189,7 @@ BarWidget {
     z: 10
     x: before.useWidth
     y: -pill.y
-    width: root.side - before.useWidth
+    width: root.beforeSide - before.useWidth
     onPress: function(button) {
       if (!root.otok) return
       root.bump()
@@ -207,20 +217,32 @@ BarWidget {
   }
   // Not for a mouse that only passes by.
   Timer { id: rest; interval: 200; onTriggered: if (root.otok && root.face) root.otok.look(root.face.line, root.screenName) }
-  // Beside the clock.
+  // Beside the clock: the face before it and the rhythm after it do the same.
+  function clicked(button, hovered) {
+    rest.stop()
+    if (!root.otok) return
+    root.bump()
+    root.otok.miniClicked(button, root.screenName, hovered)
+    root.face = root.otok.face  // what was clicked may be settled, and the mouse is still here
+  }
+  function hoverFace(hovered) { if (hovered) rest.restart(); else { rest.stop(); if (root.otok) root.otok.unlook() } }
+  Spot {
+    id: leadHit
+    parent: pill
+    z: 10
+    x: root.beforeSide
+    y: -pill.y
+    width: root.leadRoom
+    onPress: function(button) { root.clicked(button, hovered) }
+    onHover: root.hoverFace(hovered)
+  }
   Spot {
     id: hit
     pressable: root.room > 0
     x: root.gap + (root.withClock ? root.side : pill.x + root.side)
     width: root.withClock ? root.room : root.width - x
-    onPress: function(button) {
-      rest.stop()
-      if (!root.otok) return
-      root.bump()
-      root.otok.miniClicked(button, root.screenName, hovered)
-      root.face = root.otok.face  // what was clicked may be settled, and the mouse is still here
-    }
-    onHover: { if (hovered) rest.restart(); else { rest.stop(); if (root.otok) root.otok.unlook() } }
+    onPress: function(button) { root.clicked(button, hovered) }
+    onHover: root.hoverFace(hovered)
   }
   // On the clock a right click opens the overview too, also when there is nothing beside it. What it
   // does in Omarchy, another way to write the date, is a button there: the bar has no keyboard, so
@@ -236,7 +258,7 @@ BarWidget {
     onClicked: { root.bump(); root.otok.miniClicked(Qt.RightButton, root.screenName, false) }
   }
   property var clickBar: null
-  readonly property var spots: [hit, beforeHit]
+  readonly property var spots: [hit, leadHit, beforeHit]
   function unregisterHit() { if (clickBar && clickBar.unregisterClickTarget) spots.forEach(function(s) { clickBar.unregisterClickTarget(s) }) }
   function registerHit() {
     unregisterHit()

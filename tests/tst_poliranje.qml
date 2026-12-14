@@ -496,6 +496,19 @@ Item {
       icon.destroy()
     }
 
+    function test_13_pill_rhythm_follows_the_state_of_the_job() {
+      var svc = loadRealService()
+      compare(svc.rhythm({ k: "work", alarm: "" }, { tone: "#123456" }, null).kind, "work")
+      compare(svc.rhythm({ k: "wait", alarm: "a" }, { job: { kind: "need" } }, null).kind, "ask")
+      compare(svc.rhythm({ k: "wait", alarm: "a" }, { job: { kind: "error" } }, null).kind, "error")
+      compare(svc.rhythm({ k: "pr", alarm: "p" }, { job: {} }, null).kind, "error")  // failed checks
+      compare(svc.rhythm({ k: "pr", alarm: "" }, { job: {} }, null).kind, "work")  // checks that run
+      compare(svc.rhythm({ k: "idle", alarm: "" }, {}, { id: "done:x" }).kind, "done")
+      compare(svc.rhythm({ k: "idle", alarm: "" }, {}, null).kind, "")
+      svc.destroy()
+      wait(0)
+    }
+
     function test_4_beat_stops_when_hidden_and_no_hidden_or_duplicate_limit_bars() {
       var prevReduce = Style.reduceMotion
       Style.reduceMotion = false
