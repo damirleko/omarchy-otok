@@ -781,11 +781,34 @@ Item {
       verify(art !== null)
       verify(String(art).indexOf("ClippingRectangle") === 0, "musicArt mora biti ClippingRectangle, dobiveno: " + String(art))
       verify(art.radius > 0)
-      compare(art.radius, Style.space(9))
-      compare(art.width, Style.space(34))
-      compare(art.height, Style.space(34))
+      compare(art.radius, Style.space(11))
+      compare(art.width, Style.space(44))
+      compare(art.height, Style.space(44))
+
+      // No length from the player: buttons only, no bar.
+      verify(!findByName(music, "musicBar").visible)
+      compare(findByName(music, "musicPlay").opacity, 0.8)
 
       music.destroy()
+      wait(0)
+
+      // With a length: the bar and "3:12 / 8:24"; a button the player lacks stays, faint.
+      var otokTimed = mockOtokComp.createObject(root, {
+        music: {
+          trackTitle: "Test", isPlaying: false, lengthSupported: true, positionSupported: true,
+          length: 504, position: 192, canGoPrevious: false, canTogglePlaying: true, canGoNext: false,
+          togglePlaying: function() {}
+        }
+      })
+      var timed = musicComp.createObject(root, { otok: otokTimed })
+      wait(20)
+      verify(findByName(timed, "musicBar").visible)
+      compare(findByName(timed, "musicTime").text, "3:12 / 8:24")
+      compare(timed.clock(3725), "1:02:05")
+      compare(findByName(timed, "musicPrev").opacity, 0.25)
+      verify(findByName(timed, "musicPrev").visible)
+      timed.destroy()
+      otokTimed.destroy()
       wait(0)
 
       // Verify live big "done" row in IslandRow.qml still works cleanly after dead-branch cleanup
