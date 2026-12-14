@@ -13,27 +13,40 @@ Lines on stdin: "seen <key>"; "sleep" (the screen is locked: no Amp calls, Orca 
 "wake" (unlocked: look at everything at once) and "poke" (the overview opens: ask Amp at once).
 Ends when stdin closes.
 """
-import hashlib, json, os, re, select, subprocess, sys, time
+import hashlib, json, os, re, select, shutil, subprocess, sys, time
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime
 
 HOME = os.path.expanduser("~")
-CLI = HOME + "/.local/bin/orca-ide"
 ENV = {"HOME": HOME, "PATH": "/usr/bin:/bin"}
 ORCA = HOME + "/.config/orca/"
+
+
+def orca_shims():
+    return (ORCA + "linux-orca-cli-shim/orca-ide", ORCA + "linux-orca-cli-shim/orca")
+
+
+def find_orca_cli():
+    for p in (HOME + "/.local/bin/orca-ide", shutil.which("orca-ide"), shutil.which("orca"), *orca_shims()):
+        if p and os.access(p, os.X_OK):
+            return p
+    return HOME + "/.local/bin/orca-ide"
+
+
+CLI = find_orca_cli()
 SESSIONS = HOME + "/.claude/sessions/"
 SEEN = HOME + "/.cache/otok/seen.json"
 DONE = HOME + "/.cache/otok/done.json"  # what was done today, for the overview
 ASKS = HOME + "/.cache/otok/ask/"  # questions of Claude that ask.py can answer
+ASSETS = os.path.join(os.path.dirname(os.path.abspath(__file__)), "assets")
 # What to ask again when a file changes.
 WATCHED = {"agent-session-domain.db-wal": "turns", "bot-items.sqlite-wal": "items",
            "orchestration.db-wal": "work", "bot-work.sqlite-wal": "work"}
 TICK, GAP, SLOW, FULL, DAY = 0.1, 3, 8, 60, 86400000  # GAP: a card with a question; SLOW: the rest
 STUCK = 300  # s: failing this long is not slowness
 WAIT, BEAT = 8, 30  # s: for an answer of Orca; between two lines at most, or the island takes this for hanging
-AVATARS = ("Doktor", "Dizajner", "Pomocnik", "Pregled", "Cistac")
-LABELS = {"Pomocnik": "Pomoćnik", "Cistac": "Čistač"}
 GOES_ON = "Nastavlja posao"  # mail without a subject
+GENERIC_DONE = {"novi chat", "new chat", "untitled"}
 AMP = next((p for p in (HOME + "/.local/bin/amp", HOME + "/.amp/bin/amp", "/usr/bin/amp") if os.access(p, os.X_OK)), "")
 AMP_EVERY, AMP_IDLE, AMP_COLD, AMP_AGAIN, AMP_READS = 8, 60, 300, 60, 6  # s between lists (busy / recent / cold); s before a working thread is read again; reads a round
 AMP_WORKING, AMP_QUIET = 16, 180  # s: a working thread is read at most this often when its list entry changes; a finished one, when it does not
@@ -291,8 +304,35 @@ def told_topic(prompt, name="", generic=()):
     return "" if name in ("", *generic) or clip(p).startswith(name[:30].rstrip("….")) else name
 
 
+def detect_tools():
+    """Which supported desktop/CLI tools are installed on this machine."""
+    def has(*items):
+        for p in items:
+            if not p:
+                continue
+            if "/" in p:
+                if os.access(p, os.X_OK):
+                    return True
+            elif shutil.which(p):
+                return True
+        return False
+
+    return {
+        "claude": has("claude-desktop", "/usr/bin/claude-desktop", "/usr/local/bin/claude-desktop"),
+        "github": has("github-desktop", "/usr/bin/github-desktop", "/usr/local/bin/github-desktop", "/opt/github-desktop/github-desktop"),
+        "amp": bool(AMP) or has("amp-desktop", "amp", "/usr/bin/amp-desktop", "/opt/amp/amp-desktop"),
+        "orca": has(CLI, "orca-ide", "orca", HOME + "/Applications/orca-linux.AppImage", *orca_shims()),
+    }
+
+
+def avatar_of(name):
+    if not name or "/" in name or "\\" in name or name in (".", ".."):
+        return ""
+    return name if os.path.isfile(os.path.join(ASSETS, name + ".png")) else ""
+
+
 def who(name):
-    return {"app": "orca", "name": clip(LABELS.get(name, name), 30), "avatar": name if name in AVATARS else ""}
+    return {"app": "orca", "name": clip(name, 30), "avatar": avatar_of(name)}
 
 
 def chat_key(w, a):
@@ -702,7 +742,7 @@ def read_work(works, ps, now):
         for it in work[:200]:
             wid = paths.get(str(it.get("workspace") or ""), "")
             k = "work:%s" % (it.get("dispatchId") or it.get("id"))
-            out[k] = {"key": k, "app": "orca", "name": "Radnik", "avatar": bot if bot in AVATARS else "", "worker": True, "bot": bot, "chat": "", "text": clip(it.get("title")),
+            out[k] = {"key": k, "app": "orca", "name": "Radnik", "avatar": avatar_of(bot), "worker": True, "bot": bot, "chat": "", "text": clip(it.get("title")),
                       "selector": "id:" + wid if wid and not wid.startswith("folder:") else "",
                       "since": it.get("startedAt") or now, "state": work_state(it.get("state"))}
     return out
@@ -796,8 +836,8 @@ def save(path, data):
 
 def add_done(done, job, now):
     """The jobs done, newest first. Several turns on one thing are one job, with their time together."""
-    text = job.get("topic") or job.get("text") or ""
-    if not text or text == GOES_ON:
+    text = str(job.get("topic") or job.get("text") or "").strip()
+    if not text or text == GOES_ON or text.lower() in GENERIC_DONE:
         return done
     day = time.localtime(now / 1000)[:3]
     done = [j for j in done if time.localtime(j["at"] / 1000)[:3] == day]
@@ -805,12 +845,6 @@ def add_done(done, job, now):
     new = {k: job.get(k) for k in ("key", "app", "name", "avatar", "bot", "chat", "selector", "pids")}
     new.update(text=text, at=now, ms=job.get("ms", 0) + (same["ms"] if same else 0))
     return [new, *(j for j in done if j is not same)][:50]
-
-
-def bot_list(names):
-    """The bots Damir can write to, the ones with a picture first"""
-    names = sorted(names, key=lambda b: (AVATARS.index(b) if b in AVATARS else len(AVATARS), b))
-    return [{"bot": b, "name": who(b)["name"], "avatar": who(b)["avatar"]} for b in names]
 
 
 def stamps():
@@ -831,6 +865,8 @@ def main():
     data, seen_files, said_by, said_at = {"ps": {}, "items": {}, "work": {}}, {}, {}, {}
     sessions, sessions_at = None, 0
     done, bots = load_done(), []
+    installed = detect_tools()
+    orca_installed = installed["orca"]
 
     def report(events):
         nonlocal done
@@ -841,7 +877,7 @@ def main():
             save(DONE, done)
         print(json.dumps({"active": [*tracker.active.values(), *claude.active.values(), *amps.active.values()],
                           "wait": [*tracker.wait.values(), *claude.wait.values(), *amps.wait.values()], "events": events,
-                          "done": done, "bots": bot_list(bots)}), flush=True)
+                          "done": done, "tools": {"installed": installed, "orcaUp": orca_installed and orca_up()}}), flush=True)
 
     dirty, last, full, buf = {"turns", "items", "work"}, 0, 0, b""
     misses = partial = 0  # failed readings in a row: Orca itself, or one bot
@@ -1042,25 +1078,26 @@ def main():
                     e["job"] = dict(e["job"], said=file_said(e["job"]["tx"]) or e["job"].get("said", ""), facts=turn_facts(e["job"]["tx"]))
             if changed:
                 report(events)
-        files = stamps()
-        try:
-            rt = os.stat(ORCA + "orca-runtime.json").st_mtime_ns
-        except OSError:
-            rt = None
-        if rt != runtime_at:
-            runtime_at, misses = rt, 0  # Orca started or stopped: look at once, not after the wait
-        dirty |= {WATCHED[n] for n in files if files[n] != seen_files.get(n)}
-        seen_files = files
         t = time.monotonic()
-        if t - full > FULL and not asleep:
-            dirty |= {"turns", "items", "work"}
-        gap = GAP if "items" in dirty else SLOW  # a bot that writes changes its database all the time
-        if not reading and dirty and t - last >= min(FULL, gap * 2 ** misses):  # slower while Orca does not answer
-            if len(dirty) == 3:
-                full = t
-            reading, dirty = read_orca(dirty), set()
-        if reading and next(reading, True):
-            reading = None
+        if orca_installed:
+            files = stamps()
+            try:
+                rt = os.stat(ORCA + "orca-runtime.json").st_mtime_ns
+            except OSError:
+                rt = None
+            if rt != runtime_at:
+                runtime_at, misses = rt, 0  # Orca started or stopped: look at once, not after the wait
+            dirty |= {WATCHED[n] for n in files if files[n] != seen_files.get(n)}
+            seen_files = files
+            if t - full > FULL and not asleep:
+                dirty |= {"turns", "items", "work"}
+            gap = GAP if "items" in dirty else SLOW  # a bot that writes changes its database all the time
+            if not reading and dirty and t - last >= min(FULL, gap * 2 ** misses):  # slower while Orca does not answer
+                if len(dirty) == 3:
+                    full = t
+                reading, dirty = read_orca(dirty), set()
+            if reading and next(reading, True):
+                reading = None
         if AMP and not asleep and not amp_reading and (amp_at == 0 or t - amp_at >= amp_gap(amp_info, int(time.time() * 1000), not amps.first)):
             amp_reading, amp_at, amp_eager = read_amps(amp_eager), t, False
         if amp_reading and next(amp_reading, True):

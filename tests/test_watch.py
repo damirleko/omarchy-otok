@@ -1,6 +1,7 @@
 """watch.py: what it reads from Orca and Claude Code, and the events it makes of it."""
-import json, os, tempfile, time, unittest
-from otok import load
+import json, os, subprocess, tempfile, time, unittest
+from unittest import mock
+from otok import DIR, load
 
 w = load("watch")
 U1 = "11111111-2222-3333-4444-555555555555"
@@ -263,8 +264,52 @@ class Done(unittest.TestCase):
             finally:
                 w.DONE = old
 
-    def test_bots_with_a_picture_first(self):
-        self.assertEqual([b["bot"] for b in w.bot_list(["Aaa", "Pregled", "Doktor"])], ["Doktor", "Pregled", "Aaa"])
+    def test_generic_done_titles_are_filtered(self):
+        d = []
+        for bad in ("", "   ", "novi chat", "Novi Chat", "new chat", "Untitled", w.GOES_ON):
+            d = w.add_done(d, dict(self.J, topic="", text=bad), NOW)
+        self.assertEqual(d, [])
+        d = w.add_done(d, dict(self.J, topic="", text="Pravi zadatak"), NOW)
+        self.assertEqual([j["text"] for j in d], ["Pravi zadatak"])
+
+    def test_universal_dynamic_avatars_and_no_bot_list(self):
+        self.assertFalse(hasattr(w, "bot_list"))
+        self.assertFalse(hasattr(w, "AVATARS"))
+        self.assertFalse(hasattr(w, "LABELS"))
+        self.assertEqual(w.who("NepoznatiBot")["avatar"], "")
+        self.assertEqual(w.who("NepoznatiBot")["name"], "NepoznatiBot")
+        self.assertEqual(w.avatar_of("../etc/passwd"), "")
+        with tempfile.TemporaryDirectory() as d:
+            old = w.ASSETS
+            w.ASSETS = d
+            try:
+                self.assertEqual(w.avatar_of("Custom"), "")
+                with open(os.path.join(d, "Custom.png"), "wb") as f:
+                    f.write(b"png")
+                self.assertEqual(w.avatar_of("Custom"), "Custom")
+                self.assertEqual(w.who("Custom")["avatar"], "Custom")
+            finally:
+                w.ASSETS = old
+
+    def test_orca_cli_fallback_to_shim_in_watch_and_reply(self):
+        with tempfile.TemporaryDirectory() as d:
+            shim_dir = os.path.join(d, ".config", "orca", "linux-orca-cli-shim")
+            os.makedirs(shim_dir)
+            shim = os.path.join(shim_dir, "orca-ide")
+            with open(shim, "w") as f:
+                f.write('#!/bin/sh\necho \'{"ok": true}\'\n')
+            os.chmod(shim, 0o755)
+            old_home, old_orca = w.HOME, w.ORCA
+            w.HOME, w.ORCA = d, os.path.join(d, ".config", "orca") + "/"
+            try:
+                with mock.patch.object(w.shutil, "which", return_value=None):
+                    self.assertEqual(w.find_orca_cli(), shim)
+            finally:
+                w.HOME, w.ORCA = old_home, old_orca
+            out = subprocess.run(["bash", os.path.join(DIR, "reply.sh"), U1, "Bok"],
+                                 capture_output=True, text=True,
+                                 env={"HOME": d, "PATH": "/usr/bin:/bin"}).stdout.strip()
+            self.assertEqual(out, "ok")
 
 
 TID = "T-01a26112-c1b5-77c2-b557-fc45ee5228df"

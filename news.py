@@ -1,32 +1,37 @@
 #!/usr/bin/env python3
-"""AI limits and the checks of Damir's open pull requests; one JSON line when something changed.
+"""AI limits and the checks of open pull requests; one JSON line when something changed.
 
 Limits come from the files Omarchy's agents panel keeps up to date, so nothing more is asked
-of the providers. Pull requests are read with gh: every 2 minutes, every 30 s while checks run.
-Lines on stdin: "seen <pull request URL>" for a failed one Damir looked at. Ends when stdin closes.
+of the providers. Pull requests are read with gh (when installed): every 2 minutes, every 30 s
+while checks run.
+Lines on stdin: "seen <pull request URL>" for a failed one looked at; "mode left" / "mode used"
+for the limits display mode. Ends when stdin closes.
 """
-import json, os, re, select, subprocess, time
+import json, os, re, select, shutil, subprocess, sys, time
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime
 
 HOME = os.path.expanduser("~")
 USAGE = HOME + "/.local/state/omarchy/agents/usage/"
 STATE = HOME + "/.cache/otok/news.json"
-# What is left, not what is used (Damir, 9.12.2026.): warning from 20 % left, urgent from 5 % left. The level told
-# is kept as the percent used it was before (80, 95), so what news.json already holds still means the same.
+PREFS = HOME + "/.cache/otok/prefs.json"
+# Warning from 20 % left (80 % used), urgent from 5 % left (95 % used). The level told
+# is kept as percent used (80, 95), so what news.json already holds still means the same.
 WARN_LEFT, CRITICAL_LEFT = 20, 5
 WARN, CRITICAL = 100 - WARN_LEFT, 100 - CRITICAL_LEFT
-# (file, label there) -> key, name, short name of its column, short name of the limit
-LIMITS = (("claude", "Session (5-hour)", "Claude 5 sati", "Claude", "5h"),
-          ("claude", "Weekly (7-day)", "Claude tjedni", "Claude", "tj"),
-          ("claude", "Fable Weekly", "Claude Fable tjedni", "Claude Fable", "tj"),
-          ("agy", "Session (5-hour)", "Gemini 5 sati", "Gemini", "5h"),
-          ("agy", "Weekly (7-day)", "Gemini tjedni", "Gemini", "tj"),
-          ("agy", "Claude/GPT Weekly", "Claude Google tjedni", "Claude Google", "tj"))
+# Known provider/label metadata for friendly names and groups.
+KNOWN = {
+    ("claude", "Session (5-hour)"): ("Claude 5 sati", "Claude", "5h", "5 h"),
+    ("claude", "Weekly (7-day)"): ("Claude tjedni", "Claude", "tj", "Tj."),
+    ("claude", "Fable Weekly"): ("Claude Fable tjedni", "Claude Fable", "tj", "Fable"),
+    ("agy", "Session (5-hour)"): ("Gemini 5 sati", "Gemini", "5h", "5 h"),
+    ("agy", "Weekly (7-day)"): ("Gemini tjedni", "Gemini", "tj", "Tj."),
+    ("agy", "Claude/GPT Weekly"): ("Claude Google tjedni", "Claude Google", "tj", "Claude/GPT"),
+}
 DAYS = ("pon", "uto", "sri", "čet", "pet", "sub", "ned")
 SLOW, FAST, OFFLINE, STEADY, OLD = 120, 30, 300, 25, 14 * 86400
 STALE = 600  # s; a refresh that failed once is not worth a mark
-GONE = 86400  # s; a limit not refreshed for a day is not shown (an ended subscription, Damir 8.12.2026.)
+GONE = 86400  # s; a plain provider limit not refreshed for a day is not shown
 URL = r"https://github\.com/[A-Za-z0-9-]+/(?!\.\.?/)[A-Za-z0-9._-]+/pull/[0-9]+"
 QUERY = """query{search(query:"is:pr is:open author:@me sort:updated-desc",type:ISSUE,first:20){nodes{... on PullRequest{
 number title url updatedAt isDraft commits(last:1){nodes{commit{oid statusCheckRollup{state}}}}}}}}"""
@@ -45,25 +50,160 @@ def epoch(v):
         return 0
 
 
-def read_limits(files, now):
-    out = []
-    for f, label, name, group, short in LIMITS:
-        found = next((x for x in (files.get(f) or {}).get("limits") or [] if isinstance(x, dict) and x.get("label") == label), None)
-        if not found or not isinstance(found.get("percent"), (int, float)):
+def short_account(provider, label):
+    s = clip(label, 30)
+    if provider == "claude" and s.lower().startswith("claude ") and len(s) > 7:
+        return s[7:].strip()
+    return s
+
+
+def label_meta(provider, data, found):
+    label = str(found.get("label") or "")
+    if (provider, label) in KNOWN:
+        return KNOWN[(provider, label)]
+    pname = clip(data.get("name") or provider.capitalize(), 24)
+    if label == "Session (5-hour)":
+        return ("%s 5 sati" % pname, pname, "5h", "5 h")
+    if label == "Weekly (7-day)":
+        return ("%s tjedni" % pname, pname, "tj", "Tj.")
+    if label == "Fable Weekly":
+        return ("%s Fable tjedni" % pname, "%s Fable" % pname, "tj", "Fable")
+    rl = clip(found.get("title") or label, 16)
+    low = label.lower()
+    short = "5h" if ("5-hour" in low or "session" in low) else "tj"
+    return ("%s %s" % (pname, rl), pname, short, rl)
+
+
+def format_limit_text(pct, at, today, mode):
+    lead = "Potrošeno %d %%" % pct if mode == "used" else "Ostalo %d %%" % (100 - pct)
+    if not at:
+        return lead
+    return lead + ", obnova %su %s" % ("" if today else DAYS[at.weekday()] + " ", at.strftime("%H:%M"))
+
+
+def emit_entry(provider, data, raw_limits, now, mode, acc=None, is_primary_key=True):
+    rows = []
+    if acc is not None:
+        acc_id = str(acc.get("id") or "")
+        acc_full = clip(acc.get("label") or acc_id, 40)
+        acc_short = short_account(provider, acc_full)
+        plan = clip(acc.get("plan") or "", 30)
+        active = bool(acc.get("active"))
+        primary = bool(acc.get("primary"))
+        usage_status = clip(acc.get("usageStatusText") or "", 40)
+        fetched = acc.get("fetchedAt")
+        if not isinstance(fetched, (int, float)):
+            fetched = data.get("limitsFetchedAt")
+        raw_stale = acc.get("stale") is True
+        keep_past_gone = not active  # configured secondary account stays visible as paused
+    else:
+        acc_id, acc_full, acc_short = "", "", ""
+        plan = clip(data.get("tierLabel") or "", 30)
+        active, primary, usage_status = True, True, ""
+        fetched = data.get("limitsFetchedAt")
+        raw_stale = data.get("limitsStale") is True
+        keep_past_gone = False
+
+    too_old = isinstance(fetched, (int, float)) and fetched > 0 and now - fetched / 1000 > GONE
+    if too_old and not keep_past_gone:
+        return []
+
+    stale_age = now - (fetched if isinstance(fetched, (int, float)) else 0) / 1000 > STALE
+    paused = (acc is not None) and (bool(usage_status) or (keep_past_gone and (raw_stale or too_old)))
+    status_text = "pauzirano" if paused else ""
+    stale = True if paused else (raw_stale and stale_age)
+
+    weekly_full = None
+    for found in raw_limits:
+        if not isinstance(found, dict) or not isinstance(found.get("percent"), (int, float)):
             continue
+        label = str(found.get("label") or "")
+        if not label:
+            continue
+        name, group, short, row_label = label_meta(provider, data, found)
+        if not is_primary_key and acc_full:
+            name = "%s %s" % (acc_full, "5 sati" if short == "5h" else "tjedni" if label == "Weekly (7-day)" else row_label)
         reset = epoch(found.get("resetsAt"))
-        fetched = files[f].get("limitsFetchedAt")
-        if isinstance(fetched, (int, float)) and fetched > 0 and now - fetched / 1000 > GONE:
-            continue
-        stale = files[f].get("limitsStale") is True and now - (fetched if isinstance(fetched, (int, float)) else 0) / 1000 > STALE
         # Past its reset the file still holds the old number until the next refresh.
         pct = 0 if 0 < reset <= now else max(0, min(100, int(found["percent"] * 100 + 0.5)))
         at = datetime.fromtimestamp(reset) if reset > now else None
         today = at and at.date() == datetime.fromtimestamp(now).date()
-        out.append({"key": "limit:%s:%s" % (f, label), "name": name, "group": group, "short": short, "pct": pct, "stale": stale,
-                    "resetsAt": int(reset) if at else 0,
-                    "resets": "" if not at else at.strftime("%H:%M") if today or short == "5h" else DAYS[at.weekday()],
-                    "text": "Ostalo %d %%" % (100 - pct) + ("" if not at else ", obnova %su %s" % ("" if today else DAYS[at.weekday()] + " ", at.strftime("%H:%M")))})
+        resets = "" if not at else at.strftime("%H:%M") if today or short == "5h" else DAYS[at.weekday()]
+        key = "limit:%s:%s" % (provider, label) if is_primary_key else "limit:%s:%s:%s" % (provider, acc_id, label)
+        item = {
+            "key": key,
+            "provider": provider,
+            "accountId": acc_id,
+            "account": acc_short,
+            "accountFull": acc_full,
+            "plan": plan,
+            "active": active,
+            "primary": primary,
+            "paused": paused,
+            "statusText": status_text,
+            "name": name,
+            "group": group,
+            "short": short,
+            "rowLabel": row_label,
+            "pct": pct,
+            "stale": stale,
+            "resetsAt": int(reset) if at else 0,
+            "resets": resets,
+            "text": format_limit_text(pct, at, today, mode),
+        }
+        if label == "Weekly (7-day)" and pct >= 100 and not stale:
+            weekly_full = item
+        rows.append(item)
+
+    if weekly_full is not None:
+        for item in rows:
+            if item["short"] == "5h":
+                item["blocked"] = True
+                item["blockedUntil"] = weekly_full["resets"] or (str(weekly_full["resetsAt"]) if weekly_full["resetsAt"] else "")
+    return rows
+
+
+def read_limits(files, now, mode="left"):
+    if mode not in ("left", "used"):
+        mode = "left"
+    claude_out = []
+    other_groups = []
+    for f, data in (files or {}).items():
+        if not isinstance(data, dict):
+            continue
+        provider = str(f or "").lower()
+        accounts = [a for a in (data.get("accounts") or []) if isinstance(a, dict) and isinstance(a.get("limits"), list) and a["limits"]]
+        top_limits = [x for x in (data.get("limits") or []) if isinstance(x, dict)]
+        if not accounts and not top_limits:
+            continue
+
+        if accounts:
+            # Primary/single account keeps the legacy key format; active/primary accounts come first.
+            primary_idx = next((i for i, a in enumerate(accounts) if a.get("primary")), None)
+            if primary_idx is None:
+                primary_idx = next((i for i, a in enumerate(accounts) if a.get("active")), 0)
+            ordered = sorted(
+                enumerate(accounts),
+                key=lambda pair: (not bool(pair[1].get("active")), not bool(pair[1].get("primary")), pair[0]),
+            )
+            rows = []
+            for idx, acc in ordered:
+                rows.extend(emit_entry(provider, data, acc["limits"], now, mode, acc=acc, is_primary_key=(idx == primary_idx)))
+        else:
+            rows = emit_entry(provider, data, top_limits, now, mode, acc=None, is_primary_key=True)
+
+        if not rows:
+            continue
+        if provider == "claude":
+            claude_out.extend(rows)
+        else:
+            sort_name = str(data.get("name") or rows[0]["group"] or provider).lower()
+            other_groups.append((sort_name, provider, rows))
+
+    other_groups.sort(key=lambda x: (x[0], x[1]))
+    out = list(claude_out)
+    for _, _, rows in other_groups:
+        out.extend(rows)
     return out
 
 
@@ -71,25 +211,40 @@ def level(pct):
     return CRITICAL if pct >= CRITICAL else WARN if pct >= WARN else 0
 
 
-def limit_events(limits, told):
+def limit_events(limits, told, mode="left"):
     """Each level is told once, and again only after the limit was renewed. An old number tells nothing."""
+    if mode not in ("left", "used"):
+        mode = "left"
     events = []
     for l in limits:
-        if l.get("stale"):
+        if l.get("stale") or l.get("paused"):
             continue
         now, before = level(l["pct"]), told.get(l["key"], 0)
         if now > before:
             left = 100 - l["pct"]
+            if not left:
+                state_text = "potrošeno"
+            elif mode == "used":
+                state_text = "potrošeno %d %%" % l["pct"]
+            else:
+                state_text = "ostalo %d %%" % left
             events.append({"k": "limit", "job": dict(l, kind="limit", app="news", critical=now == CRITICAL, title="%s: %s" % (
-                l["name"], "ostalo %d %%" % left if left else "potrošeno"),
+                l["name"], state_text),
                 text=l.get("text", "").partition(", ")[2].capitalize() or l.get("text", ""))})
         # A few percent down is rounding or another account, not a renewal.
         told[l["key"]] = before if now < before <= l["pct"] + 5 else now
     return events
 
 
+def repo_of(url):
+    parts = str(url or "").split("/")
+    return parts[4] if len(parts) > 4 else ""
+
+
 def fetch_prs():
-    """[pull requests], or None when GitHub did not answer"""
+    """[pull requests], or None when GitHub did not answer or gh is not installed"""
+    if shutil.which("gh") is None:
+        return None
     try:
         p = subprocess.run(["timeout", "20", "gh", "api", "graphql", "-f", "query=" + QUERY], capture_output=True, text=True, timeout=25, cwd="/tmp",
                            stdin=subprocess.DEVNULL)  # stdin is the island's
@@ -168,7 +323,8 @@ class Checks:
 def open_rows(prs):
     """Every open pull request, the last changed first, for the overview"""
     kinds = {"ok": "prdone", "fail": "prfail", "wait": "prwait"}
-    return [{"key": "pr:" + p["url"], "url": p["url"], "text": p["text"], "kind": kinds.get(p["check"], "pr"), "draft": p.get("draft", False)} for p in prs]
+    return [{"key": "pr:" + p["url"], "url": p["url"], "repo": repo_of(p["url"]), "text": p["text"],
+             "kind": kinds.get(p["check"], "pr"), "draft": p.get("draft", False)} for p in prs]
 
 
 def load():
@@ -180,20 +336,62 @@ def load():
         return {}, None
 
 
-def save(limits, prs):
+def load_mode():
     try:
-        os.makedirs(os.path.dirname(STATE), mode=0o700, exist_ok=True)
-        with open(STATE + ".tmp", "w") as f:
-            json.dump({"limits": limits, "prs": prs}, f)
-        os.replace(STATE + ".tmp", STATE)
+        with open(PREFS) as f:
+            m = json.load(f).get("limitsMode")
+        return m if m in ("left", "used") else "left"
+    except Exception:
+        return "left"
+
+
+def write_json(path, data):
+    try:
+        os.makedirs(os.path.dirname(path), mode=0o700, exist_ok=True)
+        with open(path + ".tmp", "w") as f:
+            json.dump(data, f)
+        os.replace(path + ".tmp", path)
     except OSError as e:
-        print("otok: news.json se ne da spremiti: %s" % e, flush=True, file=__import__("sys").stderr)
+        print("otok: %s se ne da spremiti: %s" % (os.path.basename(path), e), flush=True, file=sys.stderr)
+
+
+def save_mode(mode):
+    write_json(PREFS, {"limitsMode": mode})
+
+
+def save(limits, prs):
+    write_json(STATE, {"limits": limits, "prs": prs})
+
+
+def scan_usage(files, stamps):
+    present = set()
+    try:
+        for e in os.scandir(USAGE):
+            if not e.name.endswith(".json") or not e.is_file():
+                continue
+            f = e.name[:-5]
+            present.add(f)
+            try:
+                m = e.stat().st_mtime_ns
+                if m != stamps.get(f):
+                    with open(e.path) as h:
+                        files[f] = json.load(h)
+                    stamps[f] = m
+            except (OSError, ValueError):
+                pass  # being written; next time
+    except OSError:
+        pass
+    for gone in set(files) - present:
+        files.pop(gone, None)
+        stamps.pop(gone, None)
 
 
 def main():
     os.umask(0o077)
     os.makedirs(os.path.dirname(STATE), mode=0o700, exist_ok=True)
     told, prs_told = load()
+    mode = load_mode()
+    has_gh = shutil.which("gh") is not None
     checks, files, stamps = Checks(prs_told), {}, {}
     rows, opened, shown, saved, buf = [], [], None, None, b""
     pool, asked, next_at, offline = ThreadPoolExecutor(max_workers=1), None, 0, 0
@@ -204,26 +402,19 @@ def main():
                 os._exit(0)  # not waiting for GitHub
             *lines, buf = (buf + chunk).split(b"\n")
             for line in lines:
-                cmd, _, url = line.decode("utf-8", "replace").partition(" ")
-                if cmd == "seen" and checks.told and url in checks.told:
-                    checks.told[url]["seen"] = True
-                    rows = [r for r in rows if r["url"] != url or r["kind"] != "prfail"]
+                cmd, _, arg = line.decode("utf-8", "replace").strip().partition(" ")
+                if cmd == "seen" and checks.told and arg in checks.told:
+                    checks.told[arg]["seen"] = True
+                    rows = [r for r in rows if r["url"] != arg or r["kind"] != "prfail"]
+                elif cmd == "mode" and arg in ("left", "used"):
+                    if arg != mode or not os.path.exists(PREFS):
+                        mode = arg
+                        save_mode(mode)
         now, events = time.time(), []
-        for f in {l[0] for l in LIMITS}:
-            try:
-                m = os.stat(USAGE + f + ".json").st_mtime_ns
-                if m != stamps.get(f):
-                    with open(USAGE + f + ".json") as h:
-                        files[f] = json.load(h)
-                    stamps[f] = m
-            except FileNotFoundError:
-                files.pop(f, None)  # the account is gone, and so are its limits
-                stamps.pop(f, None)
-            except (OSError, ValueError):
-                pass  # being written; next time
-        limits = read_limits(files, now)
-        events += limit_events(limits, told)
-        if asked is None and time.monotonic() >= next_at:
+        scan_usage(files, stamps)
+        limits = read_limits(files, now, mode)
+        events += limit_events(limits, told, mode)
+        if has_gh and asked is None and time.monotonic() >= next_at:
             asked = pool.submit(fetch_prs)
         if asked is not None and asked.done():
             prs, asked = asked.result(), None

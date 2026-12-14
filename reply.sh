@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# reply <to> <text>: Damir's answer from the island. To an Orca session id it goes to that bot's or
-# his own chat as if typed there; to bot:<name>, to that bot's main chat; to ask:<id>, to the hook (ask.py) of a question Claude asks.
+# reply <to> <text>: answer from the island. To an Orca session id it goes to that
+# chat as if typed there; to ask:<id>, to the hook (ask.py) of a question Claude asks.
 # Prints "ok", or "error: <why>".
 to="$1"; text="$2"
 text="${text:0:2000}"
@@ -16,15 +16,25 @@ if [[ "$to" =~ ^ask:([0-9a-f]{32})$ ]]; then
   rm "$file" 2>/dev/null && echo "error: Claude ovdje više ne čeka odgovor" || echo ok
   exit 0
 fi
-if [[ "$to" =~ ^bot:([^-].{0,59})$ ]]; then
-  to=$(cd /tmp && timeout 10 "$HOME/.local/bin/orca-ide" bot chats --bot "${BASH_REMATCH[1]}" --json 2>/dev/null \
-    | jq -r 'first(.result.chats[]? | select(.home and .homeOf == "owner" and (.closed | not)) | .id) // empty')
-  [[ "$to" ]] || { echo "error: Orca ne nalazi chat tog bota"; exit 0; }
-fi
 [[ "$to" =~ ^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$ ]] || { echo "error: chat nije pronađen"; exit 0; }
 # The CLI would take a leading dash for an option.
 [[ "$text" == -* ]] && text=" $text"
-out=$(cd /tmp && timeout 15 "$HOME/.local/bin/orca-ide" agent send --id "$to" --text "$text" --json 2>&1)
+orca_cli=""
+if [[ -x "$HOME/.local/bin/orca-ide" ]]; then
+  orca_cli="$HOME/.local/bin/orca-ide"
+elif orca_cli=$(command -v orca-ide 2>/dev/null); then
+  :
+elif orca_cli=$(command -v orca 2>/dev/null); then
+  :
+elif [[ -x "$HOME/.config/orca/linux-orca-cli-shim/orca-ide" ]]; then
+  orca_cli="$HOME/.config/orca/linux-orca-cli-shim/orca-ide"
+elif [[ -x "$HOME/.config/orca/linux-orca-cli-shim/orca" ]]; then
+  orca_cli="$HOME/.config/orca/linux-orca-cli-shim/orca"
+else
+  echo "error: Orca nije pronađena"
+  exit 0
+fi
+out=$(cd /tmp && timeout 15 "$orca_cli" agent send --id "$to" --text "$text" --json 2>&1)
 if printf %s "$out" | jq -e '.ok == true' >/dev/null 2>&1; then
   echo ok
 else

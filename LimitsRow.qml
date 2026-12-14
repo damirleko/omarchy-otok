@@ -2,15 +2,25 @@ import QtQuick
 import qs.Commons
 import qs.Commons as Commons
 
-// Main limits as one row of rings, like the batteries on an iPhone (Damir, 7.12.2026.): how much is left in the
-// ring and in its number, whose and how long under it (Damir, 9.12.2026.: left, not used). The ring is the theme's
-// accent, warning from 20 % left, urgent from 5 %, where it also beats. When it is whole again says the mouse on
-// the ring (Damir, 12.12.2026.: less text). Non-Claude limits collapse into a quiet "+N" pill on the right.
+// Active/primary main limits as one row of rings: shown percent (Ostalo or Potrošeno) in the ring
+// and in its number, color always from actual remaining (warning from 20 % left, urgent from 5 %).
+// Secondary accounts and non-Claude limits collapse into a quiet "+N" pill on the right.
 Item {
   id: row
   required property var otok
-  readonly property var mainLimits: otok.limits.filter(function(l) { return otok.isMainLimit(l) })
-  readonly property var otherLimits: otok.limits.filter(function(l) { return !otok.isMainLimit(l) })
+  readonly property var allMainLimits: otok.limits.filter(function(l) { return otok.isMainLimit(l) })
+  readonly property string primaryAccountId: {
+    var act = allMainLimits.find(function(l) { return l.active === true })
+    if (act && act.accountId) return act.accountId
+    var pri = allMainLimits.find(function(l) { return l.primary === true })
+    if (pri && pri.accountId) return pri.accountId
+    var first = allMainLimits.find(function(l) { return !!l.accountId })
+    return first ? first.accountId : ""
+  }
+  readonly property var mainLimits: primaryAccountId === ""
+    ? allMainLimits
+    : allMainLimits.filter(function(l) { return !l.accountId || l.accountId === primaryAccountId })
+  readonly property var otherLimits: otok.limits.filter(function(l) { return mainLimits.indexOf(l) < 0 })
   readonly property var shownLimits: mainLimits.length > 0 ? mainLimits : otherLimits
   readonly property bool hasMore: mainLimits.length > 0 && otherLimits.length > 0
   readonly property int otherMinRest: {
@@ -26,10 +36,12 @@ Item {
   readonly property string otherTip: {
     var prev = ""
     return otherLimits.map(function(l) {
-      var full = otok.limitLabel(l)
-      var name = l.group === prev ? (l.short === "5h" ? "5 h" : "tj.") : full
-      prev = l.group
-      return name + " " + otok.percent(otok.limitLeft(l))
+      var grp = l.account ? (String(l.group || "").replace("Claude Fable", "Fable") + " " + l.account)
+        : String(l.group || "").replace("Claude Google", "Google").replace("Claude Fable", "Fable")
+      var unit = l.rowLabel ? (l.rowLabel === "Tj." ? "tj." : l.rowLabel) : (l.short === "5h" ? "5 h" : "tj.")
+      var name = grp === prev ? unit : (grp === unit ? grp : grp + " " + unit)
+      prev = grp
+      return name + " " + otok.percent(otok.limitShown(l))
     }).join(" · ")
   }
   height: rings.implicitHeight + Style.space(22)
@@ -61,30 +73,33 @@ Item {
         objectName: "limitRing"
         required property var modelData
         readonly property bool stale: modelData.stale === true
+        readonly property bool blocked: modelData.blocked === true
+        readonly property bool muted: stale || blocked
         readonly property int rest: row.otok.limitLeft(modelData)
-        readonly property color tone: stale ? row.otok.dim(0.4) : row.otok.limitTint(rest)
+        readonly property int shown: row.otok.limitShown(modelData)
+        readonly property color tone: muted ? Util.alpha(Commons.Color.popups.text, 0.28) : row.otok.limitTint(rest)
         width: (rings.width - row.moreSlot) / Math.max(1, row.shownLimits.length)
         spacing: Style.space(2)
-        Beat { id: beat; beating: one.rest <= 5 && one.rest > 0 && !one.stale && row.visible }
+        Beat { id: beat; beating: one.rest <= 5 && one.rest > 0 && !one.muted && row.visible }
         Item {
           anchors.horizontalCenter: parent.horizontalCenter
           width: Style.space(38); height: width
           z: aim.hovered ? 10 : 0  // its tip over the name under it, which is the next in the column
-          Gauge { anchors.fill: parent; line: Style.space(4); pct: one.rest; tint: one.tone; opacity: 1 - 0.4 * beat.value }
+          Gauge { anchors.fill: parent; line: Style.space(4); pct: one.shown; tint: one.tone; opacity: 1 - 0.4 * beat.value }
           Plain {
             anchors.centerIn: parent
             opacity: 1 - 0.4 * beat.value
             elide: Text.ElideNone
             font.pixelSize: Style.font.caption
             font.bold: true
-            color: one.rest <= 20 && !one.stale ? row.otok.ink(one.tone) : row.otok.dim(0.95)
-            text: row.otok.percent(one.rest)
+            color: one.muted ? row.otok.dim(0.55) : one.rest <= 20 ? row.otok.ink(one.tone) : row.otok.dim(0.95)
+            text: row.otok.percent(one.shown)
           }
           HoverHandler { id: aim }
           Tip {
             open: aim.hovered
             anchors { top: parent.bottom; topMargin: Style.space(2); horizontalCenter: parent.horizontalCenter }
-            text: row.otok.renewsIn(one.modelData) ? "\u{F0150} " + row.otok.renewsIn(one.modelData) : ""
+            text: one.blocked ? "Čeka tjedni limit" : row.otok.renewsIn(one.modelData) ? "\u{F0150} " + row.otok.renewsIn(one.modelData) : ""
             ink: row.otok.filledInk
           }
         }

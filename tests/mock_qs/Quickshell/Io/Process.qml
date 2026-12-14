@@ -8,6 +8,7 @@ QtObject {
   property var stderr: null
   signal started()
   signal exited(int exitCode, int exitStatus)
-  function write(text) {}
+  property var writes: []
+  function write(text) { writes = writes.concat([text]) }
   function signal(sig) {}
 }

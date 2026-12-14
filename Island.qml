@@ -75,8 +75,8 @@ PanelWindow {
     drips = !!mini && !Style.reduceMotion && mini.spout().y < pill.openY
     findSpout()
   }
-  // Not under Damir's hands: new rows would empty the field he types in, unless that is the one for a message.
-  function refill() { if (wanted && (otok.typingKey === "" || otok.typingKey === otok.newKey) && (otok.shown.k === "alert" || otok.browsing)) fill() }
+  // Not under Damir's hands: new rows would empty the field he types in.
+  function refill() { if (wanted && otok.typingKey === "" && (otok.shown.k === "alert" || otok.browsing)) fill() }
   property var filled: null  // what the rows are of
   function take() { if (!wanted || filled === otok.shown) return false; fill(); return true }
   function fill() {
@@ -266,8 +266,7 @@ PanelWindow {
       if (e.key === Qt.Key_Escape && win.typing) { e.accepted = true; win.otok.giveUp(); return }
       if (!mine || e.isAutoRepeat) return
       var n = "123456".indexOf(e.text)
-      if (e.key === Qt.Key_Tab && win.otok.bots.length) win.otok.startNew()
-      else if (e.text !== "" && n >= 0) win.otok.pick(n + 1)
+      if (e.text !== "" && n >= 0) win.otok.pick(n + 1)
       else return
       e.accepted = true
     }

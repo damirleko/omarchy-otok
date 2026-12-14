@@ -81,18 +81,52 @@ Item {
   // "Kopiraj sažetak" on that card.
   function copyText(j) { return [doneTitle([j]), doneAbout(j), j.said].filter(Boolean).join("\n") }
   function copy(j) { if (!demo) Quickshell.execDetached(["wl-copy", "--", copyText(j)]) }
-  // Claude Desktop, Claude Code, GitHub Desktop and Amp wear their app's icon; "" when it is not installed.
-  readonly property string claudeIcon: "file:///usr/share/icons/hicolor/256x256/apps/claude-desktop.png"
-  readonly property string githubIcon: "file:///usr/share/icons/hicolor/256x256/apps/github-desktop.png"
-  readonly property string ampIcon: Quickshell.iconPath("amp-desktop", true)
+  // Claude Desktop, Claude Code, GitHub Desktop, Amp and Orca wear their app's icon; fallback path if not in theme.
+  readonly property string claudeIcon: Quickshell.iconPath("claude-desktop", true) || "file:///usr/share/icons/hicolor/256x256/apps/claude-desktop.png"
+  readonly property string githubIcon: Quickshell.iconPath("github-desktop", true) || "file:///usr/share/icons/hicolor/256x256/apps/github-desktop.png"
+  readonly property string ampIcon: Quickshell.iconPath("amp-desktop", true) || "file:///usr/share/icons/hicolor/256x256/apps/amp-desktop.png"
   function appIcon(j) { return j.avatar ? "" : j.app === "amp" ? ampIcon : j.app === "claude" || j.app === "terminal" || j.name === "Claude Code" ? claudeIcon : "" }
-  readonly property string orcaIcon: "file://" + Quickshell.env("HOME") + "/.local/share/icons/orca-ide.png"
+  readonly property string orcaIcon: Quickshell.iconPath("orca-ide", true) || Quickshell.iconPath("orca", true) || ("file://" + Quickshell.env("HOME") + "/.local/share/icons/orca-ide.png")
 
-  // ---- quick actions and the places for threads in the overview (sketch B, Damir, 12.12.2026.)
+  // ---- quick actions and active tools (only installed & running)
 
-  // Kolepc's limit: at most two orbs at once (tijek-rada.md).
-  readonly property int orbsMost: 2
-  // Where an Amp thread works (exec, from watch.py): in an orb, or on the runner kolepc. A Space ("space") is neither.
+  property var installedTools: ({})
+  property bool orcaUp: false
+  property var demoTools: null  // optional array of tool ids in demo/test mode
+  function openAppIds() {
+    var ids = []
+    var wl = ToplevelManager.toplevels && ToplevelManager.toplevels.values ? ToplevelManager.toplevels.values : []
+    for (var i = 0; i < wl.length; i++) if (wl[i] && wl[i].appId) ids.push(String(wl[i].appId))
+    var hl = Hyprland.toplevels && Hyprland.toplevels.values ? Hyprland.toplevels.values : []
+    for (var j = 0; j < hl.length; j++) {
+      var o = hl[j] && hl[j].lastIpcObject
+      if (o && o["class"]) ids.push(String(o["class"]))
+    }
+    return ids
+  }
+  readonly property var activeTools: {
+    if (demoTools !== null) return demoTools
+    var inst = installedTools || ({})
+    var ids = openAppIds()
+    var hasWin = function(re) { return ids.some(function(id) { return re.test(id) }) }
+    var out = []
+    if (inst.claude === true && (hasWin(/^com\.anthropic\.Claude$/i) || active.some(function(a) { return a.app === "claude" }))) {
+      out.push("claude-new", "claude")
+    }
+    if (inst.github === true && hasWin(/^GitHub Desktop$|^github-desktop$/i)) {
+      out.push("github")
+    }
+    if (inst.orca === true && (orcaUp || hasWin(/^orca(-ide)?$/i) || active.some(function(a) { return a.app === "orca" }))) {
+      out.push("orca")
+    }
+    if (inst.amp === true && (hasWin(/(^|[.-])amp($|[.-])/i) || active.some(function(a) { return a.app === "amp" }))) {
+      out.push("amp")
+    }
+    return out
+  }
+
+  readonly property int orbsMost: Math.max(2, ampOrbs.length)
+  // Where an Amp thread works (exec, from watch.py): in an orb, or on the local runner. A Space ("space") is neither.
   readonly property var ampOrbs: active.filter(function(a) { return a.app === "amp" && a.exec === "orb" })
   readonly property var ampRunner: active.filter(function(a) { return a.app === "amp" && a.exec === "runner" })
   // What an icon at the top of the overview does, and then it closes.
@@ -121,11 +155,51 @@ Item {
       : h < 48 ? d + " d" + (h % 24 ? " " + h % 24 + " h" : "") : Math.round(ms / 86400000) + " d"
   }
   // One way to name a limit and say how it stands, in the card and in the overview.
-  function isMainLimit(l) { return l.group === "Claude" || l.group === "Claude Fable" }
+  function isMainLimit(l) { return l.provider === "claude" || l.group === "Claude" || l.group === "Claude Fable" }
   function percent(n) { return n + "\u202F%" }
-  function limitLabel(l) { return l.group.replace("Claude Google", "Google").replace("Claude Fable", "Fable") + (l.short === "5h" ? " 5 h" : " tj.") }
-  // What is left, not what is used (Damir, 9.12.2026.): the bar and the number empty, yellow from 20 % left, red from 5 %.
+  function limitLabel(l) {
+    var g = String(l.group || "").replace("Claude Google", "Google").replace("Claude Fable", "Fable")
+    var u = l.rowLabel ? (l.rowLabel === "Tj." ? "tj." : l.rowLabel) : (l.short === "5h" ? "5 h" : "tj.")
+    return g === u ? g : (g + " " + u)
+  }
+  // Display mode for limits: "left" (Ostalo) or "used" (Potrošeno). Color always uses actual remaining (limitLeft).
+  property string limitsMode: "left"
+  property bool prefsReady: false
+  property bool limitsModeTouched: false
+  readonly property bool limitsUsed: limitsMode === "used"
   function limitLeft(l) { return Math.max(0, 100 - l.pct) }
+  function limitShown(l) { return limitsUsed ? Math.max(0, Math.min(100, l.pct)) : limitLeft(l) }
+  function toggleLimitsMode() {
+    limitsModeTouched = true
+    limitsMode = limitsUsed ? "left" : "used"
+    if (!demo) {
+      prefsFile.setText(JSON.stringify({ limitsMode: limitsMode }))
+      sendLimitsMode()
+    }
+    return limitsMode
+  }
+  function sendLimitsMode() {
+    if (news.running && (prefsReady || limitsModeTouched)) news.write("mode " + limitsMode + "\n")
+  }
+  FileView {
+    id: prefsFile
+    path: Quickshell.env("HOME") + "/.cache/otok/prefs.json"
+    preload: true
+    atomicWrites: true
+    printErrors: false
+    onLoaded: {
+      root.prefsReady = true
+      if (root.limitsModeTouched) return
+      try {
+        var d = JSON.parse(text())
+        if (d && (d.limitsMode === "left" || d.limitsMode === "used")) {
+          root.limitsMode = d.limitsMode
+          root.sendLimitsMode()
+        }
+      } catch (e) {}
+    }
+    onLoadFailed: root.prefsReady = true
+  }
   // How much of the time of a limit is left, for the ring beside its name that empties as it runs: 5 hours or 7 days.
   function windowLeft(l) { return l.resetsAt ? Math.max(0, Math.min(100, 100 * (l.resetsAt - now / 1000) / (l.short === "5h" ? 5 * 3600 : 7 * 86400))) : 0 }
   // How long until a limit is whole again.
@@ -297,7 +371,7 @@ Item {
   property var lastNews: ({})
   function takeNews(n) {
     queue(n.events)
-    limits = (n.limits || []).slice(0, 10)
+    limits = (n.limits || []).slice(0, 24)
     prs = (n.prs || []).slice(0, 20)
     openPrs = (n.open || []).slice(0, 20)
     closeEmpty()
@@ -337,7 +411,7 @@ Item {
       }
     }
     stderr: SplitParser { onRead: function(line) { console.warn("damir.otok:", line) } }
-    onStarted: root.sendSeenPrs()
+    onStarted: { root.sendSeenPrs(); root.sendLimitsMode() }
     onExited: newsAgain.restart()
   }
   Timer { id: newsAgain; interval: 30000; onTriggered: news.running = true }
@@ -498,8 +572,13 @@ Item {
     queue(snap.events)
     root.active = (snap.active || []).slice(0, 50)
     root.rawWait = (snap.wait || []).slice(-50)
-    root.bots = snap.bots || []
     root.done = snap.done || []
+    if (snap.tools) {
+      if (snap.tools.installed !== undefined) root.installedTools = snap.tools.installed || ({})
+      if (snap.tools.orcaUp !== undefined) root.orcaUp = snap.tools.orcaUp === true
+    }
+    if (snap.activeTools !== undefined) root.demoTools = snap.activeTools
+    else if (root.demo) root.demoTools = null
     root.applyWait()
   }
   // As old as the newest in it, or what just came would be dropped as old with the rest.
@@ -656,7 +735,7 @@ Item {
   function applyWait() {
     var t = Date.now(), s = snoozed
     root.wait = rawWait.filter(function(j) { return !(s[j.key] > t) })
-    if (typingKey !== "" && typingKey !== newKey && !ofDone(typingKey) && !root.wait.some(function(j) { return j.key === root.typingKey })) stopTyping()
+    if (typingKey !== "" && !ofDone(typingKey) && !root.wait.some(function(j) { return j.key === root.typingKey })) stopTyping()
     if (replyKey !== "" && !root.wait.some(function(j) { return j.key === root.replyKey })) replyKey = ""
     closeEmpty()
     var next = 0
@@ -761,12 +840,11 @@ Item {
   }
   function sent(job, result) {
     if (result === "ok") {
-      var asks = !ofDone(job.key) && job.key !== newKey
+      var asks = !ofDone(job.key)
       setReply(job.key, asks ? "sent" : "")
       if (ofDone(job.key)) talked = job.key
       if (typingKey === job.key) stopTyping()
       if (talked === job.key) return
-      if (job.key === newKey) { draft = ""; sentNew = true; sentGone.restart(); return }
       after.createObject(root, { job: job })
     } else {
       setReply(job.key, String(result || "").replace(/^error: ?/, "") || "nije poslano")
@@ -827,7 +905,7 @@ Item {
   }
   function nextAsk() {
     var j = wait.slice(-2).reverse().find(function(j) { return !!j.to })
-    if (j) startReply(j); else if (bots.length) startNew()
+    if (j) startReply(j)
   }
   // Number n of what the question offers; the one after the answers is for his own words.
   function pick(n) {
@@ -835,19 +913,6 @@ Item {
     var o = asked.options || []
     if (n <= o.length) answer(asked, o[n - 1]); else if (n === o.length + 1) startTyping(asked)
   }
-
-  // ---- a message to a bot, not tied to a question (the overview)
-
-  readonly property string newKey: "new"
-  property var bots: []  // { bot, name, avatar }; none while Orca is closed
-  onBotsChanged: if (!bots.length && typingKey === newKey) giveUp()  // its field is gone
-  property string pickedBot: "Doktor"
-  readonly property string toBot: !bots.length || bots.some(function(b) { return b.bot === root.pickedBot }) ? pickedBot : bots[0].bot
-  property string draft: ""
-  property bool sentNew: false
-  Timer { id: sentGone; interval: 3000; onTriggered: root.sentNew = false }
-  function startNew() { stopTyping(); replyKey = ""; startTyping({ key: newKey }); typed = draft; sentNew = false; setReply(newKey, "") }
-  function sendNew() { answer({ key: newKey, to: "bot:" + toBot }, draft) }
 
   // ---- clicks
 
@@ -1066,7 +1131,7 @@ Item {
       }
     }
     stderr: SplitParser { onRead: function(line) { console.warn("damir.otok:", line) } }
-    onExited: { root.active = []; root.rawWait = []; root.bots = []; root.applyWait(); again.interval = root.restarting ? 300 : 10000; root.restarting = false; again.restart() }
+    onExited: { root.active = []; root.rawWait = []; root.orcaUp = false; root.applyWait(); again.interval = root.restarting ? 300 : 10000; root.restarting = false; again.restart() }
   }
   property bool restarting: false
   // It says something every 30 s at least; silent for longer, it hangs.
@@ -1083,7 +1148,7 @@ Item {
       root.demo = snapshot !== ""
       root.demoMusic = s && s.music || null
       if (root.demo) { film.take(Object.assign({}, film.none, s.live)); root.takeNews({ limits: s.limits, prs: s.prs, open: s.open }); root.take(s); return "ok" }
-      root.live = false; root.ended = null; calm.stop(); dropAnim.stop(); root.dropping = false
+      root.live = false; root.ended = null; calm.stop(); dropAnim.stop(); root.dropping = false; root.demoTools = null
       root.shown = null; root.pending = ({}); root.buffer = []; root.active = []; root.rawWait = []; root.applyWait()
       root.takeNews(root.lastNews)
       root.restarting = true
@@ -1099,6 +1164,8 @@ Item {
     function quiet(): string { root.toggleQuiet(); return root.quiet ? "on" : "off" }
     function before(): string { root.toggleLive(""); return root.shown ? root.shown.k : "" }
     function list(): string { root.toggleList(""); return root.shown ? root.shown.k : "" }
+    function limitsMode(): string { return root.limitsMode }
+    function toggleLimitsMode(): string { return root.toggleLimitsMode() }
     // The buttons of the rows, for trying them out: pin and snooze take a job's key.
     function pin(key: string): string { var j = root.busy.find(function(x) { return x.key === key }); if (j) root.pin(j); return root.pinKey }
     function snooze(key: string): string { var j = root.waiting(key); if (j) root.snooze(j); return root.waitText }
