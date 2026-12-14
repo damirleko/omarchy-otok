@@ -379,9 +379,13 @@ Item {
     function keepIn() { if (contentY > most) contentY = most; if (contentY < 0) contentY = 0 }
     onHeightChanged: keepIn()
     onContentHeightChanged: keepIn()
-    WheelHandler {
+    // Over the rows, but it takes no clicks and no hover, so those still reach the rows. A WheelHandler here got
+    // no wheel in the real shell (only in tests), so a MouseArea it is (Damir, 15.12.2026.: "scrol ne radi").
+    MouseArea {
       objectName: "listWheel"
-      target: null
+      parent: list
+      anchors.fill: parent
+      acceptedButtons: Qt.NoButton
       onWheel: function(e) {
         var dy = e.pixelDelta.y !== 0 ? e.pixelDelta.y : e.angleDelta.y / 2
         var next = Math.max(0, Math.min(list.most, list.contentY - dy))

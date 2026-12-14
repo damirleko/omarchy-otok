@@ -10,10 +10,15 @@ Item {
   required property var otok
   property real inset: Style.space(16)
   readonly property var player: otok.music
-  // The bar needs a length and a place in the track; Chrome sends none for a live stream.
-  readonly property bool timed: !!player && player.lengthSupported === true && player.positionSupported !== false && player.length > 0
+  // The bar needs a length and a place in the track; Chrome sends none for a live stream, or the greatest
+  // number it has (2 562 047 788 hours), so a "length" over a week is no length.
+  readonly property real longest: 7 * 24 * 3600
+  readonly property bool timed: !!player && player.lengthSupported === true && player.positionSupported !== false
+    && player.length > 0 && player.length < longest
+  // With no length but a place: only the time passed, left of the buttons (Damir, 15.12.2026.).
+  readonly property bool counting: !timed && !!player && player.positionSupported === true && player.length >= longest
   readonly property real length: timed ? player.length : 0
-  readonly property real position: timed ? Math.max(0, Math.min(player.position, player.length)) : 0
+  readonly property real position: timed ? Math.max(0, Math.min(player.position, player.length)) : counting ? Math.max(0, player.position) : 0
   // 192 -> "3:12", 3725 -> "1:02:05".
   function clock(seconds) {
     var t = Math.floor(Math.max(0, Number(seconds) || 0))
@@ -24,7 +29,7 @@ Item {
   // The player does not say where it is by itself: ask once a second, while it plays.
   Timer {
     interval: 1000; repeat: true; triggeredOnStart: true
-    running: row.visible && row.timed && !!row.player && row.player.isPlaying === true
+    running: row.visible && (row.timed || row.counting) && !!row.player && row.player.isPlaying === true
     onTriggered: if (row.player.positionChanged) row.player.positionChanged()
   }
   height: Math.max(Style.space(60), info.implicitHeight + Style.space(20))  // a long title takes a second line
@@ -74,10 +79,10 @@ Item {
       width: parent.width
       height: buttons.implicitHeight + Style.space(8)
       // Both sides as wide as the longest time, so the buttons stay in the middle and the digits do not twitch.
-      TextMetrics { id: widest; font.pixelSize: Style.font.caption; font.family: Style.font.family; text: row.clock(row.length) }
+      TextMetrics { id: widest; font.pixelSize: Style.font.caption; font.family: Style.font.family; text: row.clock(row.timed ? row.length : Math.max(row.position, 3599)) }
       Plain {
         objectName: "musicElapsed"
-        visible: row.timed
+        visible: row.timed || row.counting
         anchors { left: parent.left; verticalCenter: buttons.verticalCenter }
         width: widest.advanceWidth
         elide: Text.ElideNone
