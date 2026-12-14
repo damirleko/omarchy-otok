@@ -3,8 +3,8 @@ import Quickshell.Widgets
 import qs.Commons
 import qs.Commons as Commons
 
-// What plays, in the open island (Damir, 7.12.2026.). Under the title: the bar with the time, then the three buttons,
-// in the middle (M1, Damir, 14.12.2026.). A button the player does not offer stays, faint. No length, no bar.
+// What plays, in the open island (Damir, 7.12.2026.). Under the title: the bar, then the three buttons in the middle with the time passed on the left and the length on the right
+// (M1, Damir, 14.12.2026.). A button the player does not offer stays, faint. No length, no bar.
 Item {
   id: row
   required property var otok
@@ -56,13 +56,11 @@ Item {
       objectName: "musicBar"
       visible: row.timed
       width: parent.width
-      height: visible ? Style.space(18) : 0
-      // Wide enough for the longest time it will show, so the bar does not twitch as digits change.
-      TextMetrics { id: widest; font.pixelSize: Style.font.bodySmall; font.family: Style.font.family; text: row.clock(row.length) + " / " + row.clock(row.length) }
+      height: visible ? Style.space(10) : 0
       Rectangle {
         id: track
-        anchors { left: parent.left; right: time.left; rightMargin: Style.space(10); verticalCenter: parent.verticalCenter }
-        height: Style.space(3); radius: height / 2
+        anchors { left: parent.left; right: parent.right; bottom: parent.bottom }
+        height: Style.space(4); radius: height / 2
         color: Util.alpha(Commons.Color.popups.text, 0.18)
         Rectangle {
           width: row.length > 0 ? parent.width * row.position / row.length : 0
@@ -70,21 +68,23 @@ Item {
           color: Util.alpha(Commons.Color.popups.text, 0.85)
         }
       }
-      Plain {
-        id: time
-        objectName: "musicTime"
-        anchors { right: parent.right; verticalCenter: parent.verticalCenter }
-        width: widest.advanceWidth
-        horizontalAlignment: Text.AlignRight
-        elide: Text.ElideNone
-        font.pixelSize: Style.font.bodySmall
-        color: row.otok.dim(0.72)
-        text: row.clock(row.position) + " / " + row.clock(row.length)
-      }
     }
+    // M1: the time passed on the left, the whole length on the right, the three buttons between them.
     Item {
       width: parent.width
       height: buttons.implicitHeight + Style.space(8)
+      // Both sides as wide as the longest time, so the buttons stay in the middle and the digits do not twitch.
+      TextMetrics { id: widest; font.pixelSize: Style.font.caption; font.family: Style.font.family; text: row.clock(row.length) }
+      Plain {
+        objectName: "musicElapsed"
+        visible: row.timed
+        anchors { left: parent.left; verticalCenter: buttons.verticalCenter }
+        width: widest.advanceWidth
+        elide: Text.ElideNone
+        font.pixelSize: Style.font.caption
+        color: row.otok.dim(0.72)
+        text: row.clock(row.position)
+      }
       Row {
         id: buttons
         anchors { horizontalCenter: parent.horizontalCenter; bottom: parent.bottom }
@@ -92,6 +92,17 @@ Item {
         Key { objectName: "musicPrev"; text: "\u{F04AE}"; can: !!row.player && row.player.canGoPrevious === true; onClicked: row.player.previous() }
         Key { objectName: "musicPlay"; text: row.player && row.player.isPlaying ? "\u{F03E4}" : "\u{F040A}"; can: !!row.player && row.player.canTogglePlaying === true; onClicked: row.player.togglePlaying() }
         Key { objectName: "musicNext"; text: "\u{F04AD}"; can: !!row.player && row.player.canGoNext === true; onClicked: row.player.next() }
+      }
+      Plain {
+        objectName: "musicTotal"
+        visible: row.timed
+        anchors { right: parent.right; verticalCenter: buttons.verticalCenter }
+        width: widest.advanceWidth
+        horizontalAlignment: Text.AlignRight
+        elide: Text.ElideNone
+        font.pixelSize: Style.font.caption
+        color: row.otok.dim(0.72)
+        text: row.clock(row.length)
       }
     }
   }
@@ -101,7 +112,7 @@ Item {
     signal clicked()
     elide: Text.ElideNone
     font.pixelSize: Style.font.title
-    opacity: !can ? 0.25 : keyMouse.containsMouse ? 1 : 0.8
+    opacity: !can ? 0.35 : keyMouse.containsMouse ? 1 : 0.8
     MouseArea { id: keyMouse; enabled: key.can; anchors { fill: parent; margins: -Style.space(6) } hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: key.clicked() }
   }
 }
