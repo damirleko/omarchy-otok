@@ -6,6 +6,7 @@ import Quickshell.Services.Mpris
 import Quickshell.Wayland
 import qs.Commons
 import qs.Commons as Commons
+import "Notes.js" as N
 
 // What the island shows and when. One copy for all monitors: watch.py reports what
 // happens in Orca, Island.qml draws the open island, BarWidget.qml the small one.
@@ -27,8 +28,9 @@ Item {
   // The microphone and camera in use (Damir, 13.12.2026.); on a light theme darker, at least 3:1 on the capsule.
   readonly property color micColor: light ? "#C25A00" : "#F0A35E"
   readonly property color camColor: light ? "#2F8A3C" : "#7FD18B"
-  readonly property var holdMs: ({ start: 6000, pr: 7000, limit: 8000, alert: 10000, sum: 10000, list: 10000, live: 10000, all: 15000 })
-  readonly property var rank: ({ start: 1, pr: 3, limit: 4, alert: 5, sum: 5, list: 6, live: 6, all: 6 })
+  // A notification of the system: an ordinary one 8 s, an urgent one until it is closed (Damir, 14.12.2026.).
+  readonly property var holdMs: ({ start: 6000, pr: 7000, limit: 8000, note: 8000, alert: 10000, sum: 10000, list: 10000, live: 10000, all: 15000, urgent: 86400000 })
+  readonly property var rank: ({ start: 1, pr: 3, limit: 4, note: 4.5, alert: 5, sum: 5, list: 6, live: 6, all: 6, urgent: 7 })
 
   property var active: []
   property var wait: []       // needs Damir, until he clicks it or answers in Orca
@@ -43,10 +45,7 @@ Item {
   readonly property bool waitIsError: wait.length > 0 && wait.every(function(j) { return j.kind === "error" })
   readonly property color waitColor: waitIsError ? Commons.Color.urgent : attention
 
-  function plural(n, one, few, many) {
-    if (n % 10 === 1 && n % 100 !== 11) return one
-    return n % 10 > 1 && n % 10 < 5 && (n % 100 < 12 || n % 100 > 14) ? few : many
-  }
+  function plural(n, one, few, many) { return N.plural(n, one, few, many) }
   function needText(n) { return n + " te " + plural(n, "treba", "trebaju", "treba") }
   function doneTitle(jobs) {
     var n = jobs.length
@@ -173,11 +172,12 @@ Item {
     limitsModeTouched = true
     limitsMode = limitsUsed ? "left" : "used"
     if (!demo) {
-      prefsFile.setText(JSON.stringify({ limitsMode: limitsMode }))
+      savePrefs()
       sendLimitsMode()
     }
     return limitsMode
   }
+  function savePrefs() { prefsFile.setText(JSON.stringify({ limitsMode: limitsMode, quiet: hushed })) }
   function sendLimitsMode() {
     if (news.running && (prefsReady || limitsModeTouched)) news.write("mode " + limitsMode + "\n")
   }
@@ -189,10 +189,10 @@ Item {
     printErrors: false
     onLoaded: {
       root.prefsReady = true
-      if (root.limitsModeTouched) return
       try {
         var d = JSON.parse(text())
-        if (d && (d.limitsMode === "left" || d.limitsMode === "used")) {
+        if (d && d.quiet === true && !root.hushTouched) root.hushed = true
+        if (d && !root.limitsModeTouched && (d.limitsMode === "left" || d.limitsMode === "used")) {
           root.limitsMode = d.limitsMode
           root.sendLimitsMode()
         }
@@ -233,7 +233,7 @@ Item {
   property bool filmHidden: false
   readonly property bool filmBlinks: filmRest.running
   onFilmingChanged: {
-    if (!filming) { filmBack(); return }
+    if (!filming) { filmBack(); later(0); return }  // Ne ometaj may stay on: what a recording held opens now
     useBack()
     var name = Hyprland.focusedMonitor ? Hyprland.focusedMonitor.name : ""
     // Not for one that has run for long, when the bar starts anew.
@@ -539,6 +539,10 @@ Item {
   function opened() { opening = false }
   // A closed island has no field to type in, so it must not keep the keyboard either.
   onShownChanged: {
+    // A notification's card that went without a click or ×: its sender hears it expired (2), and a transient one is let go (3).
+    var left = noteOn
+    noteOn = shown && isNoteKind(shown.k) ? shown.jobs[0] : null  // not isNote: its binding may lag here
+    if (left && !(noteOn && noteOn.key === left.key)) { if (noteStays(left)) noteBack(left); else quietLet(left.notes) }  // a summary lets go of all it counted
     if (shown) { filmBack(); dropAbort(); useBack(); if (!looking) { live = false; calm.stop() }; return }
     if (ended) rest.restart()
     looking = onMini = opening = hovered = false
@@ -549,7 +553,7 @@ Item {
     idle.stop()
     leftField.stop()
     unpeek()
-    if (pending.done || pending.start) later(0)
+    if (pending.done || pending.start || pending.note || pending.urgent || pending.alert || pending.sum || pending.limit || pending.pr) later(0)
   }
   // What waits opens a moment later, so that whoever closes this one does not close that too.
   function close() { soft = false; shown = null; hovered = false; later(0) }
@@ -557,7 +561,8 @@ Item {
   property bool soft: false
   // Its last row is gone.
   function closeEmpty() {
-    if (shown && (shown.k === "alert" ? !wait.length : shown.k === "live" ? !film.some : shown.k === "list" && !(looking ? listRows().length : hasList))) close()
+    if (shown && (shown.k === "alert" ? !wait.length : shown.k === "live" ? !film.some : isNote ? !shown.jobs[0].notes.length
+        : shown.k === "list" && !(looking ? listRows().length : hasList))) close()
   }
   function queue(events) {
     // What Damir looks at just ended: its row says so, and that is enough.
@@ -634,7 +639,7 @@ Item {
     target: Hyprland
     function onRawEvent(event) { if (event.name === "fullscreen") Hyprland.refreshToplevels() }
   }
-  onCoveredChanged: { if (covered) { dropAbort(); useBack() } notifyDone(); pump() }
+  onCoveredChanged: { if (covered) { dropAbort(); useBack() } notifyDone(!covered); pump() }
   onHeldChanged: {
     if (typingKey !== "" || keys) { if (held) leftField.stop(); else leftField.restart(); return }
     if (!shown) return
@@ -645,26 +650,63 @@ Item {
   Timer { id: pumpTimer; onTriggered: root.pump() }
   function later(ms) { pumpTimer.interval = Math.max(20, ms); pumpTimer.restart() }
 
+  readonly property var noteKinds: ["note", "urgent"]  // the queues and cards of notifications
+  function isNoteKind(k) { return noteKinds.indexOf(k) >= 0 }
+  // A sticky one that had its turn and waits to come back (noteBack).
+  function waitsAgain(g) { return g.back === true && N.isSticky(g) }
+  // The jobs of a queue that open now: of the notifications one app's card at a time, the others wait their turn.
+  function takeQueued(p, k) {
+    var next = p[k].jobs
+    // A sticky one that had its turn comes after the new ones.
+    if (k === "note") next = next.filter(function(g) { return !waitsAgain(g) }).concat(next.filter(waitsAgain))
+    if (isNoteKind(k) && next.length > 1) { p[k] = { jobs: next.slice(1), at: p[k].at }; return next.slice(0, 1) }
+    delete p[k]
+    return next
+  }
   function pump() {
     pumpTimer.stop()
     var now = Date.now(), p = Object.assign({}, pending)
     if (covered) {
       // Nothing opens. What needs Damir waits for the end of fullscreen.
       delete p.start; delete p.done
+      // An urgent notification shows over fullscreen, as Omarchy's did; never over the lock, where it waits.
+      if (shown && shown.k === "urgent" && !locked) { pending = p; return }
       pending = p
       soft = false
       shown = null
+      if (p.urgent && !locked) {
+        var first = takeQueued(p, "urgent")
+        pending = p
+        open("urgent", first)
+      }
       return
     }
     if ((held || typingKey !== "" || keys) && shown) return
     if (quiet) { delete p.start; delete p.done }
-    if (p.start && now - p.start.at > 6000) delete p.start
+    // A sticky card stands until Damir closes it, but after its 8 s it lets by whatever waits (as an urgent one lets
+    // a question) and comes back after it. A start that came meanwhile waits for that.
+    var sticky = !!shown && shown.k === "note" && N.isSticky(shown.jobs[0])
+    if (p.start && now - p.start.at > (sticky ? noteTime(shown.jobs[0]) + 1000 : 6000)) delete p.start
     if (p.done && now - p.done.at > 20000) delete p.done
     if (p.alert && wait.length === 0) delete p.alert
+    // A notification that waited a minute (fullscreen, the calendar) is only in the history.
+    if (p.note) {
+      var fresh = p.note.jobs.filter(function(g) { return g.sum || N.isSticky(g) || now - g.notes[0].at < 60000 })
+      p.note.jobs.filter(function(g) { return fresh.indexOf(g) < 0 }).forEach(function(g) { quietLet(g.notes) })
+      if (fresh.length) p.note = { jobs: fresh, at: p.note.at }; else delete p.note
+    }
     pending = p
-    if (calendar && !shown) { if (p.start || p.done) later(1000); return }
+    if (calendar && !shown) { if (p.start || p.done || p.note || p.urgent) later(1000); return }
     var screen = dropScreen()
-    var k = quiet ? "" : p.sum ? "sum" : p.alert ? "alert" : p.limit ? "limit" : p.pr ? "pr" : p.start && screen === "" && !nudged.running ? "start" : ""
+    // An urgent notification goes through Ne ometaj and before all that waits (5A).
+    // A question of an agent goes through it too and over even that (Damir, 14.12.2026.); the urgent one comes back
+    // after it. Only a screen recording holds it.
+    var again = !!p.note && p.note.jobs.every(waitsAgain)  // only sticky ones that had their turn: after all the rest
+    var k = !filming && p.alert ? "alert" : p.urgent ? "urgent" : quiet ? "" : p.sum ? "sum" : p.note && !again ? "note" : p.limit ? "limit" : p.pr ? "pr" : p.start && screen === "" && !nudged.running ? "start" : ""
+    var drops = !!p.done || (!!p.start && screen !== "")
+    if (!k && again && !quiet && !drops && !dropping) {
+      if (nudged.running) later(300); else k = "note"
+    }
     if (p.done && !shown && screen === "") { nudge(p.done.jobs); delete p.done; pending = p }  // no drop: a mark in the capsule
     else if ((p.done || p.start) && !shown && !k && screen !== "") {
       // The drop comes once nothing is open over the capsule, nothing waits to open, and the last one is home.
@@ -679,11 +721,18 @@ Item {
         if (nextJob) drop(nextJob, kind, screen)
       }
     }
-    if (shown) {
-      var age = now - since, higher = k !== "" && rank[k] >= rank[shown.k]
-      if (!(k && (age >= hold || (higher && age >= 2500)))) {
-        if (age < hold) { later(higher && age < 2500 ? 2500 - age : hold - age); return }
+    // An urgent card goes at once for a question, and waits first in its queue (noteBack).
+    if (shown && !(shown.k === "urgent" && k === "alert")) {
+      // Notifications of other apps wait for each other, one after the other (2A); an urgent one waits for the question.
+      var age = now - since, higher = k !== "" && rank[k] >= rank[shown.k] && !(k === shown.k && isNoteKind(k))
+          && !(k === "urgent" && shown.k === "alert") && !(k === "note" && again)
+          // One that came back waits until Damir is done with what he opened over it.
+          && !(k === "urgent" && byHand.indexOf(shown.k) >= 0 && p.urgent.jobs.some(function(g) { return g.back }))
+      var until = sticky && (k || drops) ? noteTime(shown.jobs[0]) : hold
+      if (!(k && (age >= until || (higher && age >= 2500)))) {
+        if (age < until) { later(higher && age < 2500 ? 2500 - age : until - age); return }
         var was = shown.k
+        if (sticky && p.start) p.start = { jobs: p.start.jobs, at: now }
         shown = null
         if (was === "alert" || was === "sum") notify()
         return
@@ -691,21 +740,21 @@ Item {
       if (shown.k === "alert" && k !== "alert") notify()
     }
     if (!k) return
-    var next = p[k].jobs
-    delete p[k]
+    var next = takeQueued(p, k)
     pending = p
     open(k, next)
   }
   function open(k, jobs, screenName) {
     if (k !== "list") { looking = false; lookJob = null }
-    if (k === "all") tell("poke")
+    if (k === "all") { tell("poke"); noteBox.prune() }
     if (!shown) at = screenName || (Hyprland.focusedMonitor || Quickshell.screens[0] || { name: "" }).name
     since = Date.now()
     soft = byHand.indexOf(k) < 0
     setEnded(k, jobs)
-    hold = jobs.some(function(j) { return j.critical }) ? holdMs.alert : holdMs[k] + (jobs.length > 1 ? 1000 : 0)
+    hold = jobs.some(function(j) { return j.critical }) ? holdMs.alert : k === "note" ? noteHold(jobs[0]) : holdMs[k] + (jobs.length > 1 ? 1000 : 0)
     shown = { k: k, jobs: jobs }
-    later(hold)
+    // A sticky one's hold is a day: with something already waiting, pump() looks at once how long it really stays.
+    later(k === "note" && N.isSticky(jobs[0]) ? 0 : hold)
     popAnswers()
   }
 
@@ -814,7 +863,8 @@ Item {
   onTypedChanged: if (typingKey !== "") idle.restart()
   Timer { id: idle; interval: root.keys ? 60000 : 30000; onTriggered: root.giveUp() }
   Timer { id: leftField; interval: 2500; onTriggered: if (!root.held && (root.typingKey === "" || root.typed.trim() === "")) root.giveUp() }
-  function giveUp() { if (keys) close(); else stopTyping() }
+  // On a notification's card Esc only gives the keyboard back; the card goes on as before.
+  function giveUp() { if (keys && isNote) { keys = false; later(0) } else if (keys) close(); else stopTyping() }
   // Esc in a field, the same in both: words are given up first, an empty field closes the island.
   function leaveField(text) { if (keys || String(text).trim() === "") close(); else stopTyping() }
   function stopTyping() {
@@ -909,6 +959,7 @@ Item {
   }
   // Number n of what the question offers; the one after the answers is for his own words.
   function pick(n) {
+    if (keys && isNote) { noteKey(n); return }
     if (!asked || ["sending", "sent"].indexOf(replies[asked.key]) >= 0 || typingKey !== "" || Date.now() - replyAt < 400) return  // not a key meant for the one before
     var o = asked.options || []
     if (n <= o.length) answer(asked, o[n - 1]); else if (n === o.length + 1) startTyping(asked)
@@ -1043,16 +1094,18 @@ Item {
   // The date on the clock written another way.
   readonly property var clock: { var m = minis.find(function(m) { return m.clock && m.clock.cycleFormat }); return m ? m.clock : null }
 
-  // ---- "Ne ometaj 1 h": nothing opens by itself, the small island goes on (Damir, 7.12.2026.)
+  // ---- "Ne ometaj": notifications, limits and pull requests do not open by themselves, a question of an agent does
+  // (Damir, 14.12.2026.); the small island goes on (Damir, 7.12.2026.)
 
-  // What needs Damir, a limit or a pull request opens when it ends.
-  property double quietUntil: 0
-  readonly property bool timed: quietUntil > 0
-  readonly property bool quiet: timed || filming
-  Timer { id: quietEnd; interval: 3600000; onTriggered: root.quietUntil = 0 }
+  // They open when it ends. Only Damir ends it, also after a restart of the
+  // shell (Damir, 14.12.2026.; prefs.json).
+  property bool hushed: false
+  property bool hushTouched: false  // clicked before the saved one was read
+  readonly property bool quiet: hushed || filming
   function toggleQuiet() {
-    if (timed) { quietEnd.stop(); quietUntil = 0 }
-    else { now = Date.now(); quietUntil = now + quietEnd.interval; quietEnd.restart() }  // or its button says 61 min
+    hushTouched = true
+    hushed = !hushed
+    if (!demo) savePrefs()
   }
   // When it ends, one card tells what happened meanwhile.
   property var missed: []  // what was done
@@ -1060,13 +1113,238 @@ Item {
     if (!quiet) {
       var p = Object.assign({}, pending), asks = p.alert ? wait.filter(function(j) { return p.alert.jobs.some(function(a) { return a.key === j.key }) }) : []
       if (missed.length) { delete p.alert; add(p, "sum", asks.concat(missed), Date.now()); pending = p }
+      // What came meanwhile: one card that says it (4A), before the notifications that wait.
+      if (notesMissed.length) {
+        var sum = { key: "sum", sum: true, urgent: false, notes: notesMissed.slice().reverse() }
+        p.note = { jobs: [sum].concat(p.note ? p.note.jobs : []), at: Date.now() }
+        pending = p
+      }
     }
     missed = []
+    notesMissed = []
+    quietAge.stop()
     pump()
   }
   function sumTitle(jobs) {
     var done = jobs.filter(function(j) { return j.ms !== undefined }).length, ask = jobs.length - done
     return done + " " + plural(done, "gotov", "gotova", "gotovih") + (ask ? ", " + ask + " te " + plural(ask, "pita", "pitaju", "pita") : "")
+  }
+
+  // ---- the notifications of the system (Notes.qml; Damir, 14.12.2026., stavka 292, sve opcije A)
+
+  // A card of its own (NoteCard.qml): one app's notification, or its conversation's several (2A); an urgent one has a red
+  // line and stays until it is closed (5A). While quiet they go to the history and the moon counts them (4A).
+  Notes {
+    id: noteBox
+    demo: root.demo
+    onCame: function(note) { root.noteCame(note) }
+    onChanged: function(note) { root.noteChanged(note) }
+    onGone: function(id) { root.noteGone(id) }
+    onForgot: function(ids) { root.noteForgot(ids) }
+  }
+  readonly property var notes: noteBox
+  property var notesMissed: []  // what came while quiet
+  readonly property bool isNote: !!shown && isNoteKind(shown.k)
+  function noteCame(note) {
+    var urgent = note.urgency === N.CRITICAL
+    // A replaced one is counted once.
+    var others = notesMissed.filter(function(n) { return n.id !== note.id })
+    if (!urgent && quiet) {
+      var all = others.concat([note])
+      quietLet(all.slice(0, -N.MOST))
+      notesMissed = all.slice(-N.MOST)
+      quietExpire()
+      return
+    }
+    notesMissed = others
+    var k = urgent ? "urgent" : "note"
+    // The card of its conversation takes it in place, with no new drop, and stays 8 s more.
+    var g = isNote ? shown.jobs[0] : null
+    if (g && !g.sum && g.key === note.group && (shown.k === k || urgent)) {
+      var joined = N.join(g, note)
+      var age = Date.now() - since
+      shown = { k: joined.urgent ? "urgent" : "note", jobs: [joined] }
+      hold = joined.urgent ? holdMs.urgent : Math.max(hold, age + noteHold(joined))
+      if (!held && typingKey === "" && !keys) later(N.isSticky(joined) ? 0 : hold - age)
+      return
+    }
+    var p = Object.assign({}, pending), list = p[k] ? p[k].jobs.slice() : []
+    var at = list.findIndex(function(x) { return !x.sum && x.key === note.group })
+    if (at >= 0) list[at] = N.join(list[at], note); else list.push(N.join(null, note))
+    p[k] = { jobs: list.slice(-20), at: Date.now() }
+    pending = p
+    pump()
+  }
+  property var noteOn: null  // the group on the card, to know when it goes
+  // 8 s, or longer when the sender asks (expire_timeout), up to 30 s as Omarchy; urgent and sticky ones stay.
+  function noteTime(g) {
+    var asked = Math.max.apply(null, [0].concat(g.notes.map(function(n) { return n.expire || 0 })))
+    return Math.min(30000, Math.max(holdMs.note, asked))
+  }
+  function noteHold(g) { return N.isSticky(g) ? holdMs.urgent : noteTime(g) }
+  // Urgent and sticky ones are gone only by Damir or their sender.
+  function noteStays(g) { return !g.sum && g.notes.length > 0 && (g.urgent || N.isSticky(g)) }
+  // One of those left the screen by itself (the overview, a question, the lock, its turn): back in its queue, the
+  // urgent first, the sticky last. `pending` is changed in place: pump() may hold it right now.
+  function noteBack(g) {
+    var k = g.urgent ? "urgent" : "note", list = pending[k] ? pending[k].jobs.slice() : []
+    var at = list.findIndex(function(x) { return !x.sum && x.key === g.key }), notes = g.notes
+    if (at >= 0) {
+      notes = list[at].notes.concat(g.notes.filter(function(n) { return !noteHas(list[at], n.id) }))
+      list.splice(at, 1)
+    }
+    var back = { key: g.key, urgent: g.urgent, back: true, notes: notes }
+    if (g.urgent) list.unshift(back); else list.push(back)
+    pending[k] = { jobs: list, at: Date.now() }
+  }
+  // Their senders hear they expired, and the transient ones are let go; sticky ones never expire.
+  function quietLet(list) { list.forEach(function(n) { if (!n.sticky) noteBox.expire(n.id) }) }
+  // While quiet each one expires when its card would have gone.
+  readonly property alias quietAge: quietAge
+  Timer { id: quietAge; onTriggered: root.quietExpire() }
+  function quietExpire() {
+    var t = Date.now(), next = 0
+    notesMissed.forEach(function(n) {
+      if (n.sticky || !noteBox.refs[n.id]) return
+      var due = n.at + noteTime({ notes: [n] })
+      if (due <= t) noteBox.expire(n.id); else next = next ? Math.min(next, due) : due
+    })
+    if (next) { quietAge.interval = next - t; quietAge.restart() }
+  }
+  // Each group that has it, on the card and waiting: changed, or without it.
+  function noteEach(change) {
+    var p = Object.assign({}, pending)
+    noteKinds.forEach(function(k) {
+      if (!p[k]) return
+      var list = p[k].jobs.map(change).filter(function(g) { return g.notes.length })
+      if (list.length) p[k] = { jobs: list, at: p[k].at }; else delete p[k]
+    })
+    pending = p
+    if (isNote) {
+      var g = change(shown.jobs[0])
+      if (g !== shown.jobs[0]) shown = { k: shown.k, jobs: [g] }
+    }
+    closeEmpty()
+  }
+  function noteHas(g, id) { return g.notes.some(function(n) { return n.id === id }) }
+  // Replaced (replaces_id): in place on the card or in the queue; otherwise it comes as new, a card of its own, or the
+  // moon counts it while it is quiet (1).
+  function noteChanged(note) {
+    var has = function(g) { return noteHas(g, note.id) }
+    var there = (isNote && has(shown.jobs[0])) || noteKinds.some(function(k) { return !!pending[k] && pending[k].jobs.some(has) })
+    if (!there) { noteCame(note); return }
+    var sticky = isNote && N.isSticky(shown.jobs[0])
+    noteEach(function(g) {
+      return has(g) ? Object.assign({}, g, { notes: g.notes.map(function(n) { return n.id === note.id ? note : n }) }) : g
+    })
+    // It became sticky, or stopped being: the card stays accordingly.
+    if (isNote && shown.k === "note" && N.isSticky(shown.jobs[0]) !== sticky) { hold = Date.now() - since + noteHold(shown.jobs[0]); later(0) }
+  }
+  // The sender withdrew it: it leaves the card; the history keeps it.
+  function noteGone(id) {
+    noteEach(function(g) {
+      return noteHas(g, id) ? Object.assign({}, g, { notes: g.notes.filter(function(n) { return n.id !== id }) }) : g
+    })
+  }
+  // Removed from the history: off the card and the queue too.
+  function noteForgot(ids) {
+    notesMissed = notesMissed.filter(function(n) { return ids.indexOf(n.id) < 0 })
+    ids.forEach(noteGone)
+  }
+  // The senders of a group hear it was dismissed; what a summary counted was never dismissed, it expires.
+  function noteRelease(g) {
+    if (g.sum) quietLet(g.notes)
+    else if (!demo) g.notes.forEach(function(n) { noteBox.release(n.id, true) })
+  }
+  function onCard(group) { return isNote && shown.jobs[0].key === group.key }
+  // × on the card: it goes, and its sender hears it was dismissed; the history keeps it.
+  function noteClose(group) {
+    noteRelease(group)
+    if (onCard(group)) { noteOn = null; close() }  // closed by Damir: it does not come back
+  }
+  // The card's own action: what came while quiet is in the overview, otherwise a click on the notification.
+  function noteMain(g) { if (g.sum) toggleAll(""); else noteOpen(g) }
+  // A click on it, or a button of the sender: done with, so its group leaves the history too.
+  function noteOpen(group) {
+    noteBox.open(group.notes[0])
+    noteDone(group)
+  }
+  function noteAct(group, action) {
+    var note = group.notes[0]
+    if (action.indexOf(N.EXEC) === 0) noteBox.run(note.execActions[Number(action.slice(1))].argv)
+    else if (!noteBox.invoke(note.id, action) && !demo) noteBox.open(note)
+    noteDone(group)
+  }
+  // Then the card or the overview closes, as after a click on any row.
+  function noteDone(group) {
+    if (onCard(group)) noteOn = null
+    noteBox.forget(group.notes.map(function(n) { return n.id }))
+    close()
+  }
+  // ---- SUPER + comma (Damir, 14.12.2026.): what Omarchy's keys did for its notifications, on the island's card.
+  // ~/.config/hypr/bindings.lua sends them here once the island receives the notifications (tipke-obavijesti.lua).
+
+  // Its buttons as the card shows them: the sender's, or else "Otvori".
+  function noteButtons(g) { return g.sum ? [] : N.buttons(g.notes[0]) }
+  // With a button, as Omarchy: the keyboard on the card (its number presses it, Enter is the click), nothing of the
+  // sender's runs by itself. Without one it is a click; a summary opens the overview.
+  function noteActKey() {
+    if (!isNote) return "none"
+    var g = shown.jobs[0], b = noteButtons(g)
+    if (b.length) return noteKeys()
+    noteMain(g)
+    return "ok"
+  }
+  // The keyboard on the card, or back; Esc, a choice, or a minute without keys give it back (as SUPER + P).
+  function noteKeys() {
+    if (!isNote) return "none"
+    if (keys) { keys = false; idle.stop(); later(0); return "off" }
+    keys = true
+    idle.restart()
+    return "on"
+  }
+  // A key on the card: its number presses that button, Enter opens it, Delete closes it.
+  function noteKey(n) {
+    if (!isNote) return
+    var g = shown.jobs[0], b = noteButtons(g)
+    if (n === "open") noteMain(g)
+    else if (n === "close") noteClose(g)
+    else {
+      var list = b.length ? b : [null]  // as the card numbers them: its buttons, or the one "Otvori" / "Pogledaj"
+      if (n < 1 || n > list.length) return
+      if (list[n - 1]) noteAct(g, list[n - 1].id); else noteMain(g)
+    }
+  }
+  function noteDismissOne() {
+    if (!isNote) return "none"
+    noteClose(shown.jobs[0])
+    return "ok"
+  }
+  // The card and all that waits; the history stays.
+  function noteDismissAll() {
+    var p = Object.assign({}, pending), groups = []
+    noteKinds.forEach(function(k) { if (p[k]) groups = groups.concat(p[k].jobs); delete p[k] })
+    pending = p
+    groups.forEach(noteRelease)
+    if (isNote) noteClose(shown.jobs[0])
+    return "ok"
+  }
+  // The history is the part "Obavijesti" of the overview.
+  function noteHistory() {
+    if (!shown || shown.k !== "all") toggleAll("")
+    return shown && shown.k === "all" ? "ok" : "none"
+  }
+
+  // The moon before the clock while it is quiet, and its words under the mouse (4A).
+  property string quietTipAt: ""
+  property point quietTipSpot: Qt.point(0, 0)
+  function quietTip(name, on, box) {
+    if (on && hushed) { quietTipSpot = Qt.point(box.x, box.y + box.height); quietTipAt = name }
+    else if (quietTipAt === name) quietTipAt = ""
+  }
+  onHushedChanged: if (!hushed) quietTipAt = ""
+  function quietText() {
+    return "Ne ometaj" + (notesMissed.length ? " · " + N.waiting(notesMissed.length) : "")
   }
 
   function go(job) {
@@ -1079,19 +1357,25 @@ Item {
   // A notification only once the island closed on something still not clicked.
   function notify() {
     var fresh = wait.filter(function(j) { return !root.told[j.key] && root.away(j) })
-    if (!fresh.length || demo || quiet) return
+    if (!fresh.length || demo || filming) return
     var t = {}
     wait.forEach(function(j) { t[j.key] = true })
     told = t
     var j = fresh[fresh.length - 1], many = fresh.length > 1
+    // While the island receives the notifications itself, no banner in the corner (stavka 292): the card once more.
+    // Later: pump() is in the middle of its own copy of `pending`, and would write it back over this.
+    if (notes.owns) { Qt.callLater(function() { var p = Object.assign({}, root.pending); root.add(p, "alert", fresh, Date.now()); root.pending = p; root.pump() }); return }
     banner(many ? needText(fresh.length) : alertTitle(j), fresh, j.text)
   }
   // One for what is finished too (Damir, 6.12.2026.), after fullscreen if that is on.
   property var finished: []
-  function notifyDone() {
+  // `after`: fullscreen just ended. What finished meanwhile had no drop, so then the island says it on a card when it
+  // receives the notifications itself (5); otherwise the drop already did.
+  function notifyDone(after) {
     if (quiet) finished = []
     if (covered || !finished.length) return
-    banner(doneTitle(finished), finished, doneText(finished[0]))
+    if (!notes.owns) banner(doneTitle(finished), finished, doneText(finished[0]))
+    else if (after) { var p = Object.assign({}, pending); add(p, "sum", finished, Date.now()); pending = p }
     finished = []
   }
   function banner(title, jobs, text) {
@@ -1150,6 +1434,7 @@ Item {
       if (root.demo) { film.take(Object.assign({}, film.none, s.live)); root.takeNews({ limits: s.limits, prs: s.prs, open: s.open }); root.take(s); return "ok" }
       root.live = false; root.ended = null; calm.stop(); dropAnim.stop(); root.dropping = false; root.demoTools = null
       root.shown = null; root.pending = ({}); root.buffer = []; root.active = []; root.rawWait = []; root.applyWait()
+      root.notesMissed = []; root.notes.history = root.notes.history.filter(function(n) { return !n.demo })
       root.takeNews(root.lastNews)
       root.restarting = true
       watcher.running = false
@@ -1162,6 +1447,12 @@ Item {
     function all(): string { root.toggleAll(""); return root.shown ? root.shown.k : "" }
     function keys(): string { root.toggleKeys(); return root.keys ? "on" : "off" }
     function quiet(): string { root.toggleQuiet(); return root.quiet ? "on" : "off" }
+    // SUPER + comma and its friends (tipke-obavijesti.lua), the same as omarchy-shell notifications act/dismissOne/…
+    function noteAct(): string { return root.noteActKey() }
+    function noteDismissOne(): string { return root.noteDismissOne() }
+    function noteDismissAll(): string { return root.noteDismissAll() }
+    function noteKeyboard(): string { return root.noteKeys() }
+    function noteHistory(): string { return root.noteHistory() }
     function before(): string { root.toggleLive(""); return root.shown ? root.shown.k : "" }
     function list(): string { root.toggleList(""); return root.shown ? root.shown.k : "" }
     function limitsMode(): string { return root.limitsMode }
@@ -1172,6 +1463,21 @@ Item {
     // As if something new came, for a picture of the stretched small island.
     function stretch(): string { root.live = true; calm.restart(); return "ok" }
     function allRead(): string { root.settleAll(); return root.waitText }
+    // A made-up notification, only in demo: '{"app":"Signal","summary":"Marko","body":"…","urgency":2,"actions":[["reply","Odgovori"]]}'.
+    function note(json: string): string {
+      if (!root.demo) return "samo u demo načinu"
+      var d = null
+      try { d = JSON.parse(json) } catch (e) { return "nije JSON" }
+      var n = { appName: d.app || "", summary: d.summary || "", body: d.body || "", appIcon: d.icon || "", desktopEntry: d.entry || "",
+        urgency: d.urgency === undefined ? 1 : d.urgency, hints: {}, dismiss: function() {},
+        actions: (d.actions || []).map(function(a) { return { identifier: String(a[0]), text: String(a[1] || a[0]), invoke: function() {} } }) }
+      var made = root.notes.receive(n)
+      return made ? made.id : ""
+    }
+    function notes(): string {
+      return JSON.stringify({ owns: root.notes.owns, history: root.notes.history.length, groups: root.notes.groups.length, missed: root.notesMissed.length,
+        card: root.isNote ? root.shown.k + ":" + root.shown.jobs[0].notes.length : "" })
+    }
     function reply(key: string): string { var j = root.waiting(key); if (j) root.startReply(j); return root.replyKey }
     function write(key: string): string { var j = root.waiting(key); if (j) root.startTyping(j); return root.typingKey }
     function answer(key: string, text: string): string { var j = root.waiting(key); if (j) root.answer(j, text); return root.replies[key] || "" }

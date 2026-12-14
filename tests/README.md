@@ -14,6 +14,9 @@ python3 -m unittest discover -s tests -v
 QML_XHR_ALLOW_FILE_READ=1 QT_QPA_PLATFORM=offscreen \
   /usr/lib/qt6/bin/qmltestrunner -import tests/mock_qs -input tests/tst_poliranje.qml
 QT_QPA_PLATFORM=offscreen /usr/lib/qt6/bin/qmltestrunner -input tests/tst_ampicon.qml
+/usr/lib/qt6/bin/qmllint Notes.qml NoteCard.qml Island.qml LiveFace.qml BarWidget.qml UseTip.qml
+QML_XHR_ALLOW_FILE_READ=1 QT_QPA_PLATFORM=offscreen \
+  /usr/lib/qt6/bin/qmltestrunner -import tests/mock_qs -input tests/tst_obavijesti.qml
 ```
 
 Za žive snimke na traci (samo kad se testira na aktivnom Omarchy shellu):
@@ -30,6 +33,12 @@ python3 -I tests/snimke.py
   adrese chatova, poslovi botova i radnika, događaji počeo/gotov/treba te/greška, transkript, Amp tempo (8 / 60 / 300 s).
 - `test_news.py`: news.py: limiti, upozorenje na 80 % i 95 % jednom, PR provjere.
 - `tst_poliranje.qml`: offscreen Qt6 QML testovi za pregled (`Overview.qml`: 5 brzih ikona, Orbovi/Runner, `first`, sklopljeni limiti), `LimitsRow.qml` (`+N` oznaka i fallback), `Music.qml` (`ClippingRectangle`), `IslandRow.qml` i `Service.qml` (brze radnje, red čekanja kapljica).
+- `tst_obavijesti.qml`: obavijesti sustava (stavka 292): primanje (riječi, gumbi, hitnost, replaces_id, povlačenje,
+  notify.sh se odbacuje), grupe po aplikaciji i razgovoru, povijest (50, samo danas, datoteka), kartica (gumbi odmah,
+  „Otvori” bez radnji, „3 poruke” i „Još 2”), red čekanja u Service.qml, hitna kroz Ne ometaj, mjesec s brojem i dio
+  „Obavijesti” u pregledu; Omarchyjevi hintovi --exec, --action i --sticky (spremljena povijest ništa ne pokreće); istek i zamjene u tišini; hitna se vrati nakon pregleda; Ne ometaj traje dok se ne isključi, i nakon ponovnog pokretanja shella, a pitanja agenata prolaze kroz njega; pitanje agenta preko hitne; tipke SUPER + zarez (IPC `otok note*`, pripremljene u
+  `tipke-obavijesti.lua`, primjenjuju se ručno zajedno s isključivanjem `omarchy.notifications`). Pravi poslužitelj se ne pokreće: `tests/mock_qs/Quickshell/Services/Notifications` ne uzima
+  `org.freedesktop.Notifications`.
 - `tst_ampicon.qml`: `AmpIcon.js` daje iste crte i boje kao Ampove funkcije (`ampicon_expected.js`, Amp 13.12.2026.). Ako Amp promijeni ikone, ovaj test to ne vidi: usporedba je s tada spremljenim vrijednostima.
 - `snimke.py`: svako stanje otoka s izmišljenim podacima; spremi slike u `tests/snimke/<vrijeme>/` i vraća otok Orci (`otok demo ''`).
 

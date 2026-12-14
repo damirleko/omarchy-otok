@@ -159,6 +159,9 @@ BarWidget {
     divider: root.withClock
     micColor: root.otok ? root.otok.micColor : "transparent"
     camColor: root.otok ? root.otok.camColor : "transparent"
+    hush: !!root.otok && root.otok.hushed
+    missed: root.otok ? root.otok.notesMissed.length : 0
+    soft: root.otok ? root.otok.dim(0.6) : Commons.Color.popups.text
   }
   // The mouse on the sign of the microphone or camera says who uses it, under it.
   readonly property bool onUse: useHit.hovered
@@ -195,10 +198,15 @@ BarWidget {
     onPress: function(button) {
       if (!root.otok) return
       root.bump()
-      if (button === Qt.RightButton) root.otok.toggleAll(root.screenName, hovered)
+      // With only the moon there, what is quiet is in the overview.
+      if (button === Qt.RightButton || !root.otok.film.some) root.otok.toggleAll(root.screenName, hovered)
       else root.otok.toggleLive(root.screenName, hovered)
     }
-    onHover: if (!hovered && root.otok) root.otok.unlook()
+    onHover: {
+      if (!root.otok) return
+      root.otok.quietTip(root.screenName, hovered, root.box())
+      if (!hovered) root.otok.unlook()
+    }
   }
   // The sign does nothing on a click, so it has no hand and is not among the bar's targets; the right
   // click opens the overview, as on the rest of the capsule.

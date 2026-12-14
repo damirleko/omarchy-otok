@@ -25,6 +25,8 @@ PanelWindow {
   property bool limited: false  // and the limits come after them
   property bool all: false  // the overview
   property bool before: false  // the recording and reminders
+  property bool noting: false  // a notification of the system (NoteCard.qml)
+  property var noteGroup: null  // kept while closing, as the rows are
   property var mini: null  // the clock's capsule on this screen
   property bool drips: false  // it comes out of the clock's capsule
   property real flow: 0  // how far: 0 in the capsule, 800 the card
@@ -38,13 +40,15 @@ PanelWindow {
   function measure() {
     if (otok.hovered && out) return
     var m = limitsRow.visible ? limitsRow.wanted : 0
+    if (noteCard.item) m = Math.max(m, noteCard.item.wanted)
     for (var i = 0; i < list.count; i++) { var r = list.itemAt(i); if (r) m = Math.max(m, r.wanted) }
     widest = Math.max(widest, Math.ceil(m))
   }
 
   readonly property string lead: rows.length ? rows[0].kind : ""
   readonly property bool asks: lead === "need" || lead === "error" || (lead === "sum" && rows[0].jobs[0].ms === undefined)
-  readonly property bool alarm: asks || lead === "prfail" || (lead === "limit" && rows[0].jobs[0].critical === true)
+  readonly property bool urgentNote: noting && !!noteGroup && noteGroup.urgent === true
+  readonly property bool alarm: asks || urgentNote || lead === "prfail" || (lead === "limit" && rows[0].jobs[0].critical === true)
   readonly property color tone: asks ? otok.waitColor : Commons.Color.urgent
   // The card is the clock's capsule grown: the same full black, no line, no glass (A, Damir, 14.12.2026.; this replaces
   // the glass of 7.12.). So no blur is asked for either.
@@ -52,7 +56,8 @@ PanelWindow {
 
   screen: modelData
   // Not over fullscreen, which then goes to the screen directly.
-  visible: !otok.locked && !otok.full(Hyprland.monitorFor(modelData))
+  // An urgent notification shows over fullscreen too (5A, as Omarchy's).
+  visible: !otok.locked && (!otok.full(Hyprland.monitorFor(modelData)) || (wanted && otok.shown.k === "urgent"))
   color: "transparent"
   anchors { top: true; left: true; right: true }
   // As high as its screen, so a long card is cut only there; the empty part lets clicks through (mask).
@@ -72,7 +77,7 @@ PanelWindow {
 
   function findHome() {
     mini = otok.miniOn(modelData.name)
-    drips = !!mini && !Style.reduceMotion && mini.spout().y < pill.openY
+    drips = !!mini && !Style.reduceMotion && !otok.covered && mini.spout().y < pill.openY  // no bar over fullscreen
     findSpout()
   }
   // Not under Damir's hands: new rows would empty the field he types in.
@@ -86,6 +91,8 @@ PanelWindow {
     filled = s
     listed = s.k === "list"
     before = s.k === "live"
+    noting = s.k === "note" || s.k === "urgent"
+    if (noting) noteGroup = s.jobs[0]
     limited = listed && !otok.looking
     if (all !== (s.k === "all")) { rows = []; all = !all; rowsShown = 0 }  // the new words come in as it changes its width
     if (all) {
@@ -97,7 +104,7 @@ PanelWindow {
       more = otok.wait.length + otok.busy.length - l.length
     } else {
       if (listed) { l = otok.listRows(); most = 8 }
-      else if (before) l = []
+      else if (before || noting) l = []
       else if (s.k === "alert") l = otok.wait.slice().reverse().map(function(j) { return { kind: j.kind, jobs: [j], big: true } })
       else if (s.k === "limit" || s.k === "pr") l = s.jobs.map(function(j) { return { kind: j.kind, jobs: [j] } })
       else l = [{ kind: s.k, jobs: s.jobs }]
@@ -267,6 +274,9 @@ PanelWindow {
       if (!mine || e.isAutoRepeat) return
       var n = "123456".indexOf(e.text)
       if (e.text !== "" && n >= 0) win.otok.pick(n + 1)
+      // A notification's card by keyboard (SUPER + CTRL + comma): Enter opens it, Delete closes it.
+      else if (win.otok.isNote && (e.key === Qt.Key_Return || e.key === Qt.Key_Enter)) win.otok.noteKey("open")
+      else if (win.otok.isNote && e.key === Qt.Key_Delete) win.otok.noteKey("close")
       else return
       e.accepted = true
     }
@@ -313,6 +323,16 @@ PanelWindow {
     Behavior on scale { enabled: pill.moving; Morph {} }
     Behavior on opacity { enabled: pill.moving; Morph {} }
 
+    // An urgent notification: a thin red line around the card, until it is closed (5A). The color of an error.
+    Rectangle {
+      objectName: "urgentLine"
+      anchors.fill: parent
+      z: 5
+      radius: pill.radius
+      color: "transparent"
+      border { width: Style.space(2); color: Commons.Color.urgent }
+      visible: win.urgentNote && !pill.wet
+    }
     // The color goes through once when something needs Damir or failed.
     Rectangle {
       id: wave
@@ -360,6 +380,16 @@ PanelWindow {
       topPadding: Style.space(tall ? 5 : 0)
       bottomPadding: topPadding
       Loader { active: win.before; visible: active; width: parent.width; sourceComponent: LiveRows { otok: win.otok; inset: Style.space(16) } }
+      // A notification of the system: a new one of its conversation or one withdrawn is a new `shown`, so the same card
+      // takes new words (Service.qml).
+      Loader {
+        id: noteCard
+        active: win.noting && !!win.noteGroup && win.up
+        visible: active
+        width: parent.width
+        sourceComponent: NoteCard { otok: win.otok; group: win.noteGroup }
+        onLoaded: Qt.callLater(win.measure)
+      }
       Loader { active: win.limited && win.up && !!win.otok.music; visible: active; width: parent.width; sourceComponent: Music { otok: win.otok } }
       // Rows that stay slide to their new place; only a new one fades in (Pomocnik 9.12.2026., Apple's HIG).
       move: Transition { enabled: !Style.reduceMotion; NumberAnimation { properties: "y"; duration: keyedRows.moving ? Style.duration(220) : 0; easing.type: Easing.OutCubic }

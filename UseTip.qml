@@ -3,17 +3,20 @@ import qs.Commons
 import qs.Commons as Commons
 
 // Who uses the microphone or camera, under its sign while the mouse is on it. It takes no clicks and moves nothing.
+// Under the moon of Ne ometaj the same tip says it is on and how many notifications wait (4A).
 Rectangle {
   id: tip
   required property var otok
   property string screenName
-  readonly property var apps: otok.film.users
-  readonly property bool open: otok.useTipAt === screenName && apps.length > 0 && !otok.shown
+  readonly property bool quiet: otok.quietTipAt === screenName && otok.useTipAt !== screenName
+  readonly property var apps: quiet ? [] : otok.film.users
+  readonly property bool open: !otok.shown && (quiet || (otok.useTipAt === screenName && apps.length > 0))
+  readonly property point spot: quiet ? otok.quietTipSpot : otok.useTipSpot
   visible: opacity > 0
   opacity: open ? 1 : 0
   Behavior on opacity { NumberAnimation { duration: Style.duration(120); easing.type: Easing.OutCubic } }
-  x: Math.max(Style.space(4), Math.min(parent.width - width - Style.space(4), otok.useTipSpot.x - Style.space(2)))
-  y: otok.useTipSpot.y + Style.space(5)
+  x: Math.max(Style.space(4), Math.min(parent.width - width - Style.space(4), spot.x - Style.space(2)))
+  y: spot.y + Style.space(5)
   width: rows.width + Style.space(20)
   height: rows.height + Style.space(10)
   radius: Math.min(height / 2, Style.space(12))
@@ -23,6 +26,7 @@ Rectangle {
     id: rows
     anchors.centerIn: parent
     spacing: Style.space(3)
+    Plain { objectName: "quietTip"; visible: tip.quiet; font.pixelSize: Style.font.bodySmall; text: tip.quiet ? tip.otok.quietText() : "" }
     Repeater {
       model: tip.apps
       Row {

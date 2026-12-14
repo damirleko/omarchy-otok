@@ -21,6 +21,11 @@ Item {
   readonly property int doneMax: 12
   readonly property int prMost: 3
   property bool moreDone: false
+  property bool moreNotes: false
+  readonly property int notesMost: 3
+  readonly property int notesMax: 12
+  // The notifications of today in groups (Notes.qml); none, or no notes at all in a test, is no part.
+  readonly property var noteGroups: otok.notes ? otok.notes.groups : []
   property bool morePrs: false
   readonly property bool hasAmp: view.otok.ampOrbs.length > 0 || view.otok.ampRunner.length > 0
   readonly property bool hasRight: hasAmp || view.otok.openPrs.length > 0 || view.otok.limits.length > 0
@@ -250,6 +255,70 @@ Item {
       ink: view.otok.filledInk  // on a tip the color of the text
     }
     MouseArea { id: entryMouse; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; acceptedButtons: Qt.LeftButton | Qt.RightButton; onClicked: function(e) { if (e.button === Qt.RightButton) entry.rightClicked(); else entry.clicked() } }
+  }
+  // A group of notifications in the history: the app's icon, "Signal · Marko · 3", its newest words in one line, and
+  // when. Under the mouse the time turns into × in the same place, so nothing moves; a click opens it and takes it away.
+  component NoteEntry: Item {
+    id: note
+    objectName: "noteEntry"
+    required property var modelData
+    readonly property var newest: modelData.notes[0]
+    readonly property bool on: noteMouse.containsMouse || cross.hovered
+    width: parent.width
+    height: Math.max(noteWords.implicitHeight, Style.space(26)) + Style.space(10)
+    Rectangle {
+      anchors { fill: parent; leftMargin: -Style.space(6); rightMargin: -Style.space(6) }
+      radius: Style.space(12)
+      color: Util.alpha(Commons.Color.popups.text, 0.07)
+      opacity: note.on ? 1 : 0
+      Behavior on opacity { NumberAnimation { duration: Style.duration(160); easing.type: Easing.OutCubic } }
+    }
+    MouseArea { id: noteMouse; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: view.otok.noteOpen(note.modelData) }
+    Face {
+      id: noteFace
+      y: Style.space(5)
+      width: Style.space(26)
+      cut: view.otok.capsule
+      appIcon: note.modelData.icon || ""
+      sign: "\u{F009A}"
+      ink: view.soft
+    }
+    Column {
+      id: noteWords
+      anchors { left: noteFace.right; leftMargin: Style.space(10); right: parent.right; rightMargin: Style.space(40) }
+      y: Style.space(5)
+      Row {
+        width: parent.width
+        spacing: Style.space(5)
+        Small {
+          id: noteName
+          width: Math.min(implicitWidth, parent.width - (noteMany.visible ? noteMany.implicitWidth + parent.spacing : 0))
+          font.bold: true
+          text: [note.newest.app, note.newest.summary !== note.newest.app ? note.newest.summary : ""].filter(Boolean).join(" · ") || "Obavijest"
+        }
+        Small { id: noteMany; objectName: "noteMany"; visible: note.modelData.notes.length > 1; elide: Text.ElideNone; color: view.soft; text: "· " + note.modelData.notes.length }
+      }
+      Small { width: parent.width; visible: text !== ""; color: view.soft; text: String(note.newest.body || "").replace(/\s+/g, " ") }
+    }
+    Small {
+      anchors { right: parent.right; top: noteWords.top }
+      visible: !note.on
+      elide: Text.ElideNone
+      color: view.soft
+      text: Qt.formatTime(new Date(note.newest.at), "HH:mm")
+    }
+    Chip {
+      id: cross
+      objectName: "noteForget"
+      anchors { right: parent.right; verticalCenter: parent.verticalCenter }
+      height: Style.space(26)
+      enabled: note.on  // not a click where it cannot be seen
+      opacity: note.on ? 1 : 0
+      glyph: "\u{F0156}"
+      tip: "Obriši"
+      tipRight: true
+      onClicked: view.otok.notes.forget(note.modelData.notes.map(function(n) { return n.id }))
+    }
   }
   // Minimal expand/collapse row for lists ("› Još N" / "⌄ Manje").
   component ExpandRow: Item {
@@ -611,10 +680,51 @@ Item {
       width: parent.width; active: !view.roomy; visible: active; sourceComponent: doneToday
       Binding { target: factsDone.item; property: "first"; value: factsDone.firstPart; when: factsDone.item !== null }
     }
+    // The notifications of today (3A): under "Danas gotovo", the same head and rows as there, × under the mouse.
+    Part {
+      objectName: "notesPart"
+      visible: view.noteGroups.length > 0
+      first: !view.hasAmp && view.roomy
+      Item {
+        width: parent.width
+        height: Style.space(26)
+        z: clearNotes.hovered ? 20 : 0
+        Head { sign: "\u{F009A}"; text: "Obavijesti" }
+        Small {
+          objectName: "notesCount"
+          anchors { right: clearNotes.left; rightMargin: Style.space(8); verticalCenter: parent.verticalCenter }
+          elide: Text.ElideNone
+          color: view.soft
+          text: view.otok.notes ? view.otok.notes.history.length : ""
+        }
+        Chip {
+          id: clearNotes
+          objectName: "clearNotes"
+          anchors { right: parent.right; verticalCenter: parent.verticalCenter }
+          height: Style.space(24)
+          glyph: "\u{F0A7A}"  // a bin
+          tip: "Obriši sve"
+          tipRight: true
+          onClicked: view.otok.notes.clear()
+        }
+      }
+      Repeater {
+        objectName: "notesRepeater"
+        model: view.noteGroups.slice(0, view.moreNotes ? view.notesMax : view.notesMost)
+        NoteEntry {}
+      }
+      ExpandRow {
+        objectName: "moreNotesRow"
+        visible: view.noteGroups.length > view.notesMost
+        expanded: view.moreNotes
+        extraCount: Math.max(0, Math.min(view.noteGroups.length, view.notesMax) - view.notesMost)
+        onToggled: view.moreNotes = !view.moreNotes
+      }
+    }
     Part {
       objectName: "prsPart"
       visible: view.otok.openPrs.length > 0
-      first: !view.hasAmp && view.roomy
+      first: !view.hasAmp && view.roomy && view.noteGroups.length === 0
       Head { sign: "\u{F04C2}"; text: "Otvoreni PR-ovi"; end: view.otok.openPrs.length }
       Repeater {
         objectName: "prsRepeater"
@@ -646,7 +756,7 @@ Item {
     Part {
       objectName: "limitsPart"
       visible: view.otok.limits.length > 0
-      first: !view.hasAmp && view.roomy && view.otok.openPrs.length === 0
+      first: !view.hasAmp && view.roomy && view.otok.openPrs.length === 0 && view.noteGroups.length === 0
       Item {
         width: parent.width
         height: Style.space(26)
@@ -885,20 +995,15 @@ Item {
     Rule {}
     Chip {
       id: hush
+      objectName: "hush"
       x: view.pad
       anchors.verticalCenter: parent.verticalCenter
-      glyph: "\u{F0594}"  // a moon; while it is on, a ring runs down the hour
+      glyph: "\u{F0594}"  // a moon, lit while it is on
       tipLeft: true
-      tip: view.otok.timed ? "Ne ometaj još " + Math.max(1, Math.ceil((view.otok.quietUntil - view.otok.now) / 60000)) + " min" : "Ne ometaj 60 min"
+      tip: view.otok.hushed ? "Isključi Ne ometaj" : "Ne ometaj"
       tint: Commons.Color.accent
-      glow: view.otok.timed ? 0.3 : 0
+      glow: view.otok.hushed ? 0.3 : 0
       onClicked: view.otok.toggleQuiet()
-      Gauge {
-        visible: view.otok.timed
-        anchors.centerIn: parent; width: parent.width; line: Style.space(2)
-        pct: Math.max(0, Math.min(100, 100 * (view.otok.quietUntil - view.otok.now) / 3600000))
-        tint: Commons.Color.accent
-      }
     }
     Chip {
       visible: !!view.otok.clock
