@@ -18,7 +18,7 @@ U1 = "11111111-2222-3333-4444-555555555555"
 
 
 def job(key, name, text, **kw):
-    base = {"app": "orca", "avatar": name if name in ("Doktor", "Dizajner", "Pomocnik", "Pregled") else "", "bot": "",
+    base = {"app": "orca", "avatar": name if name in ("Doktor", "Dizajner", "Pomocnik", "Pregled", "Cistac") else "", "bot": "",
             "selector": "", "chat": "", "text": text, "said": "", "to": "", "options": [], "about": "", "key": key,
             "name": name, "since": NOW - 5 * 60000}
     base.update(kw)
@@ -52,7 +52,7 @@ PRS = [{"key": "pr:https://github.com/x/y/pull/7", "app": "news", "kind": "prwai
         "title": "PR #7", "text": "Gumb Spremi", "critical": False, "since": NOW - 90000}]
 
 
-BOTS = [{"bot": b, "name": b.replace("Pomocnik", "Pomoćnik"), "avatar": b} for b in ("Doktor", "Dizajner", "Pomocnik", "Pregled")]
+BOTS = [{"bot": b, "name": b.replace("Pomocnik", "Pomoćnik"), "avatar": b} for b in ("Doktor", "Dizajner", "Pomocnik", "Pregled", "Cistac")]
 DONE = [dict(job("done:%d" % i, n, t), at=int(time.time() * 1000) - i * 1000, ms=m * 60000) for i, (n, t, m) in enumerate((
     ("Doktor", "Limiti izvan pilule", 18), ("Doktor", "Čišćenje koda otoka", 41), ("Doktor", "Glađa kapljica", 26), ("Dizajner", "Skica kapljice", 34),
     ("Pregled", "Pregled otoka 1.11.2 (samo čitanje, mala izmjena)", 12), ("Radnik", "Live kartica", 52), ("Doktor", "Sedmi se ne vidi", 1)))]
