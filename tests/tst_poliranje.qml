@@ -496,6 +496,34 @@ Item {
       icon.destroy()
     }
 
+    function test_13_pill_rhythm_follows_the_state_of_the_job() {
+      var svc = loadRealService()
+      compare(svc.rhythm({ k: "work", alarm: "" }, { tone: "#123456" }, null).kind, "work")
+      compare(svc.rhythm({ k: "wait", alarm: "a" }, { job: { kind: "need" } }, null).kind, "ask")
+      compare(svc.rhythm({ k: "wait", alarm: "a" }, { job: { kind: "error" } }, null).kind, "error")
+      compare(svc.rhythm({ k: "pr", alarm: "p" }, { job: {} }, null).kind, "error")  // failed checks
+      compare(svc.rhythm({ k: "pr", alarm: "" }, { job: {} }, null).kind, "work")  // checks that run
+      compare(svc.rhythm({ k: "idle", alarm: "" }, {}, { id: "done:x" }).kind, "done")
+      compare(svc.rhythm({ k: "idle", alarm: "" }, {}, null).kind, "")
+      svc.destroy()
+      wait(0)
+    }
+
+    function test_14_rhythm_dots_and_faces_follow_live_and_the_capsule() {
+      var r = Qt.createQmlObject('import QtQuick; import "../"; Rhythm { kind: "ask"; live: false }', root, "rhythm.qml")
+      var dots = r.children.filter(function(c) { return c.hasOwnProperty("size") })[0]
+      verify(dots)
+      verify(!dots.live)  // covered: the dots must not keep blinking
+      r.live = true
+      verify(dots.live)
+      r.destroy()
+      // A face cuts its ring in the color of what is behind it, not in the theme's own.
+      var f = Qt.createQmlObject('import QtQuick; import "../"; MiniFace { cut: "#000000"; d: ({ avatar: "", tone: "#ff0000" }) }', root, "face.qml")
+      compare(String(f.cut), "#000000")
+      f.destroy()
+      wait(0)
+    }
+
     function test_4_beat_stops_when_hidden_and_no_hidden_or_duplicate_limit_bars() {
       var prevReduce = Style.reduceMotion
       Style.reduceMotion = false
@@ -768,11 +796,37 @@ Item {
       verify(art !== null)
       verify(String(art).indexOf("ClippingRectangle") === 0, "musicArt mora biti ClippingRectangle, dobiveno: " + String(art))
       verify(art.radius > 0)
-      compare(art.radius, Style.space(9))
-      compare(art.width, Style.space(34))
-      compare(art.height, Style.space(34))
+      compare(art.radius, Style.space(11))
+      compare(art.width, Style.space(44))
+      compare(art.height, Style.space(44))
+
+      // No length from the player: buttons only, no bar.
+      verify(!findByName(music, "musicBar").visible)
+      compare(findByName(music, "musicPlay").opacity, 0.8)
+      verify(!findByName(music, "musicElapsed").visible)
+      verify(!findByName(music, "musicTotal").visible)
 
       music.destroy()
+      wait(0)
+
+      // With a length: the bar, "3:12" left and "8:24" right of the buttons; a button the player lacks stays, faint.
+      var otokTimed = mockOtokComp.createObject(root, {
+        music: {
+          trackTitle: "Test", isPlaying: false, lengthSupported: true, positionSupported: true,
+          length: 504, position: 192, canGoPrevious: false, canTogglePlaying: true, canGoNext: false,
+          togglePlaying: function() {}
+        }
+      })
+      var timed = musicComp.createObject(root, { otok: otokTimed })
+      wait(20)
+      verify(findByName(timed, "musicBar").visible)
+      compare(findByName(timed, "musicElapsed").text, "3:12")
+      compare(findByName(timed, "musicTotal").text, "8:24")
+      compare(timed.clock(3725), "1:02:05")
+      compare(findByName(timed, "musicPrev").opacity, 0.35)
+      verify(findByName(timed, "musicPrev").visible)
+      timed.destroy()
+      otokTimed.destroy()
       wait(0)
 
       // Verify live big "done" row in IslandRow.qml still works cleanly after dead-branch cleanup

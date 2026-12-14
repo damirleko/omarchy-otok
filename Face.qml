@@ -10,11 +10,12 @@ ClippingRectangle {
   property string sign: "✻"
   property color ink: "#D97757"
   property bool worker: false  // a worker of the bot in the picture
+  property color cut: Commons.Color.background  // what is behind it: the card
   property string appIcon: ""  // Claude or Amp itself: the icon of the installed app, the sign if there is none
   readonly property bool logo: appIcon !== "" && !avatar && picture.status === Image.Ready
   width: Style.space(30); height: width
   radius: Style.space(9)
-  color: logo ? "transparent" : Qt.tint(Commons.Color.background, Util.alpha(Commons.Color.popups.text, 0.1))
+  color: logo ? "transparent" : Qt.tint(face.cut, Util.alpha(Commons.Color.popups.text, 0.1))
   Image {
     id: picture
     anchors.fill: parent
@@ -28,7 +29,7 @@ ClippingRectangle {
     visible: face.worker && face.avatar !== ""
     anchors { right: parent.right; bottom: parent.bottom; margins: Style.space(1) }
     width: Style.space(13); height: width; radius: width / 2
-    color: Commons.Color.background
+    color: face.cut
     Plain { anchors.centerIn: parent; font.pixelSize: Style.space(11); text: "✻"; color: "#D97757" }
   }
 }

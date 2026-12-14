@@ -8,7 +8,6 @@ Drop {
   id: ball
   property bool blinks: false
   readonly property real grown: Math.max(0, Math.min(1, (at - 150) / 250))  // the dot grows with the drop
-  fill: Commons.Color.background  // as the capsule
 
   component Dot: Rectangle {
     x: -width / 2

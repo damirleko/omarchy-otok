@@ -291,7 +291,7 @@ Item {
             color: Util.alpha(Commons.Color.popups.text, workMouse.containsMouse ? 0.08 : 0)
             Behavior on color { ColorAnimation { duration: Style.duration(160) } }
           }
-          Face { id: workFace; x: view.pad; y: Style.space(6); avatar: work.job.avatar || ""; worker: work.job.worker === true; appIcon: view.otok.appIcon(work.job) }
+          Face { id: workFace; cut: view.otok.capsule; x: view.pad; y: Style.space(6); avatar: work.job.avatar || ""; worker: work.job.worker === true; appIcon: view.otok.appIcon(work.job) }
           Column {
             id: words
             anchors { left: workFace.right; leftMargin: Style.space(11); right: parent.right; rightMargin: view.pad }

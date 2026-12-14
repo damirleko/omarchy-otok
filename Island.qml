@@ -46,15 +46,9 @@ PanelWindow {
   readonly property bool asks: lead === "need" || lead === "error" || (lead === "sum" && rows[0].jobs[0].ms === undefined)
   readonly property bool alarm: asks || lead === "prfail" || (lead === "limit" && rows[0].jobs[0].critical === true)
   readonly property color tone: asks ? otok.waitColor : Commons.Color.urgent
-  // The same glass as the system's popups, their color and how see-through (Damir, 7.12.2026.): Hyprland blurs
-  // what is behind it, within its shape (ignore_alpha of damir-otok in hyprland.lua). Only while it is open:
-  // blur all the time costs 5 W. Under 0.5 there would be no blur.
-  readonly property color ground: Commons.Color.popups.background
-  readonly property real glass: Math.max(0.55, ground.a)
-  readonly property color edge: alarm ? otok.edgeOf(tone) : otok.edge
-
-  BackgroundEffect.blurRegion: Region { item: win.up ? behind : null }
-  Item { id: behind; x: pill.x; width: pill.width; height: pill.y + pill.height }
+  // The card is the clock's capsule grown: the same full black, no line, no glass (A, Damir, 14.12.2026.; this replaces
+  // the glass of 7.12.). So no blur is asked for either.
+  readonly property color ground: otok.capsule
 
   screen: modelData
   // Not over fullscreen, which then goes to the screen directly.
@@ -219,46 +213,47 @@ PanelWindow {
   Drop {
     id: drop
     readonly property real part: card(at)
-    function blend(a, b) { return Qt.rgba(mix(a.r, b.r, part), mix(a.g, b.g, part), mix(a.b, b.b, part), 1) }
     at: win.drips ? win.flow : 0
     x: mix(win.spout.x, win.width / 2, part)
     rootY: win.spout.y
     cardY: pill.y + 0.5
     half: (pill.width - 1) / 2
     tall: pill.height - 1
-    // Solid while it hangs on the capsule, which is solid too; glass once it is a ball.
-    fill: Util.alpha(win.ground, mix(1, win.glass, Math.max(0, Math.min(1, (at - 300) / 200))))
-    edge: blend(win.mini ? win.mini.edge : win.edge, win.edge)
+    fill: win.ground
+    edge: win.ground  // no line: its own color only closes the seam with the capsule
   }
 
   FilmDrop {
+    fill: win.ground  // the capsule's own color
     at: win.otok.filmAt === win.modelData.name ? win.otok.filmFlow : 0
     blinks: visible && win.otok.filmBlinks
     x: win.otok.filmSpout.x
     rootY: win.otok.filmSpout.y
-    edge: win.otok.face.edge
+    edge: win.ground
   }
 
   // Who started or finished: a drop with its logo (AgentDrop.qml).
   AgentDrop {
+    fill: win.ground  // the capsule's own color
     at: win.otok.dropAt === win.modelData.name ? win.otok.dropFlow : 0
     life: win.otok.dropLife
     done: win.otok.dropKind === "done"
     d: win.otok.dropFace
     x: win.otok.dropSpout.x
     rootY: win.otok.dropSpout.y
-    edge: win.otok.face.edge
+    edge: win.ground
   }
 
   // The microphone or camera began to be used (UseDrop.qml), and who uses it (UseTip.qml).
   UseDrop {
+    fill: win.ground  // the capsule's own color
     at: win.otok.useAt === win.modelData.name ? win.otok.useFlow : 0
     rings: visible && win.otok.useRings
     mic: win.otok.useMic; cam: win.otok.useCam
     micColor: win.otok.micColor; camColor: win.otok.camColor
     x: win.otok.useSpout.x
     rootY: win.otok.useSpout.y
-    edge: win.otok.face.edge
+    edge: win.ground
   }
   UseTip { otok: win.otok; screenName: win.modelData.name }
 
@@ -306,9 +301,7 @@ PanelWindow {
     scale: win.out || win.drips ? 1 : 0.97
     opacity: win.up && (win.out || win.drips) ? 1 : 0
     clip: true
-    color: wet ? "transparent" : Util.alpha(win.ground, win.glass)
-    border.width: wet ? 0 : 1
-    border.color: win.edge
+    color: wet ? "transparent" : win.ground
 
     // Moves only between its shapes, never while it is being laid out.
     readonly property bool moving: win.drawn
@@ -368,7 +361,7 @@ PanelWindow {
       topPadding: Style.space(tall ? 5 : 0)
       bottomPadding: topPadding
       Loader { active: win.before; visible: active; width: parent.width; sourceComponent: LiveRows { otok: win.otok; inset: Style.space(16) } }
-      Loader { active: win.limited && !!win.otok.music; visible: active; width: parent.width; sourceComponent: Music { otok: win.otok } }
+      Loader { active: win.limited && win.up && !!win.otok.music; visible: active; width: parent.width; sourceComponent: Music { otok: win.otok } }
       // Rows that stay slide to their new place; only a new one fades in (Pomocnik 9.12.2026., Apple's HIG).
       move: Transition { enabled: !Style.reduceMotion; NumberAnimation { properties: "y"; duration: keyedRows.moving ? Style.duration(220) : 0; easing.type: Easing.OutCubic }
         // A row still fading in when the card widens is moved, and that stops its fade: this ends it whole.

@@ -16,7 +16,6 @@ Drop {
   readonly property real grown: 1 - Math.pow(1 - Math.max(0, Math.min(1, (at - 170) / 270)), 3)  // the logo grows with the drop
   function part(from, span) { return Math.max(0, Math.min(1, (life - from) / span)) }
   function back(x) { return 1 + 2.70158 * Math.pow(x - 1, 3) + 1.70158 * Math.pow(x - 1, 2) }  // a little past 1, then home
-  fill: Commons.Color.background  // as the capsule
 
   // The middle of the ball.
   Item {
@@ -43,7 +42,7 @@ Drop {
       shape: ball.amp ? ball.amp.shape : "orb"
       yaw: ball.done ? 0 : 2 * Math.PI * ball.life / 8000  // one turn in 8 s, as in Amp
     }
-    MiniFace { objectName: "dropFace"; visible: !ball.amp; anchors.centerIn: parent; d: ball.d }
+    MiniFace { objectName: "dropFace"; visible: !ball.amp; anchors.centerIn: parent; d: ball.d; cut: ball.fill }
     Ring {
       objectName: "dropRing"
       visible: !ball.done && !ball.amp
@@ -81,9 +80,9 @@ Drop {
       x: Style.spaceReal(8) - width / 2; y: Style.spaceReal(8) - height / 2
       width: Style.space(12); height: width; radius: width / 2
       color: Commons.Color.accent
-      border { width: 1; color: Commons.Color.background }
+      border { width: 1; color: ball.fill }
       scale: ball.back(ball.part(420, 360))
-      Ring { anchors.centerIn: parent; width: Style.space(12); kind: "done"; tint: Commons.Color.background; live: ball.done && ball.life > 0; wait: 450 }
+      Ring { anchors.centerIn: parent; width: Style.space(12); kind: "done"; tint: ball.fill; live: ball.done && ball.life > 0; wait: 450 }
     }
   }
 }
