@@ -4,6 +4,7 @@ import qs.Commons as Commons
 
 // Before the clock: how long the screen is recorded, how long until the next reminder. With both, the
 // reminder is only a ring that empties. Farthest from the clock, in its own part: the camera and microphone in use.
+// While Ne ometaj is on, a muted moon first, with how many notifications came meanwhile (4A, Damir, 14.12.2026.).
 Item {
   id: root
   property var live: null
@@ -12,10 +13,13 @@ Item {
   property bool hidden: false  // the recording is still in its drop
   property color micColor
   property color camColor
+  property bool hush: false  // Ne ometaj is on
+  property int missed: 0  // notifications that came meanwhile
+  property color soft: Commons.Color.popups.text
   readonly property real useWidth: !!live && (live.mic || live.cam) ? marks.width + Style.space(18) : 0
   readonly property bool films: !!live && live.rec > 0 && !hidden
   readonly property var next: live && live.reminders.length ? live.reminders[0] : null
-  readonly property bool more: films || !!next
+  readonly property bool more: films || !!next || hush
   implicitWidth: useWidth + (more ? row.width + Style.space(17) : 0)
   implicitHeight: Style.space(20)
   clip: true
@@ -34,6 +38,8 @@ Item {
     x: root.useWidth + Style.space(9)
     height: parent.height
     spacing: Style.space(5)
+    Plain { objectName: "quietMoon"; visible: root.hush; anchors.verticalCenter: parent.verticalCenter; elide: Text.ElideNone; font.pixelSize: Style.font.bodySmall; color: root.soft; text: "\u{F0594}" }
+    Plain { objectName: "quietMissed"; visible: root.hush && root.missed > 0; anchors.verticalCenter: parent.verticalCenter; elide: Text.ElideNone; font.pixelSize: Style.font.bodySmall; color: root.soft; text: root.missed }
     Rectangle { visible: root.films; anchors.verticalCenter: parent.verticalCenter; width: Style.space(8); height: width; radius: width / 2; color: Commons.Color.urgent }
     Plain { visible: root.films; anchors.verticalCenter: parent.verticalCenter; width: Math.ceil(wide.advanceWidth); elide: Text.ElideNone; font.pixelSize: Style.font.bodySmall; text: root.films ? root.live.recTime : "" }
     Gauge { visible: !!root.next; anchors.verticalCenter: parent.verticalCenter; width: Style.space(12); line: Style.spaceReal(1.8); tint: Commons.Color.accent; pct: root.next ? root.live.part(root.next) : 0 }

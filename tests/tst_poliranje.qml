@@ -48,8 +48,7 @@ Item {
       property var film: ({ some: false, rec: 0, recTime: "", reminders: [] })
       property var replies: ({})
       property string typingKey: ""
-      property bool timed: false
-      property double quietUntil: 0
+      property bool hushed: false
       property int longMs: 30 * 60000
       property color waitColor: "#FF5A1F"
       property color filledInk: "#0F1215"
