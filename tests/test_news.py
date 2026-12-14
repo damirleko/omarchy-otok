@@ -294,5 +294,49 @@ class Checks(unittest.TestCase):
                          [(True, "pr", "horvind-admin"), (False, "pr", "horvind-admin")])
 
 
+class Day(unittest.TestCase):
+    """The Claude 5 h limit through today, a point each STEP (Dan u brojkama, Damir, 14.12.2026.)."""
+    L = {"group": "Claude", "short": "5h", "active": True, "stale": False, "paused": False, "pct": 30}
+
+    def test_a_point_each_step_and_a_new_day_starts_empty(self):
+        day = {"day": n.day_of(NOW), "points": []}
+        day, moved = n.track_day(day, [self.L], NOW)
+        self.assertTrue(moved)
+        day, moved = n.track_day(day, [dict(self.L, pct=40)], NOW + 60)
+        self.assertFalse(moved)  # too soon
+        day, moved = n.track_day(day, [dict(self.L, pct=40)], NOW + n.STEP)
+        self.assertEqual([v for _, v in day["points"]], [30, 40])
+        day, moved = n.track_day(day, [self.L], NOW + 86400)
+        self.assertEqual(len(day["points"]), 1)
+
+    def test_only_the_active_claude_5h_counts(self):
+        day = {"day": n.day_of(NOW), "points": []}
+        others = [dict(self.L, short="tj"), dict(self.L, group="Gemini"), dict(self.L, stale=True), dict(self.L, active=False)]
+        self.assertEqual(n.track_day(day, others, NOW), (day, False))
+
+    def test_a_broken_or_old_file_starts_empty(self):
+        with tempfile.TemporaryDirectory() as d:
+            old, n.DAY = n.DAY, d + "/limit-day.json"
+            try:
+                for text in ("{", json.dumps({"day": "2020-01-01", "points": [[1, 2]]}), json.dumps({"day": n.day_of(NOW), "points": "x"})):
+                    with open(n.DAY, "w") as f:
+                        f.write(text)
+                    self.assertEqual(n.load_day(NOW)["points"], [])
+                with open(n.DAY, "w") as f:
+                    f.write(json.dumps({"day": n.day_of(NOW), "points": [[1000, 7]]}))
+                self.assertEqual(n.load_day(NOW)["points"], [[1000, 7]])
+            finally:
+                n.DAY = old
+
+    def test_open_rows_carry_the_branch(self):
+        node = {"number": 3, "title": "x", "url": URL, "headRefName": "damir/x", "updatedAt": iso(NOW), "isDraft": False,
+                "commits": {"nodes": [{"commit": {"oid": "a", "statusCheckRollup": None}}]}}
+        answer = json.dumps({"data": {"search": {"nodes": [node]}}})
+        with mock.patch.object(n.shutil, "which", return_value="/usr/bin/gh"), \
+             mock.patch.object(n.subprocess, "run", return_value=mock.Mock(stdout=answer, returncode=0)):
+            prs = n.fetch_prs()
+        self.assertEqual(n.open_rows(prs)[0]["branch"], "damir/x")
+
+
 if __name__ == "__main__":
     unittest.main()

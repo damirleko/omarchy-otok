@@ -37,6 +37,7 @@ CLI = find_orca_cli()
 SESSIONS = HOME + "/.claude/sessions/"
 SEEN = HOME + "/.cache/otok/seen.json"
 DONE = HOME + "/.cache/otok/done.json"  # what was done today, for the overview
+TALLY = HOME + "/.cache/otok/tally.json"  # how many jobs each app did today; done.json keeps only 50
 ASKS = HOME + "/.cache/otok/ask/"  # questions of Claude that ask.py can answer
 ASSETS = os.path.join(os.path.dirname(os.path.abspath(__file__)), "assets")
 # What to ask again when a file changes.
@@ -847,6 +848,41 @@ def add_done(done, job, now):
     return [new, *(j for j in done if j is not same)][:50]
 
 
+def today(now):
+    return time.strftime("%Y-%m-%d", time.localtime(now / 1000))
+
+
+def load_tally(done, now):
+    """{"day", "by": {app: jobs}, "jobs": [name and topic of each]}; a new file starts from what done.json has"""
+    try:
+        with open(TALLY) as f:
+            t = json.load(f)
+        if t.get("day") == today(now) and isinstance(t.get("by"), dict) and isinstance(t.get("jobs"), list):
+            return {"day": t["day"], "by": {str(k): int(v) for k, v in t["by"].items()}, "jobs": [str(j) for j in t["jobs"]][-2000:]}
+    except Exception:
+        pass
+    t = {"day": today(now), "by": {}, "jobs": []}
+    for j in reversed(done):
+        if today(j["at"]) == t["day"]:
+            t = count_done(t, dict(j, topic=j["text"]), j["at"])
+    return t
+
+
+def count_done(tally, job, now):
+    """Counts a job once a day, as add_done keeps it: several turns on one thing are one job."""
+    text = str(job.get("topic") or job.get("text") or "").strip()
+    if not text or text == GOES_ON or text.lower() in GENERIC_DONE:
+        return tally
+    if tally["day"] != today(now):
+        tally = {"day": today(now), "by": {}, "jobs": []}
+    sig = "%s\n%s" % (job.get("name", ""), text)
+    if sig in tally["jobs"]:
+        return tally
+    app = str(job.get("app") or "other")
+    by = dict(tally["by"], **{app: tally["by"].get(app, 0) + 1})
+    return {"day": tally["day"], "by": by, "jobs": (tally["jobs"] + [sig])[-2000:]}
+
+
 def stamps():
     out = {}
     for name in WATCHED:
@@ -865,19 +901,25 @@ def main():
     data, seen_files, said_by, said_at = {"ps": {}, "items": {}, "work": {}}, {}, {}, {}
     sessions, sessions_at = None, 0
     done, bots = load_done(), []
+    tally = load_tally(done, int(time.time() * 1000))
     installed = detect_tools()
     orca_installed = installed["orca"]
 
     def report(events):
-        nonlocal done
+        nonlocal done, tally
         ended = [e["job"] for e in events if e["k"] == "done"]
+        now = int(time.time() * 1000)
         for j in ended:
-            done = add_done(done, j, int(time.time() * 1000))
+            done = add_done(done, j, now)
+            tally = count_done(tally, j, now)
+        if tally["day"] != today(now):
+            tally = {"day": today(now), "by": {}, "jobs": []}
         if ended:
             save(DONE, done)
+            save(TALLY, tally)
         print(json.dumps({"active": [*tracker.active.values(), *claude.active.values(), *amps.active.values()],
                           "wait": [*tracker.wait.values(), *claude.wait.values(), *amps.wait.values()], "events": events,
-                          "done": done, "tools": {"installed": installed, "orcaUp": orca_installed and orca_up()}}), flush=True)
+                          "done": done, "tally": {"day": tally["day"], "by": tally["by"]}, "tools": {"installed": installed, "orcaUp": orca_installed and orca_up()}}), flush=True)
 
     dirty, last, full, buf = {"turns", "items", "work"}, 0, 0, b""
     misses = partial = 0  # failed readings in a row: Orca itself, or one bot

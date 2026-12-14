@@ -15,6 +15,8 @@ HOME = os.path.expanduser("~")
 USAGE = HOME + "/.local/state/omarchy/agents/usage/"
 STATE = HOME + "/.cache/otok/news.json"
 PREFS = HOME + "/.cache/otok/prefs.json"
+DAY = HOME + "/.cache/otok/limit-day.json"  # the Claude 5 h limit through today
+STEP = 900  # s between two points of it
 # Warning from 20 % left (80 % used), urgent from 5 % left (95 % used). The level told
 # is kept as percent used (80, 95), so what news.json already holds still means the same.
 WARN_LEFT, CRITICAL_LEFT = 20, 5
@@ -34,7 +36,7 @@ STALE = 600  # s; a refresh that failed once is not worth a mark
 GONE = 86400  # s; a plain provider limit not refreshed for a day is not shown
 URL = r"https://github\.com/[A-Za-z0-9-]+/(?!\.\.?/)[A-Za-z0-9._-]+/pull/[0-9]+"
 QUERY = """query{search(query:"is:pr is:open author:@me sort:updated-desc",type:ISSUE,first:20){nodes{... on PullRequest{
-number title url updatedAt isDraft commits(last:1){nodes{commit{oid statusCheckRollup{state}}}}}}}}"""
+number title url headRefName updatedAt isDraft commits(last:1){nodes{commit{oid statusCheckRollup{state}}}}}}}}"""
 KINDS = {"SUCCESS": "ok", "FAILURE": "fail", "ERROR": "fail", "PENDING": "wait", "EXPECTED": "wait"}
 
 
@@ -258,7 +260,7 @@ def fetch_prs():
             kind = KINDS.get((commit.get("statusCheckRollup") or {}).get("state"), "")  # "" right after a push
             if re.fullmatch(URL, str(n.get("url"))):
                 out.append({"url": n["url"], "number": int(n["number"]), "text": clip(n.get("title")), "oid": str(commit.get("oid")),
-                            "check": kind, "draft": n.get("isDraft") is True, "updated": epoch(n.get("updatedAt"))})
+                            "check": kind, "draft": n.get("isDraft") is True, "branch": clip(n.get("headRefName"), 200), "updated": epoch(n.get("updatedAt"))})
         return out
     except Exception:
         return None
@@ -324,7 +326,7 @@ def open_rows(prs):
     """Every open pull request, the last changed first, for the overview"""
     kinds = {"ok": "prdone", "fail": "prfail", "wait": "prwait"}
     return [{"key": "pr:" + p["url"], "url": p["url"], "repo": repo_of(p["url"]), "text": p["text"],
-             "kind": kinds.get(p["check"], "pr"), "draft": p.get("draft", False)} for p in prs]
+             "kind": kinds.get(p["check"], "pr"), "draft": p.get("draft", False), "branch": p.get("branch", "")} for p in prs]
 
 
 def load():
@@ -363,6 +365,36 @@ def save(limits, prs):
     write_json(STATE, {"limits": limits, "prs": prs})
 
 
+def day_of(now):
+    return time.strftime("%Y-%m-%d", time.localtime(now))
+
+
+def load_day(now):
+    try:
+        with open(DAY) as f:
+            d = json.load(f)
+        if d.get("day") == day_of(now):
+            return {"day": d["day"], "points": [[int(t), int(v)] for t, v in d["points"]][-200:]}
+    except Exception:
+        pass
+    return {"day": day_of(now), "points": []}
+
+
+def track_day(day, limits, now):
+    """The used percent of the active Claude 5 h limit, a point each STEP, only for today (Dan u brojkama)."""
+    if day["day"] != day_of(now):
+        day = {"day": day_of(now), "points": []}
+    l = next((l for l in limits if l.get("group") == "Claude" and l.get("short") == "5h" and l.get("active") is not False
+              and not l.get("stale") and not l.get("paused")), None)
+    if l is None:
+        return day, False
+    ms, pts = int(now * 1000), day["points"]
+    if pts and ms - pts[-1][0] < STEP * 1000:
+        return day, False
+    day["points"] = (pts + [[ms, int(l["pct"])]])[-200:]
+    return day, True
+
+
 def scan_usage(files, stamps):
     present = set()
     try:
@@ -393,6 +425,7 @@ def main():
     mode = load_mode()
     has_gh = shutil.which("gh") is not None
     checks, files, stamps = Checks(prs_told), {}, {}
+    day = load_day(time.time())
     rows, opened, shown, saved, buf = [], [], None, None, b""
     pool, asked, next_at, offline = ThreadPoolExecutor(max_workers=1), None, 0, 0
     while True:
@@ -414,6 +447,9 @@ def main():
         scan_usage(files, stamps)
         limits = read_limits(files, now, mode)
         events += limit_events(limits, told, mode)
+        day, moved = track_day(day, limits, now)
+        if moved:
+            write_json(DAY, day)
         if has_gh and asked is None and time.monotonic() >= next_at:
             asked = pool.submit(fetch_prs)
         if asked is not None and asked.done():
@@ -435,9 +471,9 @@ def main():
         if state != saved:
             save(told, checks.told)
             saved = state
-        picture = json.dumps([limits, rows, opened])
+        picture = json.dumps([limits, rows, opened, day])
         if events or picture != shown:
-            print(json.dumps({"limits": limits, "prs": rows, "open": opened, "events": events}), flush=True)
+            print(json.dumps({"limits": limits, "prs": rows, "open": opened, "events": events, "day": day["points"]}), flush=True)
             shown = picture
 
 
