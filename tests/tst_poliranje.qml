@@ -235,16 +235,22 @@ Item {
       verify(!peopleDone.item.first)
       verify(!factsDone.active)
 
-      // Add open PR -> prsPart becomes first (no rule), limitsPart gets rule
+      // Add open PR -> it stands on the left under Zapiši (not first, with a rule); the right side is unchanged
       otok.openPrs = makePrs()
       wait(10)
       verify(prsPart.visible)
-      verify(prsPart.first)
-      verify(!findByName(prsPart, "partRule").visible)
-      verify(!limitsPart.first)
-      verify(findByName(limitsPart, "partRule").visible)
+      verify(!prsPart.first)
+      verify(findByName(prsPart, "partRule").visible)
+      wait(30)
+      var jotPos = findByName(view, "jotPart").mapToItem(view, 0, 0)
+      var prsPos = prsPart.mapToItem(view, 0, 0)
+      compare(prsPos.x, jotPos.x)  // the same column as Zapiši
+      verify(prsPos.y > jotPos.y)
+      verify(prsPos.x < view.leftWidth)
+      verify(limitsPart.first)
+      verify(!findByName(limitsPart, "partRule").visible)
 
-      // 3 active workers -> roomy becomes false, doneToday moves to facts with first=true, prsPart gets rule
+      // 3 active workers -> roomy becomes false, doneToday moves to facts with first=true
       view.rows = makeWorkRows(3)
       wait(10)
       verify(!view.roomy)
@@ -252,8 +258,6 @@ Item {
       verify(factsDone.active && factsDone.item !== null)
       verify(factsDone.item.first)
       verify(!findByName(factsDone.item, "partRule").visible)
-      verify(!prsPart.first)
-      verify(findByName(prsPart, "partRule").visible)
 
       // Activate an Amp orb -> ampPart appears with first=true, factsDone gets rule
       otok.ampOrbs = [{ key: "amp:1", app: "amp", exec: "orb", name: "Amp", topic: "Test nit", text: "Radi" }]
@@ -1026,11 +1030,14 @@ Item {
       compare(shown.length, fourth.visible ? 4 : 3)
       verify(!more.children[1].visible)  // there is no 5th note
       verify(view.implicitHeight >= more.y + (fourth.visible ? fourth.height : 0))
-      // A taller right side (Amp orbs, runner and open PRs) leaves room: the 4th and 5th come, in order, and tick off like the others.
+      // A taller right side (Amp orbs, runner and many limits) leaves room: the 4th and 5th come, in order, and tick off like the others.
       var five = otok.jots.concat([{ id: "2025-11-29 09:05 peta", text: "peta", at: "2025-11-29 09:05" }])
-      var prs = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12].map(function(n) { return { url: "https://github.com/org/repo/pull/" + n, text: "PR " + n, kind: "prdone", draft: false } })
       var amp = function(n, exec) { return { key: "amp:t" + n, app: "amp", chat: "t" + n, exec: exec, name: "Amp", avatar: "", text: "x", since: 1765642000000 } }
-      var roomy = mockOtokComp.createObject(root, { limits: makeLimits(), openPrs: prs, jots: five,
+      var accounts = []
+      ;["a", "b", "c", "d"].forEach(function(id) {
+        ;["5h", "tj", "ft"].forEach(function(sh) { accounts.push({ provider: "claude", accountId: id, account: id, active: true, group: "Claude", short: sh, rowLabel: sh, pct: 10, stale: false }) })
+      })
+      var roomy = mockOtokComp.createObject(root, { limits: accounts, jots: five,
         ampOrbs: [amp(1, "orb")], ampRunner: [amp(2, "runner"), amp(3, "runner")] })
       var tall = overviewComp.createObject(root, { otok: roomy })
       wait(20)
@@ -1040,6 +1047,12 @@ Item {
       compare(findAllByName(tall, "jotRow").filter(function(r) { return r.visible }).length, 5)
       findAllByName(more2, "jotTick")[1].clicked()
       compare(roomy.ticked, ["2025-11-29 09:05 peta"])
+      // The open PRs stand under Zapiši, so the left side has no free place: the 4th and 5th are not there.
+      roomy.openPrs = [{ url: "https://github.com/org/repo/pull/1", text: "PR 1", kind: "prdone", draft: false }]
+      wait(20)
+      compare(more2.room, 0)
+      verify(!more2.children[0].visible && !more2.children[1].visible)
+      compare(findAllByName(tall, "jotRow").filter(function(r) { return r.visible }).length, 3)
       tall.destroy(); roomy.destroy()
       compare(view.jotWhen("2025-12-13 22:40"), "danas 22:40")
       compare(view.jotWhen("2025-12-12 18:10"), "jučer 18:10")

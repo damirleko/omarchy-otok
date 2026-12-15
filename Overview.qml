@@ -4,8 +4,9 @@ import Quickshell.Widgets
 import qs.Commons
 import qs.Commons as Commons
 
-// Overview card: on the left active tools, who asks and who works; on the right what was done today,
-// open pull requests and AI limits. A part with nothing in it is not shown.
+// Overview card: on the left active tools, who asks and who works, the quick notes and the open pull
+// requests (15.12.2026., moved from the right); on the right notifications and AI limits. A part with
+// nothing in it is not shown.
 Item {
   id: view
   required property var otok
@@ -25,7 +26,7 @@ Item {
   // The notifications of today in groups (Notes.qml); none, or no notes at all in a test, is no part.
   readonly property var noteGroups: otok.notes ? otok.notes.groups : []
   readonly property bool hasAmp: view.otok.ampOrbs.length > 0 || view.otok.ampRunner.length > 0
-  readonly property bool hasRight: hasAmp || view.otok.openPrs.length > 0 || view.otok.limits.length > 0
+  readonly property bool hasRight: hasAmp || view.otok.limits.length > 0
   // With few on the left, what was done goes there too, so the right side is not the tall one.
   readonly property bool roomy: hasRight && !otok.film.some && !asks.length && works.length < 3
   readonly property var mainLimits: view.otok.limits.filter(function(l) { return view.otok.isMainLimit(l) })
@@ -720,14 +721,42 @@ Item {
         JotRow { required property var modelData; note: modelData }
       }
     }
+    Part {
+      id: prsPart
+      objectName: "prsPart"
+      visible: view.otok.openPrs.length > 0
+      first: false
+      Head { sign: "\u{F04C2}"; text: "Otvoreni PR-ovi"; end: view.otok.openPrs.length }
+      ScrollList {
+        objectName: "prsList"
+        rows: view.prMost
+        model: view.otok.openPrs
+        row: Entry {
+          required property var modelData
+          head: "#" + modelData.url.split("/").pop()
+          headWidth: Style.space(36)
+          tag: view.prRepo(modelData)
+          lines: 1
+          text: modelData.text
+          readonly property bool draft: modelData.draft === true && modelData.kind !== "prfail" && modelData.kind !== "prwait"
+          readonly property string checks: ({ prfail: "Provjere su pale", prwait: "Provjere traju", prdone: "Provjere su prošle" })[modelData.kind] || "bez provjera"
+          end: draft ? "\u{F4DD}" : ({ prfail: "\u{F015A}", prwait: "\u{F0150}", prdone: "\u{F05E1}" })[modelData.kind] || "\u{F09DE}"
+          tip: modelData.draft === true ? "Nacrt · " + checks.toLowerCase() : checks.charAt(0).toUpperCase() + checks.slice(1)
+          endColor: modelData.kind === "prfail" && !view.seenHere[modelData.url] ? view.otok.ink(Commons.Color.urgent) : !draft && modelData.kind === "prdone" ? view.otok.ink(Commons.Color.accent) : view.soft
+          onClicked: view.otok.openPr(modelData)
+          onRightClicked: { view.otok.seenPr(modelData); var s = Object.assign({}, view.seenHere); s[modelData.url] = true; view.seenHere = s }
+        }
+      }
+    }
   }
   // The 4th and 5th note fill what the right side leaves free under the left one; they never make the card
-  // taller, so with no room they are not there (Damir, 14.12.2026., skica A).
+  // taller, so with no room they are not there (Damir, 14.12.2026., skica A). With the open PRs under
+  // Zapiši (15.12.2026.) the left side ends in them, so there is no free place and the two are not there.
   Column {
     id: jotMore
     objectName: "jotMore"
     readonly property var notes: (view.otok.jots || []).slice(3, 5)
-    readonly property real room: facts.implicitHeight - people.implicitHeight
+    readonly property real room: prsPart.visible ? 0 : facts.implicitHeight - people.implicitHeight
     x: view.pad + Style.space(2)
     y: people.implicitHeight - Style.space(10)
     width: people.width - 2 * x
@@ -749,19 +778,17 @@ Item {
     leftWidth = Math.max(leftMin, Math.min(leftMost, Math.ceil(most)))
   }
   FontMetrics { id: plainFont; font.family: Style.font.family; font.pixelSize: Style.font.bodySmall }
-  FontMetrics { id: captionFont; font.family: Style.font.family; font.pixelSize: Style.font.caption }
   FontMetrics { id: boldFont; font.family: Style.font.family; font.pixelSize: Style.font.bodySmall; font.bold: true }
-  FontMetrics { id: signFont; font.family: Style.font.family; font.pixelSize: Style.font.title }
   function limitWidth(l) {
     return boldFont.advanceWidth(limitLabel(l)) + Style.space(24) + boldFont.advanceWidth(otok.percent(100)) + Style.space(20)
   }
   readonly property real factsNeed: {
-    var row = Style.space(36 + 8 + 8), most = 0
-    var sign = Math.max.apply(null, ["\u{F015A}", "\u{F0150}", "\u{F05E1}", "\u{F4DD}", "\u{F09DE}"].map(function(s) { return signFont.advanceWidth(s) }))
-    otok.openPrs.slice(0, prMost).forEach(function(p) {
-      var repo = prRepo(p)
-      var tagW = repo ? Math.min(captionFont.advanceWidth(repo) + Style.space(8), Style.space(96)) + Style.space(6) : 0
-      most = Math.max(most, row + tagW + plainFont.advanceWidth(p.text || "") + sign)
+    var most = 0
+    // The notifications are what the right side has in words now (the open PRs went left, 15.12.2026.): face, words and time.
+    noteGroups.slice(0, notesMost).forEach(function(g) {
+      var n = g.notes[0]
+      var name = [n.app, n.summary !== n.app ? n.summary : ""].filter(Boolean).join(" · ") || "Obavijest"
+      most = Math.max(most, Style.space(26 + 10 + 40) + boldFont.advanceWidth(name))
     })
     otok.limits.forEach(function(l) { most = Math.max(most, limitWidth(l)) })
     if (mainLimits.length > 0 && otherLimits.length > 0) {
@@ -847,35 +874,9 @@ Item {
       }
     }
     Part {
-      objectName: "prsPart"
-      visible: view.otok.openPrs.length > 0
-      first: !view.hasAmp && view.roomy && view.noteGroups.length === 0
-      Head { sign: "\u{F04C2}"; text: "Otvoreni PR-ovi"; end: view.otok.openPrs.length }
-      ScrollList {
-        objectName: "prsList"
-        rows: view.prMost
-        model: view.otok.openPrs
-        row: Entry {
-          required property var modelData
-          head: "#" + modelData.url.split("/").pop()
-          headWidth: Style.space(36)
-          tag: view.prRepo(modelData)
-          lines: 1
-          text: modelData.text
-          readonly property bool draft: modelData.draft === true && modelData.kind !== "prfail" && modelData.kind !== "prwait"
-          readonly property string checks: ({ prfail: "Provjere su pale", prwait: "Provjere traju", prdone: "Provjere su prošle" })[modelData.kind] || "bez provjera"
-          end: draft ? "\u{F4DD}" : ({ prfail: "\u{F015A}", prwait: "\u{F0150}", prdone: "\u{F05E1}" })[modelData.kind] || "\u{F09DE}"
-          tip: modelData.draft === true ? "Nacrt · " + checks.toLowerCase() : checks.charAt(0).toUpperCase() + checks.slice(1)
-          endColor: modelData.kind === "prfail" && !view.seenHere[modelData.url] ? view.otok.ink(Commons.Color.urgent) : !draft && modelData.kind === "prdone" ? view.otok.ink(Commons.Color.accent) : view.soft
-          onClicked: view.otok.openPr(modelData)
-          onRightClicked: { view.otok.seenPr(modelData); var s = Object.assign({}, view.seenHere); s[modelData.url] = true; view.seenHere = s }
-        }
-      }
-    }
-    Part {
       objectName: "limitsPart"
       visible: view.otok.limits.length > 0
-      first: !view.hasAmp && view.roomy && view.otok.openPrs.length === 0 && view.noteGroups.length === 0
+      first: !view.hasAmp && view.roomy && view.noteGroups.length === 0
       Item {
         width: parent.width
         height: Style.space(26)
