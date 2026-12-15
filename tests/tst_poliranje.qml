@@ -989,6 +989,13 @@ Item {
       verify(idleRow.height <= Style.space(30))
       verify(workHead && !workHead.visible)
 
+      // Idle is a sign like the other parts: no word, its name is in the tip.
+      var idleSign = findByName(idleRow, "headSign")
+      verify(idleSign, "Miruje ima znak")
+      compare(idleSign.parent.text, "Miruje")
+      verify(idleSign.parent.signOnly)
+      compare(idleSign.font.pixelSize, findAllByName(view, "headSign").filter(function(h) { return h.parent.text === "Limiti" })[0].font.pixelSize)
+
       // Working: workHead visible, idleWorkRow hidden
       view.rows = makeWorkRows(1)
       wait(10)

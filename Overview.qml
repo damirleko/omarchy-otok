@@ -647,15 +647,7 @@ Item {
       bottomPadding: Style.space(6)
       visible: view.works.length > 0 || !view.asks.length || view.more > 0  // a third question is only in "još"
       Item { objectName: "workHead"; visible: view.works.length > 0; x: view.pad + Style.space(2); width: parent.width - 2 * x; height: visible ? Style.space(26) : 0; Head { sign: "\u{F0493}"; tint: view.signInk.work; text: "Radi sada" } }
-      Row {
-        objectName: "idleWorkRow"
-        visible: !view.works.length && !view.asks.length
-        x: view.pad + Style.space(2)
-        height: visible ? Style.space(28) : 0
-        spacing: Style.space(8)
-        Small { anchors.verticalCenter: parent.verticalCenter; elide: Text.ElideNone; font.pixelSize: Style.font.body; text: "\u{F0594}"; color: view.soft }
-        Small { anchors.verticalCenter: parent.verticalCenter; text: "Miruje"; color: view.soft }
-      }
+      Item { objectName: "idleWorkRow"; visible: !view.works.length && !view.asks.length; x: view.pad + Style.space(2); width: parent.width - 2 * x; height: visible ? Style.space(26) : 0; Head { sign: "\u{F0594}"; tint: view.signInk.work; text: "Miruje" } }
       move: Transition { enabled: !Style.reduceMotion; NumberAnimation { properties: "y"; duration: keyedWorks.moving ? Style.duration(220) : 0; easing.type: Easing.OutCubic }
         NumberAnimation { property: "opacity"; to: 1; duration: Style.duration(220); easing.type: Easing.OutCubic } }
       add: Transition { enabled: !Style.reduceMotion; NumberAnimation { property: "opacity"; from: 0; to: 1; duration: Style.duration(220); easing.type: Easing.OutCubic } }
