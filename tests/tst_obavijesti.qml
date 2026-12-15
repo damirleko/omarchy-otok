@@ -864,6 +864,95 @@ Item {
       Style.durationScale = prevScale
     }
 
+    // Damir 15.12.2026.: kartica obavijesti (npr. snimka zaslona s gumbom Uredi) ne nestaje kad stigne pitanje agenta;
+    // pitanje čeka u redu do klika na gumb ili do isteka kartice, i ne gubi se. Pod mišem kartica ne istječe.
+    function test_33_question_waits_for_the_notification_card() {
+      var svc = loadRealService()
+      var ask = { key: "bot:q", kind: "need", name: "Doktor", app: "orca", text: "Koja grana?" }
+      var say = function() { svc.rawWait = [ask]; svc.applyWait(); svc.queue([{ k: "alert", job: ask }]) }
+      var shot = fake({ appName: "Snimka", summary: "Snimka zaslona spremljena", actions: ["edit", "Uredi"] })
+      svc.notes.receive(shot)
+      compare(svc.shown.k, "note")
+      say()
+      wait(700)
+      // i nakon 2,5 s pitanje ne gura karticu; čeka u redu
+      svc.since = Date.now() - 5000
+      svc.pump()
+      verify(onCard(svc, "Snimka zaslona spremljena"), "kartica ostaje")
+      verify(!!svc.pending.alert, "pitanje čeka u redu")
+      compare(shot.expired + shot.dismissed, 0, "kartica nije otpuštena")
+      // miš na kartici: ne istječe ispod miša, ni nakon svojih 8 s
+      svc.hovered = true
+      svc.since = Date.now() - 9000
+      svc.pump()
+      verify(onCard(svc, "Snimka zaslona spremljena"), "pod mišem ostaje")
+      svc.hovered = false
+      // klik na gumb: pitanje se pokaže
+      svc.noteAct(svc.shown.jobs[0], "edit")
+      tryVerify(function() { return !!svc.shown && svc.shown.k === "alert" }, 2000, "nakon klika dolazi pitanje")
+      compare(svc.pending.alert, undefined)
+      svc.close()
+      // kartica koja istekne sama: pitanje dolazi iza nje
+      svc.notes.receive(fake({ appName: "Drugi", summary: "druga" }))
+      verify(onCard(svc, "druga"))
+      say()
+      wait(700)
+      verify(!!svc.pending.alert, "pitanje čeka u redu")
+      svc.since = Date.now() - 5000
+      svc.pump()
+      verify(onCard(svc, "druga"), "druga kartica ostaje")
+      svc.since = Date.now() - 9000
+      svc.pump()
+      tryVerify(function() { return !!svc.shown && svc.shown.k === "alert" }, 2000, "nakon isteka dolazi pitanje")
+      svc.close()
+      // poruke koje stalno stižu ne drže pitanje u nedogled: najkasnije 30 s nakon otvaranja kartice
+      svc.notes.receive(fake({ appName: "Chat", summary: "Iva" }))
+      verify(onCard(svc, "Iva"))
+      say()
+      wait(700)
+      svc.since = Date.now() - 29000
+      svc.notes.receive(fake({ appName: "Chat", summary: "Iva", body: "još jedna" }))
+      verify(onCard(svc, "Iva"), "do 30 s kartica ostaje")
+      verify(svc.hold <= svc.noteCap, "produljenje ima gornju granicu")
+      svc.since = Date.now() - 31000
+      svc.pump()
+      tryVerify(function() { return !!svc.shown && svc.shown.k === "alert" }, 2000, "nakon 30 s dolazi pitanje")
+      svc.close()
+      // isto kad pitanje stigne nakon produljenja
+      svc.notes.receive(fake({ appName: "Chat2", summary: "Ana" }))
+      svc.since = Date.now() - 29000
+      svc.notes.receive(fake({ appName: "Chat2", summary: "Ana", body: "još jedna" }))
+      say()
+      wait(700)
+      svc.since = Date.now() - 31000
+      svc.pump()
+      tryVerify(function() { return !!svc.shown && svc.shown.k === "alert" }, 2000, "i kad pitanje stigne poslije")
+      svc.destroy()
+    }
+
+    // Pregled: sticky kartica ostaje i kad je pitanje povučeno nakon nove poruke iste grupe (granica od 30 s ne vrijedi za nju).
+    function test_34_sticky_card_keeps_standing_after_the_question_is_withdrawn() {
+      var svc = loadRealService()
+      var st = { "omarchy-sticky": true }
+      var ask = { key: "bot:q", kind: "need", name: "Doktor", app: "orca", text: "Koja grana?" }
+      svc.notes.receive(fake({ appName: "Prijava", summary: "Kod", hints: st }))
+      verify(onCard(svc, "Kod"))
+      svc.rawWait = [ask]; svc.applyWait(); svc.queue([{ k: "alert", job: ask }])
+      wait(700)
+      verify(!!svc.pending.alert, "pitanje čeka u redu")
+      svc.notes.receive(fake({ appName: "Prijava", summary: "Kod", body: "nova", hints: st }))
+      verify(onCard(svc, "Kod"))
+      var blinks = 0
+      svc.shownChanged.connect(function() { if (!svc.shown) blinks++ })
+      svc.rawWait = []; svc.applyWait()
+      svc.since = Date.now() - 31000
+      svc.pump()
+      wait(300)
+      compare(blinks, 0, "kartica ne trepne")
+      verify(onCard(svc, "Kod"), "sticky kartica stoji dok je Damir ne zatvori")
+      svc.destroy()
+    }
+
     function test_14_overview_part_groups_three_and_more() {
       var box = notesComp.createObject(root, { demo: true })
       ;["Iva", "Ana", "Meet", "Sustav", "Marko", "Marko"].forEach(function(s) { box.receive(fake({ summary: s })) })

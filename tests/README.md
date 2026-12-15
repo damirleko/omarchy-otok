@@ -37,7 +37,7 @@ python3 -I tests/snimke.py
 - `tst_obavijesti.qml`: obavijesti sustava (stavka 292): primanje (riječi, gumbi, hitnost, replaces_id, povlačenje,
   notify.sh se odbacuje), grupe po aplikaciji i razgovoru, povijest (50, samo danas, datoteka), kartica (gumbi odmah,
   „Otvori” bez radnji, „3 poruke” i „Još 2”), red čekanja u Service.qml, hitna kroz Ne ometaj, mjesec s brojem i dio
-  „Obavijesti” u pregledu; Omarchyjevi hintovi --exec, --action i --sticky (spremljena povijest ništa ne pokreće); istek i zamjene u tišini; hitna se vrati nakon pregleda; Ne ometaj traje dok se ne isključi, i nakon ponovnog pokretanja shella, a pitanja agenata prolaze kroz njega; pitanje agenta preko hitne; tipke SUPER + zarez (IPC `otok note*`, pripremljene u
+  „Obavijesti” u pregledu; Omarchyjevi hintovi --exec, --action i --sticky (spremljena povijest ništa ne pokreće); istek i zamjene u tišini; hitna se vrati nakon pregleda; Ne ometaj traje dok se ne isključi, i nakon ponovnog pokretanja shella, a pitanja agenata prolaze kroz njega; pitanje agenta preko hitne; pitanje agenta čeka iza obične kartice obavijesti (klik na gumb ili istek, pod mišem ne istječe); tipke SUPER + zarez (IPC `otok note*`, pripremljene u
   `tipke-obavijesti.lua`, primjenjuju se ručno zajedno s isključivanjem `omarchy.notifications`). Pravi poslužitelj se ne pokreće: `tests/mock_qs/Quickshell/Services/Notifications` ne uzima
   `org.freedesktop.Notifications`.
 - `tst_ampicon.qml`: `AmpIcon.js` daje iste crte i boje kao Ampove funkcije (`ampicon_expected.js`, Amp 13.12.2026.). Ako Amp promijeni ikone, ovaj test to ne vidi: usporedba je s tada spremljenim vrijednostima.
