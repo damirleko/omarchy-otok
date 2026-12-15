@@ -896,12 +896,37 @@ Item {
       svc.notes.receive(fake({ appName: "Drugi", summary: "druga" }))
       verify(onCard(svc, "druga"))
       say()
+      wait(700)
+      verify(!!svc.pending.alert, "pitanje čeka u redu")
       svc.since = Date.now() - 5000
       svc.pump()
       verify(onCard(svc, "druga"), "druga kartica ostaje")
       svc.since = Date.now() - 9000
       svc.pump()
       tryVerify(function() { return !!svc.shown && svc.shown.k === "alert" }, 2000, "nakon isteka dolazi pitanje")
+      svc.close()
+      // poruke koje stalno stižu ne drže pitanje u nedogled: najkasnije 30 s nakon otvaranja kartice
+      svc.notes.receive(fake({ appName: "Chat", summary: "Iva" }))
+      verify(onCard(svc, "Iva"))
+      say()
+      wait(700)
+      svc.since = Date.now() - 29000
+      svc.notes.receive(fake({ appName: "Chat", summary: "Iva", body: "još jedna" }))
+      verify(onCard(svc, "Iva"), "do 30 s kartica ostaje")
+      verify(svc.hold <= svc.noteCap, "produljenje ima gornju granicu")
+      svc.since = Date.now() - 31000
+      svc.pump()
+      tryVerify(function() { return !!svc.shown && svc.shown.k === "alert" }, 2000, "nakon 30 s dolazi pitanje")
+      svc.close()
+      // isto kad pitanje stigne nakon produljenja
+      svc.notes.receive(fake({ appName: "Chat2", summary: "Ana" }))
+      svc.since = Date.now() - 29000
+      svc.notes.receive(fake({ appName: "Chat2", summary: "Ana", body: "još jedna" }))
+      say()
+      wait(700)
+      svc.since = Date.now() - 31000
+      svc.pump()
+      tryVerify(function() { return !!svc.shown && svc.shown.k === "alert" }, 2000, "i kad pitanje stigne poslije")
       svc.destroy()
     }
 

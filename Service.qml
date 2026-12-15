@@ -738,6 +738,7 @@ Item {
           // One that came back waits until Damir is done with what he opened over it.
           && !(k === "urgent" && byHand.indexOf(shown.k) >= 0 && p.urgent.jobs.some(function(g) { return g.back }))
       var until = sticky && (k || drops) ? noteTime(shown.jobs[0]) : hold
+      if (k === "alert" && shown.k === "note") until = Math.min(until, noteCap)
       if (!(k && (age >= until || (higher && age >= 2500)))) {
         if (age < until) { later(higher && age < 2500 ? 2500 - age : until - age); return }
         var was = shown.k
@@ -1227,6 +1228,8 @@ Item {
       var age = Date.now() - since
       shown = { k: joined.urgent ? "urgent" : "note", jobs: [joined] }
       hold = joined.urgent ? holdMs.urgent : Math.max(hold, age + noteHold(joined))
+      // Messages that keep coming do not keep a waiting question away for ever.
+      if (!joined.urgent && pending.alert) hold = Math.min(hold, noteCap)
       if (!held && typingKey === "" && !keys) later(N.isSticky(joined) ? 0 : hold - age)
       return
     }
@@ -1243,6 +1246,8 @@ Item {
     var asked = Math.max.apply(null, [0].concat(g.notes.map(function(n) { return n.expire || 0 })))
     return Math.min(30000, Math.max(holdMs.note, asked))
   }
+  // A question that waits behind a notification's card gets its turn at the latest this long after the card opened.
+  readonly property int noteCap: 30000
   function noteHold(g) { return N.isSticky(g) ? holdMs.urgent : noteTime(g) }
   // Urgent and sticky ones are gone only by Damir or their sender.
   function noteStays(g) { return !g.sum && g.notes.length > 0 && (g.urgent || N.isSticky(g)) }
