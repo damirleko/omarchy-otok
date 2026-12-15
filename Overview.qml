@@ -135,16 +135,47 @@ Item {
     Rectangle { x: view.pad; width: parent.width - 2 * x; height: 1; color: view.hair }
   }
   component Tile: Rectangle { radius: Style.space(18); color: Util.alpha(Commons.Color.popups.text, 0.06) }
+  // The colors of the signs of the parts (Damir, 15.12.2026.: the sign says the part, its words are in the tip). Fixed colors in a
+  // pair for each theme, the yellow and the blue from the theme itself; only the PR purple is new.
+  readonly property bool lightTheme: Commons.Color.background.hslLightness > 0.5
+  readonly property var signInk: ({
+    work: lightTheme ? "#C4552F" : "#D97757", done: lightTheme ? "#2F8A3C" : "#7FD18B", jot: otok.ink(Commons.Color.warning),
+    prs: lightTheme ? "#6D4AC8" : "#A78BFA", notes: lightTheme ? "#C25A00" : "#F0A35E", limits: otok.ink(Commons.Color.accent)
+  })
   component Head: Item {
+    id: head
     property string text
     property string end
     property string sign
+    property color tint: view.soft  // the color of the sign
     property string shape: ""  // Amp's icon in place of the sign: "orb" or "cube"
     property var jobs: []  // the icon is the first one's
     property string iconName: ""
+    // A part with a sign of its own has no title: the sign says what it is, and its words are in the tip and for the reader of the screen.
+    readonly property bool signOnly: shape === "" && sign !== ""
     width: parent.width
     height: Style.space(26)
-    Small { id: signed; width: Style.space(20); anchors.verticalCenter: parent.verticalCenter; text: parent.sign; color: view.soft; elide: Text.ElideNone }
+    Accessible.role: Accessible.Heading
+    Accessible.name: text
+    Small {
+      id: signed
+      objectName: "headSign"
+      width: head.signOnly ? Style.space(22) : Style.space(20)
+      anchors.verticalCenter: parent.verticalCenter
+      font.pixelSize: head.signOnly ? Style.space(18) : Style.font.bodySmall
+      text: parent.sign
+      color: head.signOnly ? head.tint : view.soft
+      elide: Text.ElideNone
+      Accessible.ignored: true  // the Head says its name, the glyph is only a picture
+      HoverHandler { id: headAim; enabled: head.signOnly }
+      Tip {
+        objectName: "headTip"
+        open: headAim.hovered
+        anchors { left: parent.right; leftMargin: Style.space(4); verticalCenter: parent.verticalCenter }
+        text: head.text
+        ink: view.otok.filledInk
+      }
+    }
     AmpIcon {
       objectName: parent.iconName
       visible: parent.shape !== ""
@@ -153,7 +184,7 @@ Item {
       shape: parent.shape || "orb"
       thread: parent.jobs.length ? parent.jobs[0].chat || "" : ""
     }
-    Small { anchors { left: signed.right; verticalCenter: parent.verticalCenter } text: parent.text; font.bold: true }
+    Small { visible: !head.signOnly; anchors { left: signed.right; verticalCenter: parent.verticalCenter } text: parent.text; font.bold: true }
     Small { anchors { right: parent.right; verticalCenter: parent.verticalCenter } text: parent.end; color: view.soft }
   }
   // A part of the right column, with a line over it unless it is the first.
@@ -615,7 +646,7 @@ Item {
       topPadding: Style.space(view.asks.length ? 6 : quickBar.visible ? 8 : 21)
       bottomPadding: Style.space(6)
       visible: view.works.length > 0 || !view.asks.length || view.more > 0  // a third question is only in "još"
-      Item { objectName: "workHead"; visible: view.works.length > 0; x: view.pad + Style.space(2); width: parent.width - 2 * x; height: visible ? Style.space(26) : 0; Head { sign: "\u{F0493}"; text: "Radi sada" } }
+      Item { objectName: "workHead"; visible: view.works.length > 0; x: view.pad + Style.space(2); width: parent.width - 2 * x; height: visible ? Style.space(26) : 0; Head { sign: "\u{F0493}"; tint: view.signInk.work; text: "Radi sada" } }
       Row {
         objectName: "idleWorkRow"
         visible: !view.works.length && !view.asks.length
@@ -679,7 +710,7 @@ Item {
     Part {
       id: jotPart
       objectName: "jotPart"
-      Head { sign: "\u{F03EB}"; text: "Zapiši"; end: "inbox.md" }
+      Head { sign: "\u{F03EB}"; tint: view.signInk.jot; text: "Zapiši" }
       Field {
         id: jotField
         objectName: "jotField"
@@ -726,7 +757,7 @@ Item {
       objectName: "prsPart"
       visible: view.otok.openPrs.length > 0
       first: false
-      Head { sign: "\u{F04C2}"; text: "Otvoreni PR-ovi"; end: view.otok.openPrs.length }
+      Head { sign: "\u{F04C2}"; tint: view.signInk.prs; text: "Otvoreni PR-ovi"; end: view.otok.openPrs.length }
       ScrollList {
         objectName: "prsList"
         rows: view.prMost
@@ -851,7 +882,7 @@ Item {
         width: parent.width
         height: Style.space(26)
         z: clearNotes.hovered ? 20 : 0
-        Head { sign: "\u{F009A}"; text: "Obavijesti" }
+        Head { sign: "\u{F009A}"; tint: view.signInk.notes; text: "Obavijesti" }
         Small {
           objectName: "notesCount"
           anchors { right: clearNotes.left; rightMargin: Style.space(8); verticalCenter: parent.verticalCenter }
@@ -885,7 +916,7 @@ Item {
         width: parent.width
         height: Style.space(26)
         z: modeToggle.hovered ? 20 : 0
-        Head { sign: "\u{F04C5}"; text: "Limiti" }
+        Head { sign: "\u{F04C5}"; tint: view.signInk.limits; text: "Limiti" }
         Chip {
           id: modeToggle
           objectName: "limitsModeToggle"
@@ -1085,7 +1116,7 @@ Item {
   Component {
     id: doneToday
     Part {
-      Head { sign: "\u{F05E1}"; text: "Danas gotovo"; end: view.otok.doneCount || view.otok.doneToday.length || "" }
+      Head { sign: "\u{F05E1}"; tint: view.signInk.done; text: "Danas gotovo"; end: view.otok.doneCount || view.otok.doneToday.length || "" }
       Small { visible: !view.otok.doneToday.length; elide: Text.ElideNone; font.pixelSize: Style.font.title; text: "\u{F05E1}"; color: Util.alpha(Commons.Color.popups.text, 0.3) }
       ScrollList {
         objectName: "doneList"

@@ -1128,6 +1128,48 @@ Item {
       compare(width("x".repeat(200)), 520, "preduga riječ staje na 520")
     }
 
+    // Damir 15.12.2026.: naslovi odjeljaka su samo ikona u boji (riječ je u oblačiću na miš i za čitač), a „inbox.md” je maknut.
+    function test_24_part_heads_are_signs_without_words() {
+      var otok = mockOtokComp.createObject(root, {
+        limits: makeLimits(),
+        openPrs: makePrs(),
+        doneToday: [{ at: 1765640000000, name: "Doktor", text: "Zadatak", ms: 120000 }],
+        notes: { history: [1], clear: function() {}, groups: [{ key: "a", sum: false, notes: [{ app: "Claude", summary: "Gotovo", body: "", at: 1765640000000, icon: "" }] }] }
+      })
+      var view = overviewComp.createObject(root, { otok: otok, rows: makeWorkRows(1) })
+      wait(50)
+      var words = ["Radi sada", "Danas gotovo", "Zapiši", "Otvoreni PR-ovi", "Obavijesti", "Limiti"]
+      var heads = findAllByName(view, "headSign").map(function(h) { return h.parent })
+      var named = heads.map(function(h) { return h.text }).filter(function(t) { return t !== "" })
+      for (var i = 0; i < words.length; i++) verify(named.indexOf(words[i]) >= 0, words[i] + " ima naslov sa znakom")
+      var shown = function(item, out) {
+        if (item.visible && item.font !== undefined && item.text !== undefined && item.width > 0) out.push(String(item.text))
+        for (var k = 0; k < item.children.length; k++) shown(item.children[k], out)
+        return out
+      }
+      var out = shown(view, [])
+      for (i = 0; i < words.length; i++) verify(out.indexOf(words[i]) < 0, words[i] + " se ne piše kao tekst naslova")
+      verify(out.indexOf("inbox.md") < 0, "inbox.md je maknut")
+      // Orbovi i Runner nemaju znak, pa im riječ ostaje.
+      otok.ampRunner = [{ key: "r", text: "Nit", chat: "T-1" }]
+      otok.ampOrbs = [{ key: "o", text: "Nit", chat: "T-2" }]
+      wait(50)
+      out = shown(view, [])
+      verify(out.indexOf("Orbovi") >= 0 && out.indexOf("Runner") >= 0, "Orbovi i Runner zadržavaju tekst")
+      heads.forEach(function(h) { if (h.signOnly) verify(h.tint != view.soft, h.text + " ima svoju boju") })
+      // Riječ se kaže na miš: oblačić uz znak Limiti.
+      var limitSign = heads.filter(function(h) { return h.text === "Limiti" })[0].children[0]
+      var tip = findByName(limitSign, "headTip")
+      compare(tip.opacity, 0)
+      var at = limitSign.mapToItem(root, limitSign.width / 2, limitSign.height / 2)
+      mouseMove(root, at.x, at.y)
+      wait(30)
+      mouseMove(root, at.x + 1, at.y)
+      tryCompare(tip, "opacity", 1)
+      compare(tip.text, "Limiti")
+      view.destroy(); otok.destroy()
+    }
+
     function test_21_a_new_face_waits_for_its_drop() {
       // Damir, 14.12.2026.: who starts shows in the capsule only after its drop went back into it.
       var svc = loadRealService()
