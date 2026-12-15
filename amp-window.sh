@@ -5,7 +5,7 @@
 #   without the browser or its sign-in.
 # new: start a new thread (the "New Thread" action of amp-desktop.desktop), in the running app or a new one
 # The window class is amp-desktop; any class named amp counts.
-# The app runs as the systemd user service amp-desktop.service (Restart=always); amp-desktop-start starts it
+# The app runs as the systemd user service amp-desktop.service (Restart=no); amp-desktop-start starts it
 # with systemctl --user and hands links and --new-thread to the running app.
 start="$HOME/.local/bin/amp-desktop-start"
 window() { hyprctl clients -j | jq -r '[.[] | select(.class // "" | test("(^|[.-])amp($|[.-])"; "i"))][0].address // empty'; }
