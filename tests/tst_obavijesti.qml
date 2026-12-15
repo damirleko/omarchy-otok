@@ -116,6 +116,20 @@ Item {
     if (!svc) throw new Error("Service.qml se ne može učitati (QML_XHR_ALLOW_FILE_READ=1)")
     return svc
   }
+  // Island.qml je PanelWindow s WlrLayershell koji u testu ne postoji: bez tih redaka i sidara, a otok i zaslon dolaze iz roota.
+  property var testOtok: null
+  property var testScreen: ({ name: "T", width: 1920, height: 1080 })
+  function loadIsland(svc) {
+    var xhr = new XMLHttpRequest()
+    xhr.open("GET", Qt.resolvedUrl("../Island.qml"), false)
+    xhr.send()
+    testOtok = svc
+    var src = xhr.responseText.replace(/^.*WlrLayershell\..*$/mg, "")
+      .replace("anchors { top: true; left: true; right: true }", "width: 1920")
+      .replace("required property var otok", "property var otok: root.testOtok")
+      .replace("required property var modelData", "property var modelData: root.testScreen")
+    return Qt.createQmlObject(src, root, Qt.resolvedUrl("../Island.qml"))
+  }
   function note(app, summary, body, extra) {
     return Object.assign({ id: "x" + Math.random(), app: app, summary: summary, body: body, actions: [], urgency: 1, at: Date.now(),
       group: N.groupKey({ app: app, summary: summary }), icon: "" }, extra || {})
@@ -256,7 +270,6 @@ Item {
       compare(findByName(card, "noteFrom").text, "Signal · sada")
       compare(findByName(card, "noteTitle").text, "Marko")
       verify(!findByName(card, "noteOlder").visible)
-      verify(card.wanted >= 360)
       card.destroy()
       var bare = cardComp.createObject(root, { otok: otok, group: N.join(null, note("Sustav", "Ažuriranje", "12")) })
       compare(findByName(bare, "noteButtons").list.length, 1)
@@ -894,6 +907,26 @@ Item {
       box.clear()
       verify(!part.visible, "prazan dio se ne pokazuje")
       view.destroy(); box.destroy()
+    }
+
+    // Damir 15.12.2026.: kartica otoka je uvijek 400 px, a dugi naslov ne širi prozor nego ide u 2 retka.
+    function test_34_card_is_400_wide_whatever_the_title() {
+      var svc = loadRealService()
+      var island = loadIsland(svc)
+      var pill = findByName(island, "islandPill")
+      var longTitle = "Vrlo dugi naslov obavijesti koji bi prije raširio cijeli prozor otoka preko svih granica"
+      var words = "Dugo tijelo poruke ".repeat(30)
+      ;[["Kratki", "x"], [longTitle, words], ["Signal", "Marko"]].forEach(function(t) {
+        svc.close()
+        svc.notes.receive(fake({ summary: t[0], body: t[1], actions: ["edit", "Uredi", "open", "Otvori"] }))
+        svc.at = "T"
+        tryVerify(function() { return island.up && island.noting }, 2000, "kartica obavijesti se otvorila")
+        wait(60)
+        compare(pill.openWidth, 400, "širina kartice uz naslov: " + t[0].slice(0, 12))
+        var card = findByName(island, "noteTitle")
+        verify(card.width <= 400 - 16 - 38 && card.lineCount <= 2, "naslov ide u najviše 2 retka u kartici")
+      })
+      island.destroy(); svc.destroy()
     }
 
     function test_15_moon_before_the_clock_counts_what_waits() {

@@ -5,4 +5,5 @@ Item {
   property color color: "transparent"
   property int exclusionMode: 0
   property var mask: null
+  property bool backingWindowVisible: false
 }
