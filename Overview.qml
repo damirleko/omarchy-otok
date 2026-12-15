@@ -971,7 +971,7 @@ Item {
                     anchors.verticalCenter: parent.verticalCenter
                     font.bold: true
                     color: card.modelData.paused ? view.soft : Commons.Color.popups.text
-                    text: card.modelData.account || "Claude"
+                    text: card.modelData.accountFull || card.modelData.account || "Claude"
                   }
                 }
                 Small {

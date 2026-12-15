@@ -817,20 +817,20 @@ Item {
 
       // Two Claude accounts in LimitsRow: only active/primary account in rings, second account + Gemini in "+N"
       otok.limits = [
-        { provider: "claude", accountId: "main", account: "Main", active: true, primary: true, group: "Claude", short: "5h", rowLabel: "5 h", pct: 20, stale: false },
-        { provider: "claude", accountId: "main", account: "Main", active: true, primary: true, group: "Claude", short: "tj", rowLabel: "Tj.", pct: 95, stale: false },
-        { provider: "claude", accountId: "claude-drugi", account: "Drugi", active: false, primary: false, paused: true, group: "Claude", short: "5h", rowLabel: "5 h", pct: 0, stale: true },
+        { provider: "claude", accountId: "main", account: "Max", accountFull: "Claude Max", active: true, primary: true, group: "Claude", short: "5h", rowLabel: "5 h", pct: 20, stale: false },
+        { provider: "claude", accountId: "main", account: "Max", accountFull: "Claude Max", active: true, primary: true, group: "Claude", short: "tj", rowLabel: "Tj.", pct: 95, stale: false },
+        { provider: "claude", accountId: "claude-drugi", account: "Pro", accountFull: "Claude Pro", active: false, primary: false, paused: true, group: "Claude", short: "5h", rowLabel: "5 h", pct: 0, stale: true },
         { provider: "agy", accountId: "", account: "", active: true, group: "Gemini", short: "5h", rowLabel: "5 h", pct: 44, stale: false }
       ]
       wait(10)
       compare(lrow.shownLimits.length, 2)
       compare(lrow.otherLimits.length, 2)
       compare(badgeText.text, "+2")
-      compare(lrow.otherTip, "Claude Drugi 5 h 100\u202F% · Gemini 5 h 56\u202F%")
+      compare(lrow.otherTip, "Claude Pro 5 h 100\u202F% · Gemini 5 h 56\u202F%")
       // Switch to Potrošeno mode: shown percentages flip, colors stay based on limitLeft (95 % used = 5 % left -> urgent!)
       otok.toggleLimitsMode()
       wait(10)
-      compare(lrow.otherTip, "Claude Drugi 5 h 0\u202F% · Gemini 5 h 44\u202F%")
+      compare(lrow.otherTip, "Claude Pro 5 h 0\u202F% · Gemini 5 h 44\u202F%")
       var rings = findAllByName(lrow, "limitRing")
       compare(rings.length, 2)
       compare(rings[0].shown, 20)
@@ -1104,22 +1104,22 @@ Item {
     function test_16_minimal_limits_two_accounts_and_mode_toggle() {
       var otok = mockOtokComp.createObject(root, {
         limits: [
-          { provider: "claude", accountId: "main", account: "Main", accountFull: "Main", plan: "Pro 5x", active: true, primary: true, paused: false, group: "Claude", short: "5h", rowLabel: "5 h", pct: 0, stale: false, blocked: true, blockedUntil: "21:00" },
-          { provider: "claude", accountId: "main", account: "Main", accountFull: "Main", plan: "Pro 5x", active: true, primary: true, paused: false, group: "Claude", short: "tj", rowLabel: "Tj.", pct: 100, stale: false, resets: "21:00" },
-          { provider: "claude", accountId: "main", account: "Main", accountFull: "Main", plan: "Pro 5x", active: true, primary: true, paused: false, group: "Claude Fable", short: "tj", rowLabel: "Fable", pct: 56, stale: false, resets: "21:00" },
-          { provider: "claude", accountId: "claude-drugi", account: "Drugi", accountFull: "Claude Drugi", plan: "Pro", active: false, primary: false, paused: true, statusText: "pauzirano", group: "Claude", short: "5h", rowLabel: "5 h", pct: 0, stale: true },
-          { provider: "claude", accountId: "claude-drugi", account: "Drugi", accountFull: "Claude Drugi", plan: "Pro", active: false, primary: false, paused: true, statusText: "pauzirano", group: "Claude", short: "tj", rowLabel: "Tj.", pct: 0, stale: true },
+          { provider: "claude", accountId: "main", account: "Max", accountFull: "Claude Max", plan: "Max 5x", active: true, primary: true, paused: false, group: "Claude", short: "5h", rowLabel: "5 h", pct: 0, stale: false, blocked: true, blockedUntil: "21:00" },
+          { provider: "claude", accountId: "main", account: "Max", accountFull: "Claude Max", plan: "Max 5x", active: true, primary: true, paused: false, group: "Claude", short: "tj", rowLabel: "Tj.", pct: 100, stale: false, resets: "21:00" },
+          { provider: "claude", accountId: "main", account: "Max", accountFull: "Claude Max", plan: "Max 5x", active: true, primary: true, paused: false, group: "Claude Fable", short: "tj", rowLabel: "Fable", pct: 56, stale: false, resets: "21:00" },
+          { provider: "claude", accountId: "claude-drugi", account: "Pro", accountFull: "Claude Pro", plan: "Pro", active: false, primary: false, paused: true, statusText: "pauzirano", group: "Claude", short: "5h", rowLabel: "5 h", pct: 0, stale: true },
+          { provider: "claude", accountId: "claude-drugi", account: "Pro", accountFull: "Claude Pro", plan: "Pro", active: false, primary: false, paused: true, statusText: "pauzirano", group: "Claude", short: "tj", rowLabel: "Tj.", pct: 0, stale: true },
           { provider: "agy", accountId: "", account: "", active: true, group: "Gemini", short: "5h", rowLabel: "5 h", pct: 44, stale: false, resets: "15:13" }
         ]
       })
       var view = overviewComp.createObject(root, { otok: otok })
       wait(20)
 
-      // 2 account cards: Main (3 rows) and Drugi (paused, 2 compact side-by-side rows)
+      // 2 account cards: Claude Max (3 rows) and Claude Pro (paused, 2 compact side-by-side rows)
       var cards = findAllByName(view, "accountCard")
       compare(cards.length, 2)
       var names = findAllByName(view, "accountName")
-      compare(names.map(function(n) { return n.text }), ["Main", "Drugi"])
+      compare(names.map(function(n) { return n.text }), ["Claude Max", "Claude Pro"])
       var pausedRows = findAllByName(view, "pausedCompactRow")
       compare(pausedRows.length, 2)
       verify(!pausedRows[0].visible)
@@ -1260,8 +1260,8 @@ Item {
       // 2) LimitsRow muted ring uses 0.28 alpha (never clamped to 0.9 by dim() in light theme)
       var lightOtok = mockOtokComp.createObject(root, {
         limits: [
-          { provider: "claude", accountId: "main", account: "Main", active: true, primary: true, group: "Claude", short: "5h", rowLabel: "5 h", pct: 0, stale: false, blocked: true },
-          { provider: "claude", accountId: "main", account: "Main", active: true, primary: true, group: "Claude", short: "tj", rowLabel: "Tj.", pct: 100, stale: false }
+          { provider: "claude", accountId: "main", account: "Max", accountFull: "Claude Max", active: true, primary: true, group: "Claude", short: "5h", rowLabel: "5 h", pct: 0, stale: false, blocked: true },
+          { provider: "claude", accountId: "main", account: "Max", accountFull: "Claude Max", active: true, primary: true, group: "Claude", short: "tj", rowLabel: "Tj.", pct: 100, stale: false }
         ]
       })
       var lrow = limitsRowComp.createObject(root, { otok: lightOtok })
