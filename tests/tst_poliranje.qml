@@ -543,6 +543,22 @@ Item {
       wait(0)
     }
 
+    // Light theme (Damir, 15.12.2026.): the calm dot was 1.4:1 on the capsule; darker and fuller, the dark theme stays as it was.
+    function test_22_dots_are_darker_and_fuller_on_a_light_theme() {
+      var oldBackground = Commons.Color.background
+      var d = Qt.createQmlObject('import QtQuick; import "../"; Dots { ink: "#FF5A1F"; live: false }', root, "dots.qml")
+      var dot = function() { return d.children.filter(function(c) { return c.hasOwnProperty("radius") })[0] }
+      Commons.Color.background = "#08090A"
+      compare(dot().opacity, 0.3)
+      compare(String(dot().color), "#ff5a1f")
+      Commons.Color.background = "#eff1f5"
+      verify(dot().opacity >= 0.6)
+      verify(dot().color.hslLightness < 0.35)  // #FF5A1F is 0.56
+      Commons.Color.background = oldBackground
+      d.destroy()
+      wait(0)
+    }
+
     function test_4_beat_stops_when_hidden_and_no_hidden_or_duplicate_limit_bars() {
       var prevReduce = Style.reduceMotion
       Style.reduceMotion = false
