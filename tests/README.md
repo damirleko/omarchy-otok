@@ -33,7 +33,7 @@ python3 -I tests/snimke.py
   adrese chatova, poslovi botova i radnika, događaji počeo/gotov/treba te/greška, transkript, Amp tempo (8 / 60 / 300 s), broj poslova danas po aplikaciji (`tally.json`, i preko 50).
 - `test_news.py`: news.py: limiti, upozorenje na 80 % i 95 % jednom, PR provjere.
 - `test_inbox.py`: inbox.py: brza bilješka u `~/Work/inbox.md` (zaglavlje, najnovije prve, najviše 5, kvačica stavlja [x], tuđi retci ostaju, kontrolni znakovi).
-- `tst_poliranje.qml`: offscreen Qt6 QML testovi za pregled (`Overview.qml`: 5 brzih ikona, Orbovi/Runner, `first`, sklopljeni limiti), `LimitsRow.qml` (`+N` oznaka i fallback), `Music.qml` (`ClippingRectangle`), `IslandRow.qml` i `Service.qml` (brze radnje, red čekanja kapljica).
+- `tst_poliranje.qml`: offscreen Qt6 QML testovi za pregled (`Overview.qml`: 5 brzih ikona, Orbovi/Runner, `first`, sklopljeni limiti, desni stupac 420 px s najviše 520 i cijelim naslovom u „Danas gotovo”), `LimitsRow.qml` (`+N` oznaka i fallback), `Music.qml` (`ClippingRectangle`), `IslandRow.qml` i `Service.qml` (brze radnje, red čekanja kapljica).
 - `tst_obavijesti.qml`: obavijesti sustava (stavka 292): primanje (riječi, gumbi, hitnost, replaces_id, povlačenje,
   notify.sh se odbacuje), grupe po aplikaciji i razgovoru, povijest (50, samo danas, datoteka), kartica (gumbi odmah,
   „Otvori” bez radnji, „3 poruke” i „Još 2”), red čekanja u Service.qml, hitna kroz Ne ometaj, mjesec s brojem i dio

@@ -770,8 +770,8 @@ Item {
   property real leftWidth: leftMin
   readonly property real leftMin: Style.space(420)
   readonly property real leftMost: Style.space(520)
-  readonly property real factsMin: Style.space(300)
-  readonly property real factsMost: Style.space(460)
+  readonly property real factsMin: Style.space(420)
+  readonly property real factsMost: Style.space(520)
   function measureLeft() {
     var most = 0
     ;[askRows, workRows].forEach(function(r) { for (var i = 0; i < r.count; i++) if (r.itemAt(i)) most = Math.max(most, r.itemAt(i).wanted) })
@@ -789,6 +789,10 @@ Item {
       var n = g.notes[0]
       var name = [n.app, n.summary !== n.app ? n.summary : ""].filter(Boolean).join(" · ") || "Obavijest"
       most = Math.max(most, Style.space(26 + 10 + 40) + boldFont.advanceWidth(name))
+    })
+    // "Danas gotovo" in this column (not roomy): time, icon, the whole title and how long, so no title breaks in two.
+    if (!roomy) otok.doneToday.forEach(function(j) {
+      most = Math.max(most, Style.space(36 + 6 + 16 + 8 + 8) + plainFont.advanceWidth(j.text || j.name || "") + plainFont.advanceWidth(otok.duration(j.ms || 0)))
     })
     otok.limits.forEach(function(l) { most = Math.max(most, limitWidth(l)) })
     if (mainLimits.length > 0 && otherLimits.length > 0) {

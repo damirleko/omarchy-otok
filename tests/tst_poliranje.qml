@@ -1109,6 +1109,25 @@ Item {
       wait(0)
     }
 
+    // Damir 15.12.2026.: desni stupac je 420 px (najviše 520), a naslov u „Danas gotovo” ne puca u dva retka.
+    function test_23_right_column_is_420_and_fits_the_done_titles() {
+      var width = function(title) {
+        var otok = mockOtokComp.createObject(root, {
+          limits: makeLimits(),
+          doneToday: [{ at: 1765640000000, name: "Agent", text: title, ms: 120000 }]
+        })
+        var view = overviewComp.createObject(root, { otok: otok, rows: makeWorkRows(3) })
+        wait(20)
+        var w = view.factsWidth
+        view.destroy(); otok.destroy()
+        return w
+      }
+      compare(width("Kratki"), 420, "kratki naslov: najmanje 420")
+      var mid = width("x".repeat(50))
+      verify(mid > 420 && mid < 520, "naslov od 50 znakova širi stupac: " + mid)
+      compare(width("x".repeat(200)), 520, "preduga riječ staje na 520")
+    }
+
     function test_21_a_new_face_waits_for_its_drop() {
       // Damir, 14.12.2026.: who starts shows in the capsule only after its drop went back into it.
       var svc = loadRealService()
