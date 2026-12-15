@@ -1229,7 +1229,7 @@ Item {
       shown = { k: joined.urgent ? "urgent" : "note", jobs: [joined] }
       hold = joined.urgent ? holdMs.urgent : Math.max(hold, age + noteHold(joined))
       // Messages that keep coming do not keep a waiting question away for ever.
-      if (!joined.urgent && pending.alert) hold = Math.min(hold, noteCap)
+      if (!joined.urgent && !N.isSticky(joined) && pending.alert) hold = Math.min(hold, noteCap)
       if (!held && typingKey === "" && !keys) later(N.isSticky(joined) ? 0 : hold - age)
       return
     }

@@ -930,6 +930,29 @@ Item {
       svc.destroy()
     }
 
+    // Pregled: sticky kartica ostaje i kad je pitanje povučeno nakon nove poruke iste grupe (granica od 30 s ne vrijedi za nju).
+    function test_34_sticky_card_keeps_standing_after_the_question_is_withdrawn() {
+      var svc = loadRealService()
+      var st = { "omarchy-sticky": true }
+      var ask = { key: "bot:q", kind: "need", name: "Doktor", app: "orca", text: "Koja grana?" }
+      svc.notes.receive(fake({ appName: "Prijava", summary: "Kod", hints: st }))
+      verify(onCard(svc, "Kod"))
+      svc.rawWait = [ask]; svc.applyWait(); svc.queue([{ k: "alert", job: ask }])
+      wait(700)
+      verify(!!svc.pending.alert, "pitanje čeka u redu")
+      svc.notes.receive(fake({ appName: "Prijava", summary: "Kod", body: "nova", hints: st }))
+      verify(onCard(svc, "Kod"))
+      var blinks = 0
+      svc.shownChanged.connect(function() { if (!svc.shown) blinks++ })
+      svc.rawWait = []; svc.applyWait()
+      svc.since = Date.now() - 31000
+      svc.pump()
+      wait(300)
+      compare(blinks, 0, "kartica ne trepne")
+      verify(onCard(svc, "Kod"), "sticky kartica stoji dok je Damir ne zatvori")
+      svc.destroy()
+    }
+
     function test_14_overview_part_groups_three_and_more() {
       var box = notesComp.createObject(root, { demo: true })
       ;["Iva", "Ana", "Meet", "Sustav", "Marko", "Marko"].forEach(function(s) { box.receive(fake({ summary: s })) })
