@@ -54,9 +54,9 @@ Item {
   readonly property bool went: reply === "sent"
   readonly property bool busy: sending || went
   readonly property bool showExtra: big || replying || typing || (reply !== "" && !busy)
-  // As wide as it needs to say its title and its one line whole, and for its buttons side by side; the
-  // card grows to it within bounds (Island.qml), what is longer still takes two lines (Damir 9.12.2026.).
-  // A big one's line already has three lines, so it does not widen the card.
+  // As wide as it needs to say its title and its one line whole, and for its buttons side by side. Only the
+  // overview asks (Overview.qml): the card of Island.qml is 400 wide and a longer title takes two lines (Damir 15.12.2026.).
+  // A big one's line already has three lines, so it does not widen the overview.
   readonly property real wanted: Math.max(
       inset + faces.width + Style.space(11) + Math.max(title.implicitWidth, line.visible && !big ? line.implicitWidth : 0) + Style.space(10) + end.width + Style.space(overview ? 5 : 12),
       buttons.visible ? extra.anchors.leftMargin + buttons.implicitWidth + extra.anchors.rightMargin : 0)
@@ -118,6 +118,7 @@ Item {
       spacing: Style.space(1)
       Plain {
         id: title
+        objectName: "rowTitle"
         width: parent.width
         opacity: row.step(0)
         transform: Enter {}

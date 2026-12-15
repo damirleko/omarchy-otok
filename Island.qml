@@ -34,16 +34,9 @@ PanelWindow {
   function findSpout() { if (drips && mini && mini.withClock) spout = mini.spout() }  // the capsule stretches meanwhile
   onFlowChanged: findSpout()
   property bool drawn: false  // laid out, so from now on it moves
-  // How wide its rows want the card, the most since it opened. It does not grow under the mouse, so
-  // nothing moves there; it catches up once the mouse leaves (Damir 9.12.2026.: prilagodljiviji prozori).
-  property real widest: 0
-  function measure() {
-    if (otok.hovered && out) return
-    var m = limitsRow.visible ? limitsRow.wanted : 0
-    if (noteCard.item) m = Math.max(m, noteCard.item.wanted)
-    for (var i = 0; i < list.count; i++) { var r = list.itemAt(i); if (r) m = Math.max(m, r.wanted) }
-    widest = Math.max(widest, Math.ceil(m))
-  }
+  // What the limits' rings need. It does not change under the mouse, so nothing moves there; it catches up once the mouse leaves.
+  property real limitsWide: 0
+  Binding { target: win; property: "limitsWide"; when: !(win.otok.hovered && win.out); value: limitsRow.visible ? Math.ceil(limitsRow.wanted) : 0; restoreMode: Binding.RestoreNone }
 
   readonly property string lead: rows.length ? rows[0].kind : ""
   readonly property bool asks: lead === "need" || lead === "error" || (lead === "sum" && rows[0].jobs[0].ms === undefined)
@@ -138,12 +131,10 @@ PanelWindow {
     function onActiveChanged() { Qt.callLater(win.refill) }
     function onPrsChanged() { Qt.callLater(win.refill) }
     function onTypingKeyChanged() { Qt.callLater(win.refill) }
-    function onHoveredChanged() { Qt.callLater(win.measure) }
   }
   onWantedChanged: {
     if (wanted) {
       gone.stop()
-      if (!up) { widest = 0; Qt.callLater(measure) }  // the same rows keep their items, which then do not tell
       take()  // before it arrives: its color is of its rows
       if (up) { rehome(); drawn = true; if (out) arrive(); else out = true; return }
       findHome()
@@ -284,6 +275,7 @@ PanelWindow {
 
   Rectangle {
     id: pill
+    objectName: "islandPill"
     // The drop draws the card until it is whole.
     readonly property bool wet: win.drips && win.flow < 800
     // A question with much to read: a wider card, so that it stays low (Damir, 7.12.2026.).
@@ -291,10 +283,12 @@ PanelWindow {
       var j = r.jobs[0]
       return r === win.rows[0] && r.big === true && r.kind === "need" && [j.ask || "", j.said || ""].concat(j.options || [], j.notes || []).join("").length > 450
     })
-    // From 360 (600 for a long question) to as wide as its rows need, within 640 and the screen.
-    readonly property real rowsLeast: Style.space(wordy ? 600 : 360)
+    // A card is always 400 wide (600 for a long question), whatever its words: a long title takes a second line and
+    // never widens it (Damir, 15.12.2026.; this replaces the card that grew to its rows, 9.12.). Only the limits' rings
+    // may ask for more, so that none is cut; that does not change with a title.
+    readonly property real rowsLeast: Style.space(wordy ? 600 : 400)
     readonly property real rowsMost: Math.max(rowsLeast, Math.min(Style.space(640), win.modelData.width - Style.space(48)))
-    readonly property real rowsWidth: Math.min(rowsMost, Math.max(rowsLeast, win.widest))
+    readonly property real rowsWidth: Math.min(rowsMost, Math.max(rowsLeast, win.limitsWide))
     readonly property real openWidth: win.all ? (overview.item ? overview.item.wanted : Style.space(720)) : rowsWidth
     readonly property real openY: Style.bar.sizeHorizontal + Style.space(6)
     // Never past the bottom of the screen: what does not fit is scrolled.
@@ -388,7 +382,6 @@ PanelWindow {
         visible: active
         width: parent.width
         sourceComponent: NoteCard { otok: win.otok; group: win.noteGroup }
-        onLoaded: Qt.callLater(win.measure)
       }
       Loader { active: win.limited && win.up && !!win.otok.music; visible: active; width: parent.width; sourceComponent: Music { otok: win.otok } }
       // Rows that stay slide to their new place; only a new one fades in (Pomocnik 9.12.2026., Apple's HIG).
@@ -409,8 +402,6 @@ PanelWindow {
           otok: win.otok; live: win.up; come: win.come
           kind: modelData.kind; big: modelData.big === true
           jobs: (win.fresh[modelData.id] || modelData).jobs
-          onWantedChanged: Qt.callLater(win.measure)
-          Component.onCompleted: Qt.callLater(win.measure)
         }
       }
       Plain {
@@ -435,8 +426,6 @@ PanelWindow {
         visible: win.limited && win.otok.limits.length > 0
         width: parent.width
         otok: win.otok
-        onWantedChanged: Qt.callLater(win.measure)
-        onVisibleChanged: Qt.callLater(win.measure)
       }
       // What the job under the mouse said last. Always as high, so nothing jumps from row to row.
       Item {
@@ -516,6 +505,5 @@ PanelWindow {
     flow = 0
     rowsShown = 0
     drawn = false
-    widest = 0
   }
 }

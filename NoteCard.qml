@@ -18,8 +18,6 @@ Item {
   readonly property var buttons: sum ? [] : N.buttons(note)
   property bool older: false  // "› Još N" opened
   onGroupChanged: if (count < 2) older = false
-  // As wide as its title and words want, within the card's bounds (Island.qml).
-  readonly property real wanted: inset + faces.width + Style.space(12) + Math.max(Style.space(300), title.implicitWidth, Math.min(words.implicitWidth, Style.space(420))) + Style.space(44)
   implicitHeight: column.implicitHeight + Style.space(28)
   height: implicitHeight
   Behavior on height { enabled: !Style.reduceMotion; NumberAnimation { duration: Style.duration(220); easing.type: Easing.OutCubic } }
