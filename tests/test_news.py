@@ -99,13 +99,13 @@ class Limits(unittest.TestCase):
             },
         }
         got = n.read_limits(files, NOW)
-        # Order: active/primary Claude Main first, then Claude Drugi, then Codex, then Gemini (alphabetical)
+        # Order: active/primary Claude Max first, then Claude Pro, then Codex, then Gemini (alphabetical)
         self.assertEqual([(l["provider"], l["account"], l["rowLabel"]) for l in got], [
-            ("claude", "Main", "5 h"),
-            ("claude", "Main", "Tj."),
-            ("claude", "Main", "Fable"),
-            ("claude", "Drugi", "5 h"),
-            ("claude", "Drugi", "Tj."),
+            ("claude", "Max", "5 h"),
+            ("claude", "Max", "Tj."),
+            ("claude", "Max", "Fable"),
+            ("claude", "Pro", "5 h"),
+            ("claude", "Pro", "Tj."),
             ("codex", "", "5 h"),
             ("agy", "", "5 h"),
         ])
@@ -118,9 +118,23 @@ class Limits(unittest.TestCase):
         self.assertFalse(got[3].get("blocked", False))
         # Secondary account kept past GONE with stale=True, paused=True, statusText="pauzirano"
         self.assertEqual((got[3]["accountFull"], got[3]["plan"], got[3]["stale"], got[3]["paused"], got[3]["statusText"]),
-                         ("Claude Drugi", "Pro", True, True, "pauzirano"))
+                         ("Claude Pro", "Pro", True, True, "pauzirano"))
+        # Accounts are named from their plan; "Pro 5x" (old subscriptionType) is a Max plan
+        self.assertEqual((got[0]["accountFull"], got[0]["plan"], got[0]["name"]), ("Claude Max", "Max 5x", "Claude Max 5 sati"))
+        self.assertEqual(got[3]["name"], "Claude Pro 5 sati")
         # Paused secondary account emits no notifications
         self.assertEqual(n.limit_events([dict(got[3], pct=98)], {}), [])
+
+    def test_account_names_come_from_plan_only_when_they_tell_accounts_apart(self):
+        def acc(i, plan, **kw):
+            return dict({"id": i, "label": i, "plan": plan, "active": i == "a", "primary": i == "a", "fetchedAt": (NOW - 30) * 1000,
+                         "limits": [{"label": "Session (5-hour)", "percent": 0.1, "resetsAt": iso(NOW + 3600)}]}, **kw)
+        def full(*accs):
+            return [l["accountFull"] for l in n.read_limits({"claude": {"name": "Claude", "accounts": list(accs)}}, NOW)]
+        self.assertEqual(full(acc("a", "Max 20x"), acc("b", "Pro")), ["Claude Max", "Claude Pro"])
+        self.assertEqual(full(acc("a", "Pro 5x")), ["Claude Max"])
+        self.assertEqual(full(acc("a", "Pro"), acc("b", "Pro")), ["a", "b"])  # same plan twice: keep the given labels
+        self.assertEqual(full(acc("a", ""), acc("b", "Pro")), ["a", "b"])  # unknown plan: keep the given labels
 
     def test_used_mode_text_and_events_and_prefs(self):
         files = usage(("Weekly (7-day)", 0.83, NOW + 2 * 86400))

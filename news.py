@@ -57,6 +57,17 @@ def short_account(provider, label):
     return s
 
 
+def plan_names(plan):
+    """(plan, kind) with kind "Max" or "Pro", or "" when the plan says neither. Pro has no 5x or 20x,
+    so "Pro 5x" is a Max plan that Omarchy still reads from an old subscriptionType."""
+    m = re.match(r"(pro|max)\b\s*(.*)", str(plan or "").strip(), re.I)
+    if not m:
+        return clip(plan, 30), ""
+    rest = m.group(2).strip()
+    kind = "Max" if m.group(1).lower() == "max" or re.fullmatch(r"(5|20)x", rest, re.I) else "Pro"
+    return clip((kind + " " + rest).strip(), 30), kind
+
+
 def label_meta(provider, data, found):
     label = str(found.get("label") or "")
     if (provider, label) in KNOWN:
@@ -81,7 +92,7 @@ def format_limit_text(pct, at, today, mode):
     return lead + ", obnova %su %s" % ("" if today else DAYS[at.weekday()] + " ", at.strftime("%H:%M"))
 
 
-def emit_entry(provider, data, raw_limits, now, mode, acc=None, is_primary_key=True):
+def emit_entry(provider, data, raw_limits, now, mode, acc=None, is_primary_key=True, named=False):
     rows = []
     if acc is not None:
         acc_id = str(acc.get("id") or "")
@@ -121,7 +132,7 @@ def emit_entry(provider, data, raw_limits, now, mode, acc=None, is_primary_key=T
         if not label:
             continue
         name, group, short, row_label = label_meta(provider, data, found)
-        if not is_primary_key and acc_full:
+        if acc_full and (named or not is_primary_key):
             name = "%s %s" % (acc_full, "5 sati" if short == "5h" else "tjedni" if label == "Weekly (7-day)" else row_label)
         reset = epoch(found.get("resetsAt"))
         # Past its reset the file still holds the old number until the next refresh.
@@ -186,9 +197,15 @@ def read_limits(files, now, mode="left"):
                 enumerate(accounts),
                 key=lambda pair: (not bool(pair[1].get("active")), not bool(pair[1].get("primary")), pair[0]),
             )
+            # Claude accounts are named after their plan ("Claude Max", "Claude Pro") when that tells them apart.
+            kinds = [plan_names(a.get("plan"))[1] for a in accounts]
+            named = provider == "claude" and all(kinds) and len(set(kinds)) == len(kinds)
             rows = []
             for idx, acc in ordered:
-                rows.extend(emit_entry(provider, data, acc["limits"], now, mode, acc=acc, is_primary_key=(idx == primary_idx)))
+                if named:
+                    plan, kind = plan_names(acc.get("plan"))
+                    acc = dict(acc, plan=plan, label="Claude " + kind)
+                rows.extend(emit_entry(provider, data, acc["limits"], now, mode, acc=acc, is_primary_key=(idx == primary_idx), named=named))
         else:
             rows = emit_entry(provider, data, top_limits, now, mode, acc=None, is_primary_key=True)
 
