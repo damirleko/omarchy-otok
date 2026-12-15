@@ -1151,6 +1151,11 @@ Item {
       for (i = 0; i < words.length; i++) verify(out.indexOf(words[i]) < 0, words[i] + " se ne piše kao tekst naslova")
       verify(out.indexOf("inbox.md") < 0, "inbox.md je maknut")
       // Orbovi i Runner nemaju znak, pa im riječ ostaje.
+      otok.ampRunner = [{ key: "r", text: "Nit", chat: "T-1" }]
+      otok.ampOrbs = [{ key: "o", text: "Nit", chat: "T-2" }]
+      wait(50)
+      out = shown(view, [])
+      verify(out.indexOf("Orbovi") >= 0 && out.indexOf("Runner") >= 0, "Orbovi i Runner zadržavaju tekst")
       heads.forEach(function(h) { if (h.signOnly) verify(h.tint != view.soft, h.text + " ima svoju boju") })
       // Riječ se kaže na miš: oblačić uz znak Limiti.
       var limitSign = heads.filter(function(h) { return h.text === "Limiti" })[0].children[0]

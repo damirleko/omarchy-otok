@@ -166,6 +166,7 @@ Item {
       text: parent.sign
       color: head.signOnly ? head.tint : view.soft
       elide: Text.ElideNone
+      Accessible.ignored: true  // the Head says its name, the glyph is only a picture
       HoverHandler { id: headAim; enabled: head.signOnly }
       Tip {
         objectName: "headTip"
