@@ -864,6 +864,47 @@ Item {
       Style.durationScale = prevScale
     }
 
+    // Damir 15.12.2026.: kartica obavijesti (npr. snimka zaslona s gumbom Uredi) ne nestaje kad stigne pitanje agenta;
+    // pitanje čeka u redu do klika na gumb ili do isteka kartice, i ne gubi se. Pod mišem kartica ne istječe.
+    function test_33_question_waits_for_the_notification_card() {
+      var svc = loadRealService()
+      var ask = { key: "bot:q", kind: "need", name: "Doktor", app: "orca", text: "Koja grana?" }
+      var say = function() { svc.rawWait = [ask]; svc.applyWait(); svc.queue([{ k: "alert", job: ask }]) }
+      var shot = fake({ appName: "Snimka", summary: "Snimka zaslona spremljena", actions: ["edit", "Uredi"] })
+      svc.notes.receive(shot)
+      compare(svc.shown.k, "note")
+      say()
+      wait(700)
+      // i nakon 2,5 s pitanje ne gura karticu; čeka u redu
+      svc.since = Date.now() - 5000
+      svc.pump()
+      verify(onCard(svc, "Snimka zaslona spremljena"), "kartica ostaje")
+      verify(!!svc.pending.alert, "pitanje čeka u redu")
+      compare(shot.expired + shot.dismissed, 0, "kartica nije otpuštena")
+      // miš na kartici: ne istječe ispod miša, ni nakon svojih 8 s
+      svc.hovered = true
+      svc.since = Date.now() - 9000
+      svc.pump()
+      verify(onCard(svc, "Snimka zaslona spremljena"), "pod mišem ostaje")
+      svc.hovered = false
+      // klik na gumb: pitanje se pokaže
+      svc.noteAct(svc.shown.jobs[0], "edit")
+      tryVerify(function() { return !!svc.shown && svc.shown.k === "alert" }, 2000, "nakon klika dolazi pitanje")
+      compare(svc.pending.alert, undefined)
+      svc.close()
+      // kartica koja istekne sama: pitanje dolazi iza nje
+      svc.notes.receive(fake({ appName: "Drugi", summary: "druga" }))
+      verify(onCard(svc, "druga"))
+      say()
+      svc.since = Date.now() - 5000
+      svc.pump()
+      verify(onCard(svc, "druga"), "druga kartica ostaje")
+      svc.since = Date.now() - 9000
+      svc.pump()
+      tryVerify(function() { return !!svc.shown && svc.shown.k === "alert" }, 2000, "nakon isteka dolazi pitanje")
+      svc.destroy()
+    }
+
     function test_14_overview_part_groups_three_and_more() {
       var box = notesComp.createObject(root, { demo: true })
       ;["Iva", "Ana", "Meet", "Sustav", "Marko", "Marko"].forEach(function(s) { box.receive(fake({ summary: s })) })

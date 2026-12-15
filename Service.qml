@@ -732,6 +732,9 @@ Item {
       // Notifications of other apps wait for each other, one after the other (2A); an urgent one waits for the question.
       var age = now - since, higher = k !== "" && rank[k] >= rank[shown.k] && !(k === shown.k && isNoteKind(k))
           && !(k === "urgent" && shown.k === "alert") && !(k === "note" && again)
+          // A notification's card (the screenshot's Uredi) is not taken away by a question: it waits for a click on the
+          // card or for its end, and then comes (Damir, 15.12.2026.).
+          && !(k === "alert" && shown.k === "note")
           // One that came back waits until Damir is done with what he opened over it.
           && !(k === "urgent" && byHand.indexOf(shown.k) >= 0 && p.urgent.jobs.some(function(g) { return g.back }))
       var until = sticky && (k || drops) ? noteTime(shown.jobs[0]) : hold
