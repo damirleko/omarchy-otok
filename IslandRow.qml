@@ -118,6 +118,7 @@ Item {
       spacing: Style.space(1)
       Plain {
         id: title
+        objectName: "rowTitle"
         width: parent.width
         opacity: row.step(0)
         transform: Enter {}

@@ -34,6 +34,10 @@ PanelWindow {
   function findSpout() { if (drips && mini && mini.withClock) spout = mini.spout() }  // the capsule stretches meanwhile
   onFlowChanged: findSpout()
   property bool drawn: false  // laid out, so from now on it moves
+  // What the limits' rings need. It does not change under the mouse, so nothing moves there; it catches up once the mouse leaves.
+  property real limitsWide: 0
+  Binding { target: win; property: "limitsWide"; when: !(win.otok.hovered && win.out); value: limitsRow.visible ? Math.ceil(limitsRow.wanted) : 0; restoreMode: Binding.RestoreNone }
+
   readonly property string lead: rows.length ? rows[0].kind : ""
   readonly property bool asks: lead === "need" || lead === "error" || (lead === "sum" && rows[0].jobs[0].ms === undefined)
   readonly property bool urgentNote: noting && !!noteGroup && noteGroup.urgent === true
@@ -284,7 +288,7 @@ PanelWindow {
     // may ask for more, so that none is cut; that does not change with a title.
     readonly property real rowsLeast: Style.space(wordy ? 600 : 400)
     readonly property real rowsMost: Math.max(rowsLeast, Math.min(Style.space(640), win.modelData.width - Style.space(48)))
-    readonly property real rowsWidth: Math.min(rowsMost, Math.max(rowsLeast, limitsRow.visible ? Math.ceil(limitsRow.wanted) : 0))
+    readonly property real rowsWidth: Math.min(rowsMost, Math.max(rowsLeast, win.limitsWide))
     readonly property real openWidth: win.all ? (overview.item ? overview.item.wanted : Style.space(720)) : rowsWidth
     readonly property real openY: Style.bar.sizeHorizontal + Style.space(6)
     // Never past the bottom of the screen: what does not fit is scrolled.

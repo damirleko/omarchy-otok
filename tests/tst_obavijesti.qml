@@ -1013,7 +1013,29 @@ Item {
         wait(60)
         compare(pill.openWidth, 400, "širina kartice uz naslov: " + t[0].slice(0, 12))
         var card = findByName(island, "noteTitle")
-        verify(card.width <= 400 - 16 - 38 && card.lineCount <= 2, "naslov ide u najviše 2 retka u kartici")
+        verify(card.width <= 400 - 16 - 38, "naslov stane u karticu")
+        compare(card.lineCount, t[0] === longTitle ? 2 : 1, "dugi naslov ide u 2 retka, kratki u 1")
+      })
+      island.destroy(); svc.destroy()
+    }
+
+    // Isto za redove agenta: 400 px uz kratki i dugi naslov, 600 px samo za pitanje s puno teksta (wordy).
+    function test_36_agent_card_is_400_wide_and_wordy_is_600() {
+      var svc = loadRealService()
+      var island = loadIsland(svc)
+      var pill = findByName(island, "islandPill")
+      var longTitle = "Vrlo dugi naslov pitanja agenta koji bi prije raširio cijeli prozor otoka preko svih granica"
+      ;[["Koja grana?", "", 400], [longTitle, "", 400], ["Koja grana?", "Dugo objašnjenje ".repeat(40), 600]].forEach(function(t) {
+        svc.close()
+        var ask = { key: "bot:q" + t[0].length + t[2], kind: "need", name: "Doktor", app: "orca", text: "Pitanje", title: t[0], ask: "Pitanje", said: t[1], to: "x", options: ["Ova", "Ona"] }
+        svc.rawWait = [ask]; svc.applyWait(); svc.queue([{ k: "alert", job: ask }])
+        tryVerify(function() { return !!svc.shown }, 2000, "pitanje stiglo: " + t[0])
+        svc.at = "T"
+        tryVerify(function() { return island.up && island.rows.length > 0 && !island.noting }, 2000, "kartica agenta se otvorila")
+        wait(60)
+        compare(pill.openWidth, t[2], "širina kartice agenta uz: " + t[0].slice(0, 12))
+        var title = findByName(island, "rowTitle")
+        compare(title.lineCount, t[0] === longTitle ? 2 : 1, "dugi naslov ide u 2 retka")
       })
       island.destroy(); svc.destroy()
     }
