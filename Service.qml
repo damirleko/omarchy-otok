@@ -7,6 +7,7 @@ import Quickshell.Wayland
 import qs.Commons
 import qs.Commons as Commons
 import "Notes.js" as N
+import "Bar.js" as Bar
 
 // What the island shows and when. One copy for all monitors: watch.py reports what
 // happens in Orca, Island.qml draws the open island, BarWidget.qml the small one.
@@ -55,7 +56,7 @@ Item {
     var n = jobs.length
     return n > 1 ? n + " " + plural(n, "posao je počeo", "posla su počela", "poslova je počelo") : jobs[0].name + " je počeo"
   }
-  function alertTitle(j) { return j.name + (j.kind === "error" ? " je zapeo" : " te pita") }
+  function alertTitle(j) { return j.perm ? "Claude traži dozvolu" : j.name + (j.kind === "error" ? " je zapeo" : " te pita") }
 
   // ---- the second line of an event (sketch B, Damir, 6.12.2026.): short, and never Damir's own message
 
@@ -781,13 +782,54 @@ Item {
   function popAnswers() {
     if (!shown || shown.k !== "alert" || typingKey !== "" || replyKey !== "") return
     var mine = shown.jobs.map(function(j) { return j.key })
-    var job = wait.slice().reverse().find(function(j) { return !!j.to && (j.options || []).length > 0 && mine.indexOf(j.key) >= 0 })
+    var job = wait.slice().reverse().find(function(j) { return !!j.to && !j.perm && (j.options || []).length > 0 && mine.indexOf(j.key) >= 0 })
     if (!job || job.key === poppedKey) return
     poppedKey = job.key
     startReply(job)
     moved()
     hold = Math.max(hold, Date.now() - since + popMs)
     later(hold - (Date.now() - since))
+  }
+
+  // ---- permissions of Claude (ask.py; otok 1.61.0): the island answers only what its card shows whole, as it is
+
+  readonly property var permOptions: ["Dopusti jednom", "Odbij"]
+  Code { id: permProbe; visible: false; width: Style.space(300) }  // as wide as the card's code block at its narrowest
+  // Whether the card can offer the two answers: ask.py said it fits, and here it takes no more lines than it may.
+  function permOk(j) {
+    if (!j.perm) return true
+    if (!j.to || j.perm.fits !== true || (j.options || []).join("|") !== permOptions.join("|")) return false
+    // Python cut the rows; here none may wrap again, at the narrowest, or what is seen is not what is allowed.
+    var rows = j.perm.rows
+    if (!Array.isArray(rows) || rows.length < 1 || rows.length > j.perm.limit) return false
+    permProbe.text = rows.join("\n")
+    return permProbe.text.trim() !== "" && permProbe.lineCount === rows.length
+  }
+  // What does not fit is only opened in Claude: no answer is left on it, for the buttons, keys or IPC.
+  function vetPerm(j) {
+    if (!j.perm || !j.to || permOk(j)) return j
+    return Object.assign({}, j, { to: "", options: [], notes: [], best: -1, ask: j.perm.long })
+  }
+
+  // ---- beside the clock (otok 1.61.0): enabling the plugin again puts it behind the weather, away from the clock
+
+  property bool clockTried: false
+  // Once for each start, a few seconds after it (the bar needs them to settle): where the layout says the island is
+  // not right behind the clock, `omarchy bar move` puts it there. Never again, whatever came of it; shell.json is only read.
+  function besideClock(text) {
+    if (clockTried || demo) return
+    clockTried = true
+    var section = Bar.clockMove(text)
+    if (section !== "") Quickshell.execDetached(["omarchy-bar", "move", "damir.otok", "--section", section, "--after", "omarchy.clock"])
+  }
+  property bool clockWaited: false
+  Timer { interval: 4000; running: !root.demo; onTriggered: { root.clockWaited = true; barConfig.reload() } }
+  FileView {
+    id: barConfig
+    path: Quickshell.env("HOME") + "/.config/omarchy/shell.json"
+    preload: true  // reload() after the wait loads it again; the first reading, at start, is not used
+    printErrors: false
+    onLoaded: if (root.clockWaited) root.besideClock(text())
   }
 
   // ---- later, pinned, all read (Damir, 6.12.2026.)
@@ -798,7 +840,7 @@ Item {
   property var snoozed: ({})  // key -> when it comes back
   function applyWait() {
     var t = Date.now(), s = snoozed
-    root.wait = rawWait.filter(function(j) { return !(s[j.key] > t) })
+    root.wait = rawWait.filter(function(j) { return !(s[j.key] > t) }).map(vetPerm)
     if (typingKey !== "" && typingKey !== "jot" && !ofDone(typingKey) && !root.wait.some(function(j) { return j.key === root.typingKey })) stopTyping()
     if (replyKey !== "" && !root.wait.some(function(j) { return j.key === root.replyKey })) replyKey = ""
     closeEmpty()
@@ -862,7 +904,8 @@ Item {
   // A card that came or moved by itself: a click meant for what was there before does not answer.
   property double movedAt: 0
   function moved() { movedAt = Date.now() }
-  function click(job, text) { if (Date.now() - movedAt > 1200) answer(job, text) }
+  // A permission waits a moment after "Odgovori": a double click must not land on "Dopusti jednom".
+  function click(job, text) { if (Date.now() - movedAt > 1200 && !(job.perm && Date.now() - replyAt < 700)) answer(job, text) }
   function startReply(job) {
     if (!job.to) { openJob(job); return }
     if (typingKey !== job.key) stopTyping()  // the field of another question
@@ -871,7 +914,7 @@ Item {
     if (keys) idle.restart()
     if (!(job.options || []).length) startTyping(job)
   }
-  function startTyping(job) { typingKey = job.key; typed = ""; idle.restart() }
+  function startTyping(job) { if (job.perm) return; typingKey = job.key; typed = ""; idle.restart() }  // a permission has no words of his own
   property bool keyed: false  // the field has the keyboard (for trying it out)
   // What is in the field: an empty one is given up when the mouse leaves the island.
   property string typed: ""
@@ -893,6 +936,7 @@ Item {
     later(0)
   }
   function answer(job, text) {
+    if (job.perm && (permOptions.indexOf(text) < 0 || !permOk(job))) return
     text = String(text || "").trim()
     if (!job.to || !text || ["sending", "sent"].indexOf(replies[job.key]) >= 0) return
     var p = Object.assign({}, picks); p[job.key] = text; picks = p
@@ -1017,9 +1061,10 @@ Item {
   // Number n of what the question offers; the one after the answers is for his own words.
   function pick(n) {
     if (keys && isNote) { noteKey(n); return }
-    if (!asked || ["sending", "sent"].indexOf(replies[asked.key]) >= 0 || typingKey !== "" || Date.now() - replyAt < 400) return  // not a key meant for the one before
+    if (!asked || ["sending", "sent"].indexOf(replies[asked.key]) >= 0 || typingKey !== "" || Date.now() - replyAt < (asked.perm ? 700 : 400)) return  // not a key meant for the one before
     var o = asked.options || []
-    if (n <= o.length) answer(asked, o[n - 1]); else if (n === o.length + 1) startTyping(asked)
+    if (n <= o.length) answer(asked, o[n - 1])
+    else if (n === o.length + 1) { if (asked.perm) openJob(asked); else startTyping(asked) }
   }
 
   // ---- clicks
@@ -1505,6 +1550,8 @@ Item {
   Timer { id: beat; interval: 120000; running: watcher.running; onTriggered: { console.warn("damir.otok: watch.py ne odgovara, pokrećem ga ponovno"); root.restarting = true; watcher.signal(9) } }
   Timer { id: again; onTriggered: watcher.running = true }
 
+  // By IPC: never a permission, that is answered only on its card.
+  function answerBy(key, text) { var j = waiting(key); if (j && !j.perm) answer(j, text); return replies[key] || "" }
   function waiting(key) { return wait.find(function(j) { return j.key === key }) }
   // omarchy-shell otok demo '<snapshot JSON>' shows made-up events; demo '' goes back to Orca.
   ShellIpc {
@@ -1563,7 +1610,7 @@ Item {
     }
     function reply(key: string): string { var j = root.waiting(key); if (j) root.startReply(j); return root.replyKey }
     function write(key: string): string { var j = root.waiting(key); if (j) root.startTyping(j); return root.typingKey }
-    function answer(key: string, text: string): string { var j = root.waiting(key); if (j) root.answer(j, text); return root.replies[key] || "" }
+    function answer(key: string, text: string): string { return root.answerBy(key, text) }
     function state(): string {
       return JSON.stringify({ active: root.active.length, wait: root.wait.length, shown: root.shown ? root.shown.k : "",
         covered: root.covered, front: root.frontApp, minis: root.minis.length, clocks: root.minis.filter(function(m) { return m.withClock }).length, calendar: root.calendar,

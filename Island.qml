@@ -484,8 +484,8 @@ PanelWindow {
         Row {
           x: Style.space(16); y: Style.space(4); spacing: Style.space(4)
           readonly property real half: (parent.width - 2 * x - spacing) / 2
-          Chip { width: parent.half; height: Style.space(26); number: win.otok.keys && stuck.job ? (stuck.job.options || []).length + 1 : ""; text: "Drugo…"; onClicked: { win.otok.startTyping(stuck.job); toEnd.restart() } }
-          Chip { width: parent.half; height: Style.space(26); text: "Otvori chat"; onClicked: win.otok.openJob(stuck.job) }
+          Chip { visible: !(stuck.job && stuck.job.perm); width: parent.half; height: Style.space(26); number: win.otok.keys && stuck.job ? (stuck.job.options || []).length + 1 : ""; text: "Drugo…"; onClicked: { win.otok.startTyping(stuck.job); toEnd.restart() } }
+          Chip { width: stuck.job && stuck.job.perm ? parent.half * 2 + parent.spacing : parent.half; height: Style.space(26); number: stuck.job && stuck.job.perm && win.otok.keys ? (stuck.job.options || []).length + 1 : ""; text: "Otvori chat"; onClicked: win.otok.openJob(stuck.job) }
         }
       }
     }

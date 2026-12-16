@@ -43,6 +43,7 @@ Item {
   readonly property bool answerable: talks || (kind === "need" && !many && !!job.to)
   readonly property var options: answerable ? (job.options || []) : []
   readonly property string ask: String(job.ask || "")
+  readonly property var perm: kind === "need" && !many && job.perm ? job.perm : null  // a permission: what it wants, verbatim (ask.py)
   readonly property bool replying: answerable && (otok.replyKey === to.key || busy)
   readonly property string picked: otok.picks[to.key] || ""
   readonly property bool own: went && options.indexOf(picked) < 0  // his own words
@@ -254,6 +255,47 @@ Item {
       bottomPadding: Style.space(more.visible || row.replying ? 0 : 4)
       text: row.ask
     }
+    // What Claude wants to run or write, verbatim: not through plain() or Markdown, so what is read is what is allowed.
+    // What cannot be answered here (Service.qml has taken its answers away) only shows its start, the last line faded.
+    Rectangle {
+      id: code
+      objectName: "permBlock"
+      readonly property real pad: Style.space(10)
+      visible: !!row.perm && row.perm.text !== "" && (row.big || row.replying)
+      width: parent.width
+      height: words.implicitHeight + (peek.visible ? peek.height : 0) + (marks.visible ? marks.implicitHeight + Style.space(2) : 0) + 2 * pad
+      radius: Style.space(10)
+      color: Util.alpha("#000000", 0.3)
+      Code {
+        id: words
+        objectName: "permCode"
+        x: code.pad; y: code.pad
+        width: parent.width - 2 * code.pad
+        // What can be answered is drawn as the rows Python cut (permProbe checked that none wraps); the rest is only a start.
+        text: !row.perm ? "" : row.answerable ? (row.perm.rows || []).join("\n") : row.perm.text
+        maximumLineCount: row.answerable ? 1000 : 3
+      }
+      // The line after the three, dim: there is more of it.
+      Item {
+        id: peek
+        visible: !row.answerable && words.truncated
+        x: code.pad; y: words.y + words.implicitHeight
+        width: words.width
+        height: words.implicitHeight / 3
+        clip: true
+        opacity: 0.4
+        Code { y: -words.implicitHeight; width: parent.width; text: words.text }
+      }
+      Plain {
+        id: marks
+        objectName: "permLines"
+        visible: !!row.perm && row.perm.lines !== ""
+        x: code.pad; y: words.y + words.implicitHeight + Style.space(2)
+        font.pixelSize: Style.font.caption
+        color: row.otok.dim(0.7)
+        text: row.perm ? row.perm.lines : ""
+      }
+    }
     Plain {
       id: more
       bottomPadding: Style.space(4)
@@ -296,8 +338,8 @@ Item {
         width: parent.width
         spacing: Style.space(4)
         enabled: !row.busy
-        Chip { width: (others.width - others.spacing) / 2; height: Style.space(26); number: row.otok.keys ? row.options.length + 1 : ""; text: "Drugo…"; onClicked: row.otok.startTyping(row.job) }
-        Chip { width: (others.width - others.spacing) / 2; height: Style.space(26); text: row.openText; onClicked: row.otok.openJob(row.job) }
+        Chip { visible: !row.perm; width: (others.width - others.spacing) / 2; height: Style.space(26); number: row.otok.keys ? row.options.length + 1 : ""; text: "Drugo…"; onClicked: row.otok.startTyping(row.job) }
+        Chip { width: row.perm ? others.width : (others.width - others.spacing) / 2; height: Style.space(26); number: row.perm && row.otok.keys ? row.options.length + 1 : ""; text: row.openText; onClicked: row.otok.openJob(row.job) }
       }
     }
     Field {

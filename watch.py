@@ -13,7 +13,7 @@ Lines on stdin: "seen <key>"; "sleep" (the screen is locked: no Amp calls, Orca 
 "wake" (unlocked: look at everything at once) and "poke" (the overview opens: ask Amp at once).
 Ends when stdin closes.
 """
-import hashlib, json, os, re, select, shutil, subprocess, sys, time
+import hashlib, json, os, re, select, shutil, subprocess, sys, time, unicodedata
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime
 
@@ -116,6 +116,7 @@ def clip(v, n=90):
 SAID = 300  # how much of a last reply the island shows
 ASK, NOTE = 2000, 800  # a question and the line under an answer: the card grows with them
 ASK_NEAR = 5000  # ms
+PERM_GRACE = 3000  # ms: so long after its file is gone, the card of an answered request is still the same one
 SAID_EVERY = 30000  # ms between reads of a chat that keeps working
 UUID = r"^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}\Z"
 
@@ -155,6 +156,118 @@ def paras(text, n):
     parts = (plain(p, n) for p in re.split(r"\n[ \t]*\n", str(text or "")))
     t = "\n\n".join(p for p in parts if p)
     return t if len(t) <= n else t[: n - 1] + "…"
+
+
+# Permission requests of Claude (ask.py): what the card shows whole and verbatim can be answered on the island, the rest opens Claude.
+PERM_LINES, PERM_COLS = 8, 36  # most rows of a command on the card; columns in a row at its narrowest (Service.qml checks that none wraps again)
+PERM_MORE = "↩"  # ends a row that goes on in the next one
+PERM_OPTIONS = ["Dopusti jednom", "Odbij"]
+PERM_TOOLS = {"Bash": ("bash", "Želi pokrenuti naredbu", {"command", "description", "timeout", "run_in_background", "dangerouslyDisableSandbox"}),
+              "Edit": ("edit", "Želi urediti datoteku", {"file_path", "old_string", "new_string", "replace_all"}),
+              "Write": ("write", "Želi zapisati datoteku", {"file_path", "content"})}
+PERM_OTHER, PERM_LONG = "Ovo otvori u Claudeu", "Naredba je preduga za otok"
+PERM_SHOWN = 2000  # characters kept of what is too long: only a start of it is shown
+INVISIBLE = {0x115F, 0x1160, 0x2800, 0x3164, 0xFFA0}  # look like nothing but are not marks of the kinds below
+
+
+def perm_hidden(text, newline):
+    """Whether the text has what cannot be seen as it is: control, format and unassigned marks, spaces other than a plain one, combining marks, and writing that runs right to left."""
+    for c in text:
+        k = unicodedata.category(c)
+        if (c == "\n" and newline) or c == " ":
+            continue
+        if k[0] in "CM" or k in ("Zs", "Zl", "Zp") or ord(c) in INVISIBLE or unicodedata.bidirectional(c) in ("R", "AL", "AN"):
+            return True
+    return False
+
+
+def count_lines(text):
+    return text.count("\n") + (1 if text and not text.endswith("\n") else 0)
+
+
+def perm_rows(text):
+    """The rows the card draws, so that what is seen is exactly the text: real lines are cut at PERM_COLS columns, only
+    between two characters that are not spaces, and a cut row ends in PERM_MORE. None when that cannot be done:
+    a space or other blank at the end of a line or of the text, the mark itself in the text, a stretch with no place to cut.
+    Joined with \n, and with each PERM_MORE and the \n after it taken out, the rows give the text back."""
+    if PERM_MORE in text or text != text.rstrip() or any(l != l.rstrip() for l in text.split("\n")):
+        return None
+    wide = lambda c: 2 if unicodedata.east_asian_width(c) in "WF" else 1
+    cap, rows = PERM_COLS - wide(PERM_MORE), []
+    for line in text.split("\n"):
+        i, n = 0, len(line)
+        while True:
+            w = p = j = 0  # columns up to j; p: the longest cut that leaves room for the mark
+            while j < n - i and w + wide(line[i + j]) <= PERM_COLS:
+                w += wide(line[i + j])
+                j += 1
+                if w <= cap:
+                    p = j
+            if i + j >= n:
+                rows.append(line[i:])
+                break
+            while p > 0 and (line[i + p - 1] == " " or line[i + p] == " "):
+                p -= 1
+            if p == 0:
+                return None
+            rows.append(line[i:i + p] + PERM_MORE)
+            i += p
+            if len(rows) > PERM_LINES:
+                return rows  # more than the card has: the caller calls it too long, no need to measure the rest
+    return rows
+
+
+def file_lines(path):
+    """Lines the file has now; None when it is too big or unreadable."""
+    try:
+        if os.path.getsize(path) > 2000000:
+            return None
+        with open(path, "rb") as f:
+            return count_lines(f.read().decode("utf-8", "ignore"))
+    except FileNotFoundError:
+        return 0
+    except OSError:
+        return None
+
+
+def perm_view(tool, given):
+    """(the question, what the card shows) of a request for permission, or None for a tool the island does not answer.
+    fits: the whole of it, as it is, can be seen on the card. Otherwise there is no answer from the island, only Claude."""
+    if tool not in PERM_TOOLS:
+        return None
+    kind, question, known = PERM_TOOLS[tool]
+    given = given if isinstance(given, dict) else {}
+    text = given.get("command" if kind == "bash" else "file_path")
+    ok = set(given) <= known and isinstance(text, str) and text.strip() != ""
+    lines = ""
+    if ok and kind == "bash":
+        ok = not given.get("dangerouslyDisableSandbox") and given.get("run_in_background") in (None, False, True)
+        if given.get("run_in_background") is True:
+            lines = "Radi u pozadini"
+    elif ok:
+        ok = text.startswith("/")
+        if kind == "edit":
+            old, new = given.get("old_string"), given.get("new_string")
+            ok = ok and isinstance(old, str) and isinstance(new, str) and not given.get("replace_all")
+            if ok:
+                lines = "+%d" % count_lines(new) + (" −%d" % count_lines(old) if old else "")
+        else:
+            content, was = given.get("content"), file_lines(text)
+            ok = ok and isinstance(content, str) and was is not None
+            if ok:
+                lines = "+%d" % count_lines(content) + (" −%d" % was if was else "")
+    if not isinstance(text, str) or perm_hidden(text, kind == "bash"):
+        text, ok = "", False  # it cannot be shown as it is
+    why, rows = "" if ok else "other", []
+    if ok:
+        rows = perm_rows(text)
+        if rows is None:
+            ok, why, rows = False, "other", []
+        elif len(rows) > PERM_LINES:
+            ok, why, rows = False, "long", []
+    if len(text) > PERM_SHOWN:
+        text = text[:PERM_SHOWN]
+    return question, {"kind": kind, "text": text, "rows": rows, "lines": lines, "fits": ok, "why": why, "limit": PERM_LINES, "long": PERM_LONG if kind == "bash" else PERM_OTHER}
 
 
 def chat_said(chat):
@@ -439,6 +552,7 @@ def watching():
 
 
 bound = {}  # question id -> since when its session waits for it
+perms = {}  # session -> [since when it waits, the card of the permission it showed, when its file was found gone]
 
 
 def read_ask(sid, waiting, since, now):
@@ -446,8 +560,16 @@ def read_ask(sid, waiting, since, now):
     try:
         with open(ASKS + sid + ".json") as f:
             a = json.load(f)
-        near = abs(a["at"] - since) < ASK_NEAR  # the hook and Claude's own question start together
+        # The hook and Claude's own question start together; another request of one waiting comes when it comes.
+        near = abs(a["at"] - since) < ASK_NEAR or (isinstance(a.get("perm"), dict) and perms.get(sid, (None,))[0] == since)
         if waiting and near and bound.setdefault(a["id"], since) == since:
+            if isinstance(a.get("perm"), dict):
+                perm = a["perm"]
+                # Answers only to what ask.py offered whole; a file that says otherwise is not trusted.
+                fits = perm.get("fits") is True and a.get("options") == PERM_OPTIONS
+                ask = a["question"] if fits else perm.get("long") if perm.get("why") == "long" else PERM_OTHER
+                got = {"perm": dict(perm, id=a["id"]), "text": plain(ask, 90), "ask": ask, "said": ""}
+                return dict(got, to="ask:" + a["id"], options=PERM_OPTIONS, notes=[], best=-1) if fits else got
             return {"to": "ask:" + a["id"], "options": a["options"], "notes": a.get("notes") or [], "best": a.get("best", -1), "text": plain(a["question"], 90), "ask": paras(a["question"], ASK), "said": ""}
         if a["id"] in bound or now - a["at"] > ASK_NEAR or (not waiting and since > a["at"]):
             bound.pop(a["id"], None)
@@ -463,6 +585,7 @@ def read_ask(sid, waiting, since, now):
 def read_sessions(files, now):
     """(sessions in a turn, sessions asking Damir, keys of those that are idle)"""
     active, needs, idle = {}, {}, set()
+    live = set()
     left = {p[len(ASKS):-5] for p in files if p.startswith(ASKS)}
     for path in files:
         if not path.startswith(SESSIONS):
@@ -489,6 +612,18 @@ def read_sessions(files, now):
             status = "idle"  # a menu Damir opened himself
         ask = read_ask(sid, status == "waiting", at, now) if sid in left else {}
         left.discard(sid)
+        live.add(sid)
+        if status != "waiting":
+            perms.pop(sid, None)
+        elif ask.get("perm"):
+            perms[sid] = [at, {k: v for k, v in ask.items() if k not in ("to", "options", "notes", "best")}, None]
+        elif sid in perms and (ask or os.path.exists(ASKS + sid + ".json")):
+            perms[sid][1] = {}  # something else is asked by now: the old card is over
+        elif perms.get(sid, (None,))[0] == at:
+            # Answered or timed out: for a moment the same card, only to open, not a new alert; then an ordinary one.
+            perms[sid][2] = perms[sid][2] or now
+            if now - perms[sid][2] < PERM_GRACE:
+                ask = perms[sid][1]
         if status not in ("busy", "waiting"):
             idle.add(key)
             continue
@@ -500,11 +635,15 @@ def read_sessions(files, now):
         active[key] = job  # still in its turn while it asks
         if status == "waiting":
             k = "%s:%s" % (key, at)
+            if ask.get("perm"):
+                k += ":" + ask["perm"]["id"]  # a new request is a new card, whatever was open for the old one
             needs[k] = dict(job, key=k, kind="need") | ask
             if ask:
                 needs[k]["where"] = job["text"]  # which session asks: the question takes its "text"
     for sid in left:
         read_ask(sid, False, 0, now)  # its session is gone
+    for sid in set(perms) - live:
+        del perms[sid]
     return active, needs, idle
 
 

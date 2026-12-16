@@ -14,9 +14,13 @@ python3 -m unittest discover -s tests -v
 QML_XHR_ALLOW_FILE_READ=1 QT_QPA_PLATFORM=offscreen \
   /usr/lib/qt6/bin/qmltestrunner -import tests/mock_qs -input tests/tst_poliranje.qml
 QT_QPA_PLATFORM=offscreen /usr/lib/qt6/bin/qmltestrunner -input tests/tst_ampicon.qml
-/usr/lib/qt6/bin/qmllint Notes.qml NoteCard.qml Island.qml LiveFace.qml BarWidget.qml UseTip.qml
+/usr/lib/qt6/bin/qmllint Notes.qml NoteCard.qml Island.qml LiveFace.qml BarWidget.qml UseTip.qml Code.qml
 QML_XHR_ALLOW_FILE_READ=1 QT_QPA_PLATFORM=offscreen \
   /usr/lib/qt6/bin/qmltestrunner -import tests/mock_qs -input tests/tst_obavijesti.qml
+QML_XHR_ALLOW_FILE_READ=1 QT_QPA_PLATFORM=offscreen \
+  /usr/lib/qt6/bin/qmltestrunner -import tests/mock_qs -input tests/tst_dozvole.qml
+QML_XHR_ALLOW_FILE_READ=1 QT_QPA_PLATFORM=offscreen \
+  /usr/lib/qt6/bin/qmltestrunner -import tests/mock_qs -input tests/tst_traka.qml
 ```
 
 Za žive snimke na traci (samo kad se testira na aktivnom Omarchy shellu):
@@ -25,8 +29,9 @@ Za žive snimke na traci (samo kad se testira na aktivnom Omarchy shellu):
 python3 -I tests/snimke.py
 ```
 
-- `test_ask.py`: hook za Claudeova pitanja i reply.sh. U Orci se preskače (hook tamo ne pita); iz Orce:
+- `test_ask.py`: hook za Claudeova pitanja i dozvole (Bash, Edit, Write) i reply.sh. Dozvolu odlučuju samo točne riječi „Dopusti jednom” i „Odbij” (sve drugo, i prazno, ne ispisuje odluku); što se ne može prikazati cijelo i doslovno (preduga naredba, kontrolni i nevidljivi znakovi, `dangerouslyDisableSandbox`, `replace_all`, neočekivan oblik ulaza) nema odgovora s otoka; dva zahtjeva iste sesije: odgovor ide samo prikazanom; ključ kartice nosi id zahtjeva. U Orci se preskače (hook tamo ne pita); iz Orce:
   `systemd-run --user --pipe --wait --quiet --working-directory=$PWD python3 -m unittest discover -s tests -v`
+  Matcher hooka `PermissionRequest` u Claudeovim postavkama mora biti `AskUserQuestion|Bash|Edit|Write` (inače dozvole do otoka ne stignu). Prelamanje: Python računa retke (`perm_rows`), prelom samo između dva znaka koja nisu razmak, svaki prelomljeni redak završava „↩”; razmak na kraju retka ili naredbe, „↩” u naredbi, pozadinski dvosmjerni znakovi (R, AL, AN) i nemogući prelom daju „nema odgovora s otoka”. `run_in_background` je redak „Radi u pozadini”. Odgovoren zahtjev ili istek hooka drži istu karticu samo kratko (`PERM_GRACE`, 3 s), zatim je obična kartica bez dozvole (novi alert); drugi zahtjev koji još čeka ili pitanje s drugim id-om ne nosi staru dozvolu; `deliver` ne ispisuje odluku ako je stigla nova kartica između čitanja i ispisa.
 - `test_orca.py`: watch.py s ugašenom i upaljenom Orcom (ugašena se ne pita, upaljena se vidi
   odmah), save() bez rušenja, novo pitanje se ne briše.
 - `test_watch.py`: watch.py s lažnim podacima: tekst poruka, pitanja s karticom,
@@ -40,6 +45,8 @@ python3 -I tests/snimke.py
   „Obavijesti” u pregledu (bez ponavljanja onoga što otok već prati: Orcine „… finished/stopped/needs input” i „… asked you”, Claudeove s nazivom poznate sesije; samo dok watcher radi; hitne i nepoznati oblici ostaju); Omarchyjevi hintovi --exec, --action i --sticky (spremljena povijest ništa ne pokreće); istek i zamjene u tišini; hitna se vrati nakon pregleda; Ne ometaj traje dok se ne isključi, i nakon ponovnog pokretanja shella, a pitanja agenata prolaze kroz njega; pitanje agenta preko hitne; pitanje agenta čeka iza obične kartice obavijesti (klik na gumb ili istek, pod mišem ne istječe); kartica otoka je uvijek 400 px, a „wordy” pitanje 600 px (dugi naslov ide u 2 retka, ne širi prozor, i za obavijest i za red agenta; prsteni limita šire karticu tek kad miš ode; `Island.qml` se učitava bez `WlrLayershell` i `BackgroundEffect` redaka); tipke SUPER + zarez (IPC `otok note*`, pripremljene u
   `tipke-obavijesti.lua`, primjenjuju se ručno zajedno s isključivanjem `omarchy.notifications`). Pravi poslužitelj se ne pokreće: `tests/mock_qs/Quickshell/Services/Notifications` ne uzima
   `org.freedesktop.Notifications`.
+- `tst_dozvole.qml`: dozvole Claudea na pravom `Service.qml`, `Island.qml` i `Overview.qml` (1.61.0): naslov „Claude traži dozvolu”, odgovor samo „Dopusti jednom” i „Odbij” (tipke 1 i 2, 3 otvara Claude, nikad vlastite riječi, ni IPC-om), `Service.vetPerm` oduzima odgovore onome što u kartici (mjereno `Code.qml` na 300 px) zauzme više od 8 redaka, klik i tipka odmah iza „Odgovori” ne odgovaraju (700 ms), dozvola se ne otvara sama, naredba je u kartici i u pregledu doslovno i neskraćena (`permCode`: PlainText, bez `truncated`), preduga pokazuje samo početak, nova dozvola ne nasljeđuje otvoreni „Odgovori”. QML crta gotove retke iz Pythona (`rows`) i odbija odgovor ako se broj nacrtanih redaka razlikuje; `otok answer` (IPC) ne odgovara na dozvolu.
+- `tst_traka.qml`: povratak pilule uz sat (1.61.0): `Bar.clockMove` (čista funkcija: raspored iz `shell.json`) i `Service.besideClock` (jednom po pokretanju, nikad u demo načinu, ništa kad raspored nije čitljiv).
 - `tst_ampicon.qml`: `AmpIcon.js` daje iste crte i boje kao Ampove funkcije (`ampicon_expected.js`, Amp 13.12.2026.). Ako Amp promijeni ikone, ovaj test to ne vidi: usporedba je s tada spremljenim vrijednostima.
 - `snimke.py`: svako stanje otoka s izmišljenim podacima; spremi slike u `tests/snimke/<vrijeme>/` i vraća otok Orci (`otok demo ''`).
 
