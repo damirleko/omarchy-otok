@@ -22,7 +22,7 @@ Item {
   // (Damir, 14.12.2026.; the row went 15.12.2026.).
   readonly property int doneMost: 5
   readonly property int prMost: 5
-  readonly property int notesMost: 3
+  readonly property int notesMost: 5
   // The notifications of today in groups (Notes.qml); none, or no notes at all in a test, is no part.
   readonly property var noteGroups: otok.notes ? otok.notes.groups : []
   readonly property bool hasAmp: view.otok.ampOrbs.length > 0 || view.otok.ampRunner.length > 0

@@ -967,27 +967,41 @@ Item {
       svc.destroy()
     }
 
-    function test_14_overview_part_groups_three_and_more() {
+    function test_14_overview_part_shows_five_groups_and_scrolls_the_rest() {
       var box = notesComp.createObject(root, { demo: true })
-      ;["Iva", "Ana", "Meet", "Sustav", "Marko", "Marko"].forEach(function(s) { box.receive(fake({ summary: s })) })
+      ;["Iva", "Ana", "Meet", "Sustav", "Luka", "Petra", "Marko", "Marko"].forEach(function(s) { box.receive(fake({ summary: s })) })
       var otok = mockOtokComp.createObject(root, { notes: box })
       var view = overviewComp.createObject(root, { otok: otok })
       var part = findByName(view, "notesPart")
       verify(part.visible)
-      compare(findByName(view, "notesCount").text, "6")
+      compare(findByName(view, "notesCount").text, "8")
       var list = findByName(view, "notesList")
-      compare(list.rows, 3, "prva 3 retka")
-      compare(findAllByName(view, "noteEntry").length, 5, "ostali skrolom, bez retka Još")
+      var entries = findAllByName(list, "noteEntry")
+      compare(entries.length, 7, "ostali skrolom, bez retka Još")
+      var five = 0
+      for (var i = 0; i < 5; i++) five += entries[i].height
+      compare(list.height, five, "vidi se 5 redaka")
       verify(list.contentHeight > list.height)
+      for (var w = 0; w < 10; w++) mouseWheel(list, list.width / 2, list.height / 2, 0, -120)
+      verify(list.contentY > 0)
+      compare(list.contentY, list.most, "kotačić stigne do zadnje")
+      list.contentY = 0
       verify(!findByName(view, "moreNotesRow"))
       // The list clips at its top: the tip of the upper rows opens below, of the lower ones above.
       var crosses = findAllByName(list, "noteForget")
       verify(crosses[0].tipBelow)
-      verify(!crosses[2].tipBelow)
+      verify(!crosses[4].tipBelow)
       verify(list.clip)
       var many = findAllByName(view, "noteMany").filter(function(m) { return m.visible })
       compare(many.length, 1)
       compare(many[0].text, "· 2")
+      // Fewer than five: only those that are there, no empty rows.
+      box.clear()
+      ;["Iva", "Ana"].forEach(function(s) { box.receive(fake({ summary: s })) })
+      wait(20)
+      var two = findAllByName(list, "noteEntry")
+      compare(two.length, 2)
+      compare(list.height, two[0].height + two[1].height)
       // With one group all is in view: nothing clips, so the tip below is whole.
       box.clear()
       box.receive(fake({ summary: "Sama" }))
