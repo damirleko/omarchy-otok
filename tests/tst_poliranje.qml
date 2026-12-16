@@ -1017,6 +1017,43 @@ Item {
       otok.destroy()
     }
 
+    function test_25_a_working_agent_is_one_line_of_its_task_and_the_last_words_are_in_the_tip() {
+      var otok = mockOtokComp.createObject(root, { limits: makeLimits() })
+      var long = "Vrlo dug zadatak koji nikako ne stane u jedan redak velikog pregleda otoka. ".repeat(3)
+      var rows = makeWorkRows(3)
+      rows[0].jobs[0].text = long
+      rows[1].jobs[0].text = long
+      rows[1].jobs[0].said = "Zadnja poruka agenta"
+      var view = overviewComp.createObject(root, { otok: otok, rows: rows })
+      wait(50)
+      var all = findAllByName(view, "workRow")
+      compare(all.length, 3)
+      compare(findByName(all[1], "workAbout").lineCount, 1)
+      var tip = findByName(all[1], "workTip")
+      verify(tip && !tip.visible, "the last words wait for the mouse")
+      var height = all[1].height, under = all[2].y
+      compare(height, all[2].height)  // a last message adds nothing to the row
+
+      mouseMove(all[1], all[1].width / 2, all[1].height / 2)
+      tryCompare(tip, "opacity", 1)
+      compare(tip.text, "Zadnja poruka agenta")
+      compare(all[1].height, height)
+      compare(all[2].y, under)
+      verify(tip.x + tip.width <= all[1].width)
+
+      mouseClick(all[1], all[1].width / 2, all[1].height / 2)
+      compare(otok.openedJobs.length, 1)
+      compare(otok.openedJobs[0].key, "w1")
+
+      mouseMove(all[2], all[2].width / 2, all[2].height / 2)
+      tryCompare(tip, "visible", false)
+      verify(!findByName(all[2], "workTip").visible, "no last words, no tip")
+
+      view.destroy()
+      wait(0)
+      otok.destroy()
+    }
+
     function test_19_pill_shows_only_the_face_of_an_agent_but_keeps_pr_number() {
       // Damir, 14.12.2026.: no name next to the agent's face in the capsule; a PR keeps "PR #N".
       var p = Qt.createQmlObject('import QtQuick; import "../"; PillFace { live: false }', root, "pill.qml")
