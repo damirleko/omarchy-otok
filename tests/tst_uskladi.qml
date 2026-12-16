@@ -107,6 +107,21 @@ Item {
       row.destroy(); svc.destroy()
     }
 
+    function test_02b_a_permission_without_a_session_name_does_not_say_the_same_twice() {
+      var svc = loadRealService()
+      var j = show(svc, permJob({ where: undefined }))
+      ;[{}, { big: true }, { big: true, overview: true }].forEach(function(props) {
+        var row = mk(svc, j, props)
+        svc.startReply(j)
+        wait(50)
+        verify(findByName(row, "rowAsk").visible)
+        verify(!findByName(row, "rowLine").visible, "ista riječi ne dvaput")
+        svc.stopTyping(); svc.replyKey = ""
+        row.destroy()
+      })
+      svc.destroy()
+    }
+
     // 2. The right button
     function test_03_a_question_that_cannot_be_answered_here_says_what_a_click_does() {
       var svc = loadRealService()

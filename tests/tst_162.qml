@@ -842,6 +842,23 @@ Item {
       bot.destroy(); drop.destroy()
     }
 
+    // The second place empties when only one works: the face is told null while it still has its ring (1.62.1).
+    function test_24b_a_face_that_goes_away_reads_nothing_of_null() {
+      failOnWarning(/TypeError/)
+      var kinds = [{ sign: "claude", tone: "#ff5a1f" }, { sign: "amp", tone: "#ff5a1f" }, { avatar: "Doktor", worker: true, tone: "#ff5a1f" }]
+      kinds.forEach(function(d) {
+        var f = Qt.createQmlObject('import QtQuick; import "../"; MiniFace { cut: "#000000" }', root, "n.qml")
+        f.d = d
+        tryCompare(f.border, "color", "#ff5a1f")
+        f.d = null
+        tryCompare(f.border, "color", "#00000000")
+        tryCompare(f, "color", "#00000000")
+        f.d = d
+        tryCompare(f.border, "color", "#ff5a1f")
+        f.destroy()
+      })
+    }
+
     function test_25_the_pill_is_wide_enough_for_either_sign() {
       var cut = "#000000"
       function face(sign, name) { return { idle: false, rhythm: "work", rhythmTone: "#ff5a1f", more: 0, second: null, line: { id: sign + name, icon: "face", avatar: "", sign: sign, tone: "#ff5a1f", name: "x", tool: sign } } }

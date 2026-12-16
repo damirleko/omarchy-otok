@@ -14,13 +14,15 @@ Rectangle {
   property bool compact: false  // a picture a little smaller, for the second place
   readonly property string sign: d && d.sign || ""
   readonly property bool ringed: !!d && d.tone !== undefined
+  // Asks d itself, not `ringed`: when d goes away a color can be read before `ringed` is (1.62.1).
+  readonly property color ring: d && d.tone !== undefined ? d.tone : "transparent"
   readonly property bool light: cut.hslLightness > 0.5
   readonly property color claudeInk: light ? Qt.darker("#e08a6c", 1.7) : "#e08a6c"
   width: sign === "amp" ? Math.max(Style.space(28), 2 * Math.ceil(word.implicitWidth / 2) + Style.space(10)) : Style.space(sign ? 20 : compact ? 16 : 18)
   height: sign ? Style.space(20) : width
   radius: height / 2
-  color: sign ? cut : ringed ? d.tone : "transparent"
-  border { width: sign ? 1 : 0; color: ringed ? d.tone : "transparent" }
+  color: sign ? cut : ring
+  border { width: sign ? 1 : 0; color: ring }
   Behavior on color { ColorAnimation { duration: Style.duration(240) } }
   Behavior on border.color { ColorAnimation { duration: Style.duration(240) } }
 
