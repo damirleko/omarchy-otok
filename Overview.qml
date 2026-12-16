@@ -128,11 +128,10 @@ Item {
     return null
   }
 
-  readonly property color hair: Util.alpha(Commons.Color.popups.text, 0.1)
   component Rule: Item {  // a thin line, short of both sides
     width: parent ? parent.width : 0
     height: 1
-    Rectangle { x: view.pad; width: parent.width - 2 * x; height: 1; color: view.hair }
+    Hair { x: view.pad; width: parent.width - 2 * x }
   }
   component Tile: Rectangle { radius: Style.space(18); color: Util.alpha(Commons.Color.popups.text, 0.06) }
   // The colors of the signs of the parts (Damir, 15.12.2026.: the sign says the part, its words are in the tip). Fixed colors in a
@@ -193,7 +192,7 @@ Item {
     default property alias inside: body.data
     width: parent.width
     implicitHeight: body.implicitHeight + Style.space(10)
-    Rectangle { objectName: "partRule"; visible: !parent.first; x: view.pad; y: Style.space(9); width: parent.width - 2 * x; height: 1; color: view.hair }
+    Hair { objectName: "partRule"; visible: !parent.first; x: view.pad; y: Style.space(9); width: parent.width - 2 * x }
     Column { id: body; x: view.pad + Style.space(2); y: Style.space(10); width: parent.width - 2 * x; topPadding: Style.space(11); bottomPadding: Style.space(10) }
   }
   // One quick note: its words, when, and a check that ticks it off.
@@ -342,7 +341,6 @@ Item {
       id: noteFace
       y: Style.space(5)
       width: Style.space(26)
-      cut: view.otok.capsule
       appIcon: note.modelData.icon || ""
       sign: "\u{F009A}"
       ink: view.soft
@@ -443,17 +441,8 @@ Item {
         color: Util.alpha(Commons.Color.popups.text, 0.35)
       }
     }
-    Rectangle {
-      objectName: "listFade"
-      parent: list
-      visible: list.more
-      anchors { left: parent.left; right: parent.right; bottom: parent.bottom }
-      height: Style.space(18)
-      gradient: Gradient {
-        GradientStop { position: 0; color: Qt.rgba(view.otok.capsule.r, view.otok.capsule.g, view.otok.capsule.b, 0) }
-        GradientStop { position: 1; color: view.otok.capsule }
-      }
-    }
+    layer.enabled: list.more  // the bottom fades while there is more
+    layer.effect: BottomFade { fade: Style.space(18) }
   }
 
   // Minimal Option A limit bar: short label on left, percent (or red locked capsule) on right, thin 5 px bar below.
@@ -673,7 +662,7 @@ Item {
             color: Util.alpha(Commons.Color.popups.text, workMouse.containsMouse ? 0.08 : 0)
             Behavior on color { ColorAnimation { duration: Style.duration(160) } }
           }
-          Face { id: workFace; cut: view.otok.capsule; x: view.pad; y: Style.space(6); avatar: work.job.avatar || ""; worker: work.job.worker === true; appIcon: view.otok.appIcon(work.job) }
+          Face { id: workFace; x: view.pad; y: Style.space(6); avatar: work.job.avatar || ""; worker: work.job.worker === true; appIcon: view.otok.appIcon(work.job) }
           Column {
             id: words
             anchors { left: workFace.right; leftMargin: Style.space(11); right: parent.right; rightMargin: view.pad; verticalCenter: parent.verticalCenter }
@@ -790,7 +779,7 @@ Item {
     JotRow { note: jotMore.notes[1] || null; visible: jot4.visible && note !== null && jot4.height + height <= jotMore.room }
   }
   // Between the two sides.
-  Rectangle { x: people.width; y: Style.space(18); width: 1; height: view.height - foot.height - Style.space(24); color: view.hair }
+  Hair { x: people.width; y: Style.space(18); width: 1; height: view.height - foot.height - Style.space(24) }
 
   // Both sides grow with their words, so titles and limits are whole, within bounds.
   property real leftWidth: leftMin

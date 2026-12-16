@@ -60,7 +60,7 @@ Item {
     return 2 * Style.space(10) + shownLimits.length * (one + Style.space(10)) + moreSlot
   }
 
-  Rectangle { x: Style.space(16); width: parent.width - 2 * x; height: 1; color: Util.alpha(Commons.Color.popups.text, 0.1) }
+  Hair { x: Style.space(16); width: parent.width - 2 * x }
 
   Row {
     id: rings

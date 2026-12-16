@@ -53,6 +53,7 @@ Item {
       property color waitColor: "#FF5A1F"
       property color filledInk: "#0F1215"
       property color capsule: "#000000"
+      property color cardGround: "#C70F1215"
       property string limitsMode: "left"
       readonly property bool limitsUsed: limitsMode === "used"
       property string ampIcon: ""
@@ -1325,7 +1326,7 @@ Item {
       compare(doneList.rows, 5)
       verify(doneList.contentHeight > doneList.height)  // one more under the wheel
       verify(doneList.most > 0)
-      verify(findAllByName(doneList, "listFade")[0].visible)  // the bottom fades while there is more
+      verify(doneList.layer.enabled)  // the bottom fades while there is more
       var track = findAllByName(doneList, "listTrack")[0], thumb = findAllByName(doneList, "listThumb")[0]
       verify(track.visible)  // and a thin track says how much more
       verify(thumb.height < track.height)
@@ -1340,7 +1341,7 @@ Item {
       for (var w = 0; w < 10; w++) mouseWheel(doneList, doneList.width / 2, doneList.height / 2, 0, -120)
       wait(10)
       compare(doneList.contentY, doneList.most)
-      verify(!findAllByName(doneList, "listFade")[0].visible)  // at the end nothing fades
+      verify(!doneList.layer.enabled)  // at the end nothing fades
       compare(thumb.y + thumb.height, track.height)  // and the thumb is at the bottom of its track
       // The wheel's area lies over the rows, but a click still opens the row under it.
       verify(findByName(doneList, "listWheel").acceptedButtons === Qt.NoButton)

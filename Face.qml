@@ -1,4 +1,5 @@
 import QtQuick
+import QtQuick.Effects
 import Quickshell.Widgets
 import qs.Commons
 import qs.Commons as Commons
@@ -10,12 +11,30 @@ ClippingRectangle {
   property string sign: "✻"
   property color ink: "#D97757"
   property bool worker: false  // a worker of the bot in the picture
-  property color cut: Commons.Color.background  // what is behind it: the card
   property string appIcon: ""  // Claude or Amp itself: the icon of the installed app, the sign if there is none
+  property real covered: 0  // how much of its right side the next face of a row lies over
   readonly property bool logo: appIcon !== "" && !avatar && picture.status === Image.Ready
   width: Style.space(30); height: width
   radius: Style.space(9)
-  color: logo ? "transparent" : Qt.tint(face.cut, Util.alpha(Commons.Color.popups.text, 0.1))
+  color: logo ? "transparent" : Util.alpha(Commons.Color.popups.text, 0.1)  // see-through, as the card behind it
+  // So nothing of it is drawn under the next one: it would show through.
+  layer.enabled: covered > 0
+  layer.effect: MultiEffect {
+    id: cut
+    autoPaddingEnabled: false
+    maskEnabled: true
+    maskInverted: true
+    maskThresholdMin: 0.5
+    maskSpreadAtMin: 1
+    maskSource: next
+    Item {
+      id: next
+      width: cut.width; height: cut.height
+      visible: false
+      layer.enabled: true
+      Rectangle { x: parent.width - face.covered; width: parent.width; height: parent.height; radius: face.radius }
+    }
+  }
   Image {
     id: picture
     anchors.fill: parent
@@ -29,7 +48,7 @@ ClippingRectangle {
     visible: face.worker && face.avatar !== ""
     anchors { right: parent.right; bottom: parent.bottom; margins: Style.space(1) }
     width: Style.space(13); height: width; radius: width / 2
-    color: face.cut
+    color: Qt.rgba(Commons.Color.popups.background.r, Commons.Color.popups.background.g, Commons.Color.popups.background.b, 1)
     Plain { anchors.centerIn: parent; font.pixelSize: Style.space(11); text: "✻"; color: "#D97757" }
   }
 }

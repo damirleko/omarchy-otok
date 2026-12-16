@@ -506,9 +506,12 @@ Item {
     nudged.stop(); calm.stop(); live = false; ended = null
     openJob(job)
   }
-  // One full black shape without a line (A, Damir, 14.12.2026.), the small island and the card alike: the color is carried by
-  // what is in it. On a light theme the words are dark, so there it is the theme's own background.
+  // The small island is one full black shape without a line (A, Damir, 14.12.2026.): the color is carried by what is in it.
+  // On a light theme the words are dark, so there it is the theme's own background.
   readonly property color capsule: light ? Commons.Color.background : "#000000"
+  // The card and the overview are glass, as the rest of the system (Damir, 16.12.2026.): the popups' color, see-through,
+  // blurred by Hyprland. A theme's lower alpha is kept; under 0.55 the words would not be readable over a bright window.
+  readonly property color cardGround: Util.alpha(Commons.Color.popups.background, Math.max(0.55, Math.min(Commons.Color.popups.background.a, 0.78)))
   // The lines between the parts of the small island, and the little tip for the microphone (UseTip.qml).
   readonly property color edge: Qt.tint(Commons.Color.background, Util.alpha(Commons.Color.popups.text, 0.2))
   // What the job does, as a rhythm in the color of its state (Rhythm.qml).

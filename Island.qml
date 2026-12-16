@@ -43,9 +43,13 @@ PanelWindow {
   readonly property bool urgentNote: noting && !!noteGroup && noteGroup.urgent === true
   readonly property bool alarm: asks || urgentNote || lead === "prfail" || (lead === "limit" && rows[0].jobs[0].critical === true)
   readonly property color tone: asks ? otok.waitColor : Commons.Color.urgent
-  // The card is the clock's capsule grown: the same full black, no line, no glass (A, Damir, 14.12.2026.; this replaces
-  // the glass of 7.12.). So no blur is asked for either.
-  readonly property color ground: otok.capsule
+  // The card is glass (Service.cardGround): Hyprland blurs what is behind it, within its shape (ignore_alpha of damir-otok
+  // in hyprland.lua). Only while it is open: blur all the time costs 5 W. Under 0.5 there would be no blur.
+  readonly property color ground: otok.cardGround
+  readonly property color rim: Commons.Color.popups.border
+
+  BackgroundEffect.blurRegion: Region { item: win.up ? behind : null }
+  Item { id: behind; x: pill.x; width: pill.width; height: pill.y + pill.height }
 
   screen: modelData
   // Not over fullscreen, which then goes to the screen directly.
@@ -217,41 +221,45 @@ PanelWindow {
     cardY: pill.y + 0.5
     half: (pill.width - 1) / 2
     tall: pill.height - 1
-    fill: win.ground
-    edge: win.ground  // no line: its own color only closes the seam with the capsule
+    // Full as the capsule while it hangs on it, glass once it is a ball.
+    readonly property real thin: Math.max(0, Math.min(1, (at - 300) / 200))
+    function blend(a, b) { return Qt.rgba(mix(a.r, b.r, thin), mix(a.g, b.g, thin), mix(a.b, b.b, thin), mix(a.a, b.a, thin)) }
+    fill: blend(win.otok.capsule, win.ground)
+    edge: blend(win.otok.capsule, win.rim)
   }
 
+  // These drops only leave the small island and come back: they stay its color, without a line.
   FilmDrop {
-    fill: win.ground  // the capsule's own color
+    fill: win.otok.capsule
     at: win.otok.filmAt === win.modelData.name ? win.otok.filmFlow : 0
     blinks: visible && win.otok.filmBlinks
     x: win.otok.filmSpout.x
     rootY: win.otok.filmSpout.y
-    edge: win.ground
+    edge: win.otok.capsule
   }
 
   // Who started or finished: a drop with its logo (AgentDrop.qml).
   AgentDrop {
-    fill: win.ground  // the capsule's own color
+    fill: win.otok.capsule
     at: win.otok.dropAt === win.modelData.name ? win.otok.dropFlow : 0
     life: win.otok.dropLife
     done: win.otok.dropKind === "done"
     d: win.otok.dropFace
     x: win.otok.dropSpout.x
     rootY: win.otok.dropSpout.y
-    edge: win.ground
+    edge: win.otok.capsule
   }
 
   // The microphone or camera began to be used (UseDrop.qml), and who uses it (UseTip.qml).
   UseDrop {
-    fill: win.ground  // the capsule's own color
+    fill: win.otok.capsule
     at: win.otok.useAt === win.modelData.name ? win.otok.useFlow : 0
     rings: visible && win.otok.useRings
     mic: win.otok.useMic; cam: win.otok.useCam
     micColor: win.otok.micColor; camColor: win.otok.camColor
     x: win.otok.useSpout.x
     rootY: win.otok.useSpout.y
-    edge: win.ground
+    edge: win.otok.capsule
   }
   UseTip { otok: win.otok; screenName: win.modelData.name }
 
@@ -305,6 +313,8 @@ PanelWindow {
     opacity: win.up && (win.out || win.drips) ? 1 : 0
     clip: true
     color: wet ? "transparent" : win.ground
+    border.width: wet ? 0 : 1
+    border.color: win.rim
 
     // Moves only between its shapes, never while it is being laid out.
     readonly property bool moving: win.drawn
@@ -355,6 +365,9 @@ PanelWindow {
       interactive: over
       boundsBehavior: Flickable.StopAtBounds
       onContentHeightChanged: returnToBounds()
+      // Nothing is drawn under the two buttons that stay in view (stuck).
+      layer.enabled: stuck.visible
+      layer.effect: BottomFade { fade: Style.space(34); gone: Style.space(40) }
     Loader {
       id: overview
       active: win.all && win.up
@@ -432,7 +445,7 @@ PanelWindow {
         visible: win.otok.peeking
         width: parent.width
         height: Style.space(84)
-        Rectangle { x: Style.space(16); width: parent.width - 2 * x; height: 1; color: Util.alpha(Commons.Color.popups.text, 0.12) }
+        Hair { x: Style.space(16); width: parent.width - 2 * x }
         Plain { id: lastWord; x: Style.space(16); y: Style.space(9); elide: Text.ElideNone; font.pixelSize: Style.font.bodySmall; color: win.otok.dim(0.65); text: "\u{F0757}"; Accessible.name: "Zadnja poruka" }  // a quote mark
         Dots { visible: !!win.otok.peekJob && !win.otok.peekJob.said; x: Style.space(16); y: lastWord.y + lastWord.implicitHeight + Style.space(8) }  // nothing said yet
         Plain {
@@ -463,14 +476,11 @@ PanelWindow {
       id: stuck
       readonly property var first: list.count ? list.itemAt(0) : null
       readonly property var job: win.rows.length ? win.rows[0].jobs[0] : null
-      readonly property color solidGround: Qt.rgba(win.ground.r, win.ground.g, win.ground.b, 1)
       visible: scroll.over && !win.all && !!first && !!job && win.otok.replyKey === job.key && win.otok.typingKey === ""
           && scroll.contentY + scroll.height < first.y + first.height - Style.space(8)
       anchors { left: parent.left; right: parent.right; bottom: parent.bottom; margins: 1 }
-      Rectangle { width: parent.width; height: Style.space(34); gradient: Gradient { GradientStop { position: 0; color: Util.alpha(win.ground, 0) } GradientStop { position: 1; color: stuck.solidGround } } }
-      Rectangle {
-        width: parent.width; height: Style.space(40); color: stuck.solidGround
-        bottomLeftRadius: pill.radius - 1; bottomRightRadius: pill.radius - 1
+      Item {
+        width: parent.width; height: Style.space(40)
         Row {
           x: Style.space(16); y: Style.space(4); spacing: Style.space(4)
           readonly property real half: (parent.width - 2 * x - spacing) / 2
