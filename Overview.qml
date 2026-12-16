@@ -643,6 +643,7 @@ Item {
     }
     Column {
       width: parent.width
+      z: 1  // the tip of a row lies over the part under it
       topPadding: Style.space(view.asks.length ? 6 : quickBar.visible ? 8 : 21)
       bottomPadding: Style.space(6)
       visible: view.works.length > 0 || !view.asks.length || view.more > 0  // a third question is only in "još"
@@ -657,24 +658,25 @@ Item {
         model: keyedWorks
         Item {
           id: work
+          objectName: "workRow"
           required property string rid
           readonly property var modelData: keyedWorks.row(rid) || ({ id: rid, jobs: [{ since: 0 }] })
           readonly property var job: (view.fresh[modelData.id] || modelData).jobs[0]
           readonly property real ran: Math.max(0, view.otok.now - job.since)
           readonly property real wanted: workFace.x + workFace.width + Style.space(11) + Math.max(who.implicitWidth + Style.space(8 + 14 + 6) + time.implicitWidth, about.implicitWidth) + view.pad
           width: people.width
-          height: words.implicitHeight + Style.space(12)
+          height: Style.space(42)
+          z: said.visible ? 1 : 0  // over the next row until the tip is gone
           Rectangle {
             anchors { fill: parent; leftMargin: Style.space(10); rightMargin: Style.space(10); topMargin: Style.space(2); bottomMargin: Style.space(2) }
-            radius: Style.space(18)
+            radius: Style.space(14)
             color: Util.alpha(Commons.Color.popups.text, workMouse.containsMouse ? 0.08 : 0)
             Behavior on color { ColorAnimation { duration: Style.duration(160) } }
           }
           Face { id: workFace; cut: view.otok.capsule; x: view.pad; y: Style.space(6); avatar: work.job.avatar || ""; worker: work.job.worker === true; appIcon: view.otok.appIcon(work.job) }
           Column {
             id: words
-            anchors { left: workFace.right; leftMargin: Style.space(11); right: parent.right; rightMargin: view.pad }
-            y: Style.space(6)
+            anchors { left: workFace.right; leftMargin: Style.space(11); right: parent.right; rightMargin: view.pad; verticalCenter: parent.verticalCenter }
             spacing: Style.space(1)
             Item {
               width: parent.width
@@ -683,10 +685,11 @@ Item {
               Ring { id: turning; kind: "start"; tint: Commons.Color.accent; live: view.live; width: Style.space(14); anchors { right: time.left; rightMargin: Style.space(6); verticalCenter: parent.verticalCenter } }
               Small { id: time; anchors { right: parent.right; verticalCenter: parent.verticalCenter } elide: Text.ElideNone; text: view.otok.duration(work.ran); color: work.ran > view.otok.longMs ? view.otok.ink(Commons.Color.warning) : view.soft }
             }
-            Small { id: about; width: parent.width; text: work.job.text; visible: text !== ""; wrapMode: Text.Wrap; maximumLineCount: 2 }
-            Small { width: parent.width; text: work.job.said || ""; visible: text !== ""; color: view.soft; wrapMode: Text.Wrap; maximumLineCount: view.rows.length > 2 ? 2 : 3 }
+            Small { id: about; objectName: "workAbout"; width: parent.width; text: work.job.text || ""; visible: text !== ""; color: view.soft }
           }
           MouseArea { id: workMouse; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: view.otok.openJob(work.job) }
+          // What it said last is only here, under the row and over what follows.
+          Tip { id: said; objectName: "workTip"; open: workMouse.containsMouse; x: words.x; y: parent.height; maxWidth: parent.width - x - view.pad; text: work.job.said || ""; ink: view.otok.filledInk }
         }
       }
       Small { visible: view.more > 0; x: view.pad + Style.space(41); height: Style.space(20); text: "+" + view.more; color: view.soft }
