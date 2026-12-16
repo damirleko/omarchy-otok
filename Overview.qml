@@ -3,6 +3,7 @@ import QtQuick.Shapes
 import Quickshell.Widgets
 import qs.Commons
 import qs.Commons as Commons
+import "Notes.js" as N
 
 // Overview card: on the left active tools, who asks and who works, the quick notes and the open pull
 // requests (15.12.2026., moved from the right); on the right notifications and AI limits. A part with
@@ -24,7 +25,9 @@ Item {
   readonly property int prMost: 5
   readonly property int notesMost: 5
   // The notifications of today in groups (Notes.qml); none, or no notes at all in a test, is no part.
-  readonly property var noteGroups: otok.notes ? otok.notes.groups : []
+  // Without the repeats of what the island follows (Service.isEcho), once it knows what that is.
+  readonly property var noteList: otok.notes && otok.hideEchoes ? otok.notes.history.filter(function(n) { return !otok.isEcho(n) }) : null
+  readonly property var noteGroups: !otok.notes ? [] : noteList ? N.groups(noteList) : otok.notes.groups
   readonly property bool hasAmp: view.otok.ampOrbs.length > 0 || view.otok.ampRunner.length > 0
   readonly property bool hasRight: hasAmp || view.otok.limits.length > 0
   // With few on the left, what was done goes there too, so the right side is not the tall one.
@@ -227,20 +230,28 @@ Item {
     property color endColor: view.soft
     property int lines: 2  // a list of the same rows keeps them one line high
     property string tip: ""  // the end is then a sign, and these are its words, said while the mouse is on it
+    property int count: 0  // steps of a job: a small pill before the end, from 2
+    property bool small: false  // a step under a job: smaller words
+    property bool lit: false  // the row is open: the highlight stays
     readonly property bool hasBadge: badgeImage !== "" || badgeGlyph !== ""
     readonly property bool hasTag: tag !== ""
+    readonly property bool hasCount: count > 1
+    readonly property real size: small ? Style.font.caption : Style.font.bodySmall
     signal clicked()
     signal rightClicked()  // as on a row of the card: what it tells is seen
+    signal moved()  // the mouse moved on it
+    readonly property bool hovered: entryMouse.containsMouse
+    property point mouseAt: Qt.point(-1, -1)
     width: parent.width
     height: Math.max(entryText.implicitHeight, hasBadge ? Style.space(16) : 0) + Style.space(8)
     Rectangle {
       anchors { fill: parent; leftMargin: -Style.space(6); rightMargin: -Style.space(6) }
       radius: Style.space(9)
       color: Util.alpha(Commons.Color.popups.text, 0.07)
-      opacity: entryMouse.containsMouse ? 1 : 0
+      opacity: entryMouse.containsMouse || entry.lit ? 1 : 0
       Behavior on opacity { NumberAnimation { duration: Style.duration(160); easing.type: Easing.OutCubic } }
     }
-    Small { id: entryHead; width: entry.headWidth; y: Style.space(4); text: entry.head; color: view.soft }
+    Small { id: entryHead; width: entry.headWidth; y: Style.space(4); text: entry.head; color: view.soft; font.pixelSize: entry.size }
     Item {
       id: entryBadge
       objectName: "entryIcon"
@@ -291,13 +302,26 @@ Item {
       anchors {
         left: entry.hasTag ? entryTag.right : entry.hasBadge ? entryBadge.right : entryHead.right
         leftMargin: Style.space(8)
-        right: entryEnd.left
+        right: entry.hasCount ? entryCount.left : entryEnd.left
         rightMargin: Style.space(8)
       }
       y: Style.space(4)
       wrapMode: Text.Wrap
       maximumLineCount: entry.lines
       text: entry.text
+      font.pixelSize: entry.size
+    }
+    Rectangle {
+      id: entryCount
+      objectName: "entryCount"
+      visible: entry.hasCount
+      anchors { right: entryEnd.left; rightMargin: Style.space(8) }
+      y: Style.space(4)
+      width: Math.max(Style.space(20), countLabel.implicitWidth + Style.space(10))
+      height: Style.space(16)
+      radius: height / 2
+      color: Util.alpha(Commons.Color.popups.text, 0.1)
+      Plain { id: countLabel; anchors.centerIn: parent; font.pixelSize: Style.font.caption; color: view.soft; text: entry.count }
     }
     Small {
       id: entryEnd
@@ -306,7 +330,7 @@ Item {
       elide: Text.ElideNone
       text: entry.end
       color: entry.endColor
-      font.pixelSize: entry.tip !== "" ? Style.font.title : Style.font.bodySmall
+      font.pixelSize: entry.tip !== "" ? Style.font.title : entry.size
       Accessible.name: entry.tip !== "" ? entry.tip : entry.end
     }
     Tip {
@@ -315,7 +339,8 @@ Item {
       text: entry.tip
       ink: view.otok.filledInk  // on a tip the color of the text
     }
-    MouseArea { id: entryMouse; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; acceptedButtons: Qt.LeftButton | Qt.RightButton; onClicked: function(e) { if (e.button === Qt.RightButton) entry.rightClicked(); else entry.clicked() } }
+    // A row that moves under a still mouse is no move of the mouse (the bubble stays away after a scroll).
+    MouseArea { id: entryMouse; anchors.fill: parent; hoverEnabled: true; onPositionChanged: function(m) { var g = entryMouse.mapToGlobal(m.x, m.y); if (g.x !== entry.mouseAt.x || g.y !== entry.mouseAt.y) { entry.mouseAt = g; entry.moved() } }  cursorShape: Qt.PointingHandCursor; acceptedButtons: Qt.LeftButton | Qt.RightButton; onClicked: function(e) { if (e.button === Qt.RightButton) entry.rightClicked(); else entry.clicked() } }
   }
   // A group of notifications in the history: the app's icon, "Signal · Marko · 3", its newest words in one line, and
   // when. Under the mouse the time turns into × in the same place, so nothing moves; a click opens it and takes it away.
@@ -391,13 +416,21 @@ Item {
     property var model: []
     property Component row: null
     property int rows: 5
+    property int grow: 0  // with fewer than 3 rows the list may grow to this many rows, or the open one would not show
     readonly property real out: Style.space(6)  // the rows' hover reaches this far past both sides, so the clip leaves it
     x: -out
     width: parent ? parent.width + 2 * out : 0
+    // A row may have a baseHeight (it is closed): the list is as tall as its first rows closed, an open one scrolls.
     height: {
-      var h = 0, n = 0, kids = col.children
-      for (var i = 0; i < kids.length && n < rows; i++) if (kids[i].visible && kids[i].height > 0) { h += kids[i].height; n++ }
-      return h
+      var h = 0, n = 0, all = 0, first = 0, kids = col.children
+      for (var i = 0; i < kids.length; i++) {
+        if (!kids[i].visible || kids[i].height <= 0) continue
+        var b = kids[i].baseHeight !== undefined ? kids[i].baseHeight : kids[i].height
+        if (n < rows) h += b
+        if (n === 0) first = b
+        n++
+      }
+      return grow > 0 && n < 3 ? Math.max(h, Math.min(contentHeight, grow * first)) : h
     }
     contentHeight: col.implicitHeight
     // Clipped only while there is more under the wheel: with all rows in view the tips of their buttons are whole.
@@ -406,6 +439,7 @@ Item {
     interactive: false
     readonly property real most: Math.max(0, contentHeight - height)
     readonly property bool more: contentY < most - 1
+    signal wheeled()  // Damir scrolled it
     function keepIn() { if (contentY > most) contentY = most; if (contentY < 0) contentY = 0 }
     onHeightChanged: keepIn()
     onContentHeightChanged: keepIn()
@@ -420,7 +454,7 @@ Item {
         var dy = e.pixelDelta.y !== 0 ? e.pixelDelta.y : e.angleDelta.y / 2
         var next = Math.max(0, Math.min(list.most, list.contentY - dy))
         e.accepted = next !== list.contentY
-        if (e.accepted) list.contentY = next
+        if (e.accepted) { list.contentY = next; list.wheeled() }
       }
     }
     Column { id: col; x: list.out; width: list.width - 2 * list.out; Repeater { model: list.model; delegate: list.row } }
@@ -872,7 +906,7 @@ Item {
           anchors { right: clearNotes.left; rightMargin: Style.space(8); verticalCenter: parent.verticalCenter }
           elide: Text.ElideNone
           color: view.soft
-          text: view.otok.notes ? view.otok.notes.history.length : ""
+          text: view.noteList ? view.noteList.length : view.otok.notes ? view.otok.notes.history.length : ""
         }
         Chip {
           id: clearNotes
@@ -1097,24 +1131,129 @@ Item {
     }
   }
 
+  // What a job or a step of "Danas gotovo" said last, in a bubble on the mouse. A list clips what is in it, so the bubble is
+  // the overview's own: over the row (under it only when there is no room above), inside the card. It goes when the mouse
+  // leaves, the list scrolls or the row goes, and comes back only when the mouse moves again. A new reading that changes
+  // the rows does not take it: a row built under a still mouse brings it back.
+  property var tipRow: null
+  property string tipText: ""
+  property real tipX: 0
+  property real tipY: 0
+  property real tipH: 0
+  property bool tipHold: false
+  function tipOn(row, text) {
+    if (!text) { tipOff(row); return }
+    var p = row.mapToItem(view, 0, 0)
+    tipRow = row; tipText = text; tipX = p.x + Style.space(40); tipY = p.y; tipH = row.height
+  }
+  function tipOff(row) { if (!row || tipRow === row) { tipRow = null; tipText = "" } }
+  function tipHover(row, text) { if (row.hovered) { if (!tipHold) tipOn(row, text) } else tipOff(row) }
+  function tipMove(row, text) { tipHold = false; tipOn(row, text) }
+  Tip {
+    id: doneTip
+    objectName: "doneTip"
+    open: view.tipRow !== null
+    text: view.tipText
+    lines: 4
+    maxWidth: Math.min(Style.space(280), view.width - 2 * view.pad)
+    ink: view.otok.filledInk
+    x: Math.max(view.pad, Math.min(view.tipX, view.width - view.pad - width))
+    y: view.tipY - height - Style.space(3) < 0 ? view.tipY + view.tipH + Style.space(3) : view.tipY - height - Style.space(3)
+  }
+
+  // The job that is open in "Danas gotovo" (by id, so a new reading does not close it); at most one.
+  property string jobOpen: ""
+  function jobId(j) { return j.id || "at:" + j.at }
+  Connections {
+    target: view.otok
+    function onDoneTodayChanged() {
+      var open = view.jobOpen
+      if (open !== "" && !view.otok.doneToday.some(function(j) { return view.jobId(j) === open && (j.steps || []).length > 1 })) view.jobOpen = ""
+    }
+  }
+
   Component {
     id: doneToday
     Part {
-      Head { sign: "\u{F05E1}"; tint: view.signInk.done; text: "Danas gotovo"; end: view.otok.doneCount || view.otok.doneToday.length || "" }
+      Head { sign: "\u{F05E1}"; tint: view.signInk.done; text: "Danas gotovo"; end: view.otok.doneToday.length || "" }
       Small { visible: !view.otok.doneToday.length; elide: Text.ElideNone; font.pixelSize: Style.font.title; text: "\u{F05E1}"; color: Util.alpha(Commons.Color.popups.text, 0.3) }
       ScrollList {
+        id: doneList
         objectName: "doneList"
         rows: view.doneMost
+        grow: view.doneMost
+        onWheeled: { view.tipHold = true; view.tipOff(null) }
         model: view.otok.doneToday
-        row: Entry {
+        row: Item {
+          id: job
+          objectName: "doneJob"
           required property var modelData
-          head: Qt.formatTime(new Date(modelData.at), "HH:mm")
-          headWidth: Style.space(36)
-          badgeImage: view.doneIcon(modelData)
-          badgeGlyph: view.doneGlyph(modelData)
-          text: modelData.text || modelData.name
-          end: view.otok.duration(modelData.ms || 0)
-          onClicked: view.otok.openJob(modelData)
+          readonly property var steps: modelData.steps || [modelData]
+          readonly property bool many: steps.length > 1
+          readonly property bool open: many && view.jobOpen === view.jobId(modelData)
+          readonly property real baseHeight: jobRow.height  // closed, as the list counts it
+          // Where it stands with every row closed, which is how the rows lie once it is the one open.
+          function closedY() {
+            var y = 0, kids = parent.children
+            for (var i = 0; i < kids.length && kids[i] !== job; i++) if (kids[i].baseHeight !== undefined) y += kids[i].baseHeight
+            return y
+          }
+          width: parent.width
+          height: jobRow.height + (open ? stepsBox.height : 0)
+          Entry {
+            id: jobRow
+            head: Qt.formatTime(new Date(job.modelData.at), "HH:mm")
+            headWidth: Style.space(36)
+            badgeImage: view.doneIcon(job.modelData)
+            badgeGlyph: view.doneGlyph(job.modelData)
+            text: job.modelData.text || job.modelData.name
+            lines: 1
+            count: job.steps.length
+            lit: job.open
+            end: view.otok.duration(job.modelData.ms || 0)
+            onHoveredChanged: view.tipHover(jobRow, job.modelData.said)
+            onMoved: view.tipMove(jobRow, job.modelData.said)
+            Component.onDestruction: view.tipOff(jobRow)
+            onClicked: {
+              view.tipOff(jobRow)
+              if (!job.many) { view.otok.openJob(job.modelData); return }
+              view.jobOpen = job.open ? "" : view.jobId(job.modelData)
+              // The open job goes to the top of the list, where there is something to scroll.
+              if (job.open) Qt.callLater(function() { if (doneList.most > 0) doneList.contentY = Math.min(doneList.most, job.closedY()) })
+            }
+          }
+          Item {
+            id: stepsBox
+            objectName: "doneSteps"
+            visible: job.open
+            x: Style.space(8)
+            y: jobRow.height
+            width: parent.width - x
+            height: stepsCol.height + Style.space(4)
+            Rectangle { x: 0; y: Style.space(2); width: Style.space(1); height: stepsCol.height; color: Util.alpha(Commons.Color.popups.text, 0.2) }
+            Column {
+              id: stepsCol
+              x: Style.space(10)
+              width: parent.width - x
+              Repeater {
+                model: job.open ? job.steps : []
+                Entry {
+                  id: stepRow
+                  required property var modelData
+                  small: true
+                  lines: 1
+                  head: Qt.formatTime(new Date(modelData.at), "HH:mm")
+                  headWidth: Style.space(32)
+                  text: modelData.text || modelData.name
+                  end: view.otok.duration(modelData.ms || 0)
+                  onHoveredChanged: view.tipHover(stepRow, modelData.said)
+                  onMoved: view.tipMove(stepRow, modelData.said)
+                  Component.onDestruction: view.tipOff(stepRow)
+                  onClicked: { view.tipOff(stepRow); view.otok.openJob(modelData) }
+                }
+              }
+            }
+          }
         }
       }
     }

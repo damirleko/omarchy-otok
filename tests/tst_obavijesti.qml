@@ -85,6 +85,10 @@ Item {
       property color cardGround: "#C70F1215"
       property bool limitsUsed: false
       property var notes: null
+      property bool hideEchoes: false
+      property bool orcaUp: false
+      property var claudeNames: []
+      function isEcho(n) { return N.echoes(n, orcaUp, claudeNames) }
       property var opened: []
       property var acted: []
       property var closed: []
@@ -1066,6 +1070,187 @@ Item {
       verify(findByName(f, "quietMissed").visible)
       compare(findByName(f, "quietMissed").text, "3")
       f.destroy()
+    }
+
+    // Otok 1.60.0: popis Obavijesti u pregledu ne ponavlja ono što otok već prati.
+    function test_40_echoes_of_what_the_island_follows() {
+      var names = ["Popravi gumb u pregledu", "x".repeat(89) + "\u2026"]
+      var e = function(app, summary, extra) { return N.echoes(note(app, summary, "b", extra), true, names) }
+      ;["Doktor - Claude finished", "Asistent - Antigravity finished", "Asistent - Claude needs input", "Doktor - Claude stopped", "Doktor asked you"].forEach(function(t) {
+        verify(e("Orca", t), t)
+      })
+      verify(!N.echoes(note("Orca", "Doktor - Claude finished", ""), false, names), "Orca ne radi: ostaje")
+      verify(!e("Orca", "Doktor - Claude finished", { urgency: 2 }), "hitna se ne skriva")
+      verify(!e("Orca", "Nešto drugo"), "nepoznat oblik ostaje")
+      verify(!e("Signal", "Doktor - Claude finished"), "samo Orca")
+      verify(e("Claude", "Popravi gumb u pregledu"))
+      verify(e("Claude", "x".repeat(89) + "kraj naslova duljeg od devedeset"), "skraćeni naziv")
+      verify(!e("Claude", "x".repeat(40)), "kratki prefiks nije naziv")
+      verify(!N.echoes(note("Claude", "Ana piše", ""), true, ["A\u2026"]), "kratko ime s tri točke nije skraćeno")
+      verify(!e("Claude", "Session started from another device"))
+      verify(!e("Claude", "Popravi gumb u pregledu", { urgency: 2 }))
+      verify(!N.echoes(note("Claude", "Popravi gumb u pregledu", ""), true, []), "nepoznata sesija ostaje")
+    }
+
+    function test_41_overview_hides_echoes_only_when_the_watcher_speaks() {
+      var box = notesComp.createObject(root, { demo: true })
+      box.receive(fake({ appName: "Orca", summary: "Doktor - Claude finished" }))
+      box.receive(fake({ appName: "Claude", summary: "Popravi gumb" }))
+      box.receive(fake({ appName: "Signal", summary: "Marko" }))
+      box.receive(fake({ appName: "Orca", summary: "Doktor asked you", urgency: 2 }))
+      var otok = mockOtokComp.createObject(root, { notes: box, orcaUp: true, claudeNames: ["Popravi gumb"] })
+      var view = overviewComp.createObject(root, { otok: otok })
+      compare(findAllByName(view, "noteEntry").length, 4, "dok watcher ne radi, vidi se sve")
+      compare(findByName(view, "notesCount").text, "4")
+      otok.hideEchoes = true
+      compare(findAllByName(view, "noteEntry").length, 2, "Signal i hitna")
+      compare(findByName(view, "notesCount").text, "2")
+      compare(box.history.length, 4, "povijest ostaje cijela")
+      otok.orcaUp = false
+      compare(findAllByName(view, "noteEntry").length, 3, "Orca ne radi: njene se vide")
+      otok.claudeNames = []
+      otok.orcaUp = true
+      box.clear()
+      box.receive(fake({ appName: "Claude", summary: "Popravi gumb" }))
+      box.receive(fake({ appName: "Orca", summary: "Doktor - Claude finished" }))
+      compare(findAllByName(view, "noteEntry").length, 1, "nepoznata Claude sesija ostaje")
+      otok.claudeNames = ["Popravi gumb"]
+      compare(findAllByName(view, "noteEntry").length, 0)
+      verify(!findByName(view, "notesPart").visible, "bez vidljivih odjeljak nestaje")
+      // Obriši sve briše i skrivene.
+      otok.claudeNames = []
+      box.receive(fake({ appName: "Signal", summary: "Marko" }))
+      compare(box.history.length, 3)
+      findByName(view, "clearNotes").clicked()
+      compare(box.history.length, 0, "Obriši sve briše i skrivene")
+      box.clear()
+      view.destroy(); box.destroy()
+    }
+
+    function test_42_service_knows_when_the_watcher_has_spoken() {
+      var svc = loadRealService()
+      verify(!svc.hideEchoes, "prije prvog snimka")
+      svc.take({ active: [{ key: "cc:1", app: "claude", name: "Claude Desktop", text: "Aktivna sesija", since: 1 }],
+                 wait: [{ key: "cc:2:1", app: "claude", kind: "need", text: "Pitanje?", where: "Čeka odgovor" }],
+                 done: [{ key: "cc:3", app: "claude", name: "Claude Desktop", text: "Gotova sesija", at: Date.now(), ms: 1000 },
+                        { key: "cc:4", app: "terminal", name: "Claude Work", text: "terminalska", at: Date.now(), ms: 1000 }],
+                 tools: { installed: {}, orcaUp: true } })
+      verify(svc.hideEchoes)
+      compare(svc.claudeNames.slice().sort(), ["Aktivna sesija", "Gotova sesija", "Čeka odgovor"].sort())
+      verify(svc.isEcho(note("Claude", "Gotova sesija", "")))
+      verify(svc.isEcho(note("Orca", "Doktor - Claude finished", "")))
+      svc.destroy()
+    }
+    // Isti sadržaj u novom snimku ne gradi popis obavijesti iznova (klik se ne izgubi).
+    function test_43_same_snapshot_does_not_rebuild_the_notes_list() {
+      var svc = loadRealService()
+      var snap = function() { return { active: [{ key: "cc:1", app: "claude", name: "Claude Desktop", text: "Sesija", since: 1 }], wait: [], done: [], tools: { installed: {}, orcaUp: true } } }
+      svc.take(snap())
+      svc.notes.receive(fake({ appName: "Signal", summary: "Marko" }))
+      var view = overviewComp.createObject(root, { otok: svc, rows: [], fresh: ({}), more: 0, live: false })
+      wait(20)
+      var list = view.noteList, entry = findByName(view, "noteEntry"), names = svc.claudeNames
+      verify(!!entry)
+      svc.take(snap())
+      wait(20)
+      verify(view.noteList === list, "noteList je isti objekt")
+      verify(findByName(view, "noteEntry") === entry, "redak je isti objekt")
+      verify(svc.claudeNames === names, "claudeNames je isti niz")
+      svc.take(Object.assign(snap(), { active: [{ key: "cc:2", app: "claude", name: "Claude Desktop", text: "Druga", since: 1 }] }))
+      compare(svc.claudeNames.join(), "Druga")
+      view.destroy(); svc.destroy()
+    }
+
+    // Preko ponoći: posao s jučerašnjim i današnjim koracima pokaže samo današnje i njihovo vrijeme.
+    function test_44_job_across_midnight_has_only_todays_steps() {
+      var svc = loadRealService()
+      var start = N.dayStart(Date.now())
+      var step = function(at, ms) { return { key: "k" + at, app: "orca", name: "Doktor", text: "H-102: korak", at: at, ms: ms } }
+      var steps = [step(start + 5000, 2000), step(start + 1000, 3000), step(start - 1000, 40000), step(start - 9000, 50000)]
+      svc.take({ active: [], wait: [], done: [{ key: "k", app: "orca", name: "Doktor", text: "H-102: korak", at: start + 5000, ms: 95000, id: "mark:h-102", steps: steps },
+                                               { key: "old", app: "orca", name: "Doktor", text: "Jucer", at: start - 5, ms: 1, steps: [step(start - 5, 1)] }] })
+      compare(svc.doneToday.length, 1, "jučerašnji posao ne ulazi")
+      compare(svc.doneToday[0].steps.length, 2)
+      compare(svc.doneToday[0].ms, 5000)
+      compare(svc.doneToday[0].id, "mark:h-102")
+      svc.destroy()
+    }
+
+    // Oblačić "Danas gotovo" i novi snimci: isti sadržaj ne dira ništa, a promjena drugog posla ne gasi oblačić na mirnom mišu.
+    property double snapAt: Date.now()
+    function doneSnap(extra) {
+      var t = snapAt
+      var step = function(k, at, said) { return { key: k, app: "orca", name: "Doktor", text: "H-102: " + k, at: at, ms: 1000, said: said } }
+      var a = [step("a2", t - 1000, "Prvi odgovor"), step("a1", t - 60000, "Raniji")]
+      var jobs = [{ id: "mark:h-102", key: "a2", app: "orca", name: "Doktor", text: "H-102: posao", at: t - 1000, ms: 2000, said: "Prvi odgovor", steps: a },
+                  { id: "chat:b", key: "b", app: "orca", name: "Drugi", text: "Drugi posao", at: t - 90000, ms: 500, said: "Odgovor drugog", steps: [step("b", t - 90000, "Odgovor drugog")] }]
+      return { active: [], wait: [], done: extra ? extra(jobs) : jobs, tools: { installed: {}, orcaUp: true } }
+    }
+    function hoverDone(view, i) {
+      var rows = findAllByName(findByName(view, "doneList"), "doneJob")
+      mouseMove(rows[i], 200, 10); mouseMove(rows[i], 203, 11)
+      wait(250)
+    }
+    function test_45_same_snapshot_keeps_the_done_bubble_and_the_rows() {
+      var svc = loadRealService()
+      svc.take(doneSnap())
+      var view = overviewComp.createObject(root, { otok: svc })
+      wait(20)
+      hoverDone(view, 0)
+      var tip = findByName(view, "doneTip"), row = findAllByName(view, "doneJob")[0], today = svc.doneToday
+      verify(tip.visible)
+      compare(tip.text, "Prvi odgovor")
+      var changes = 0
+      svc.doneTodayChanged.connect(function() { changes++ })
+      svc.take(doneSnap())  // the same words, new objects
+      svc.take(doneSnap())
+      wait(250)
+      compare(changes, 0, "isti sadržaj ne mijenja doneToday")
+      verify(svc.doneToday === today)
+      verify(findAllByName(view, "doneJob")[0] === row, "red nije izgrađen iznova")
+      verify(tip.visible, "oblačić stoji")
+      view.destroy(); svc.destroy()
+    }
+
+    function test_46_changed_snapshot_with_the_same_job_keeps_or_brings_back_the_bubble() {
+      var svc = loadRealService()
+      svc.take(doneSnap())
+      var view = overviewComp.createObject(root, { otok: svc })
+      wait(20)
+      hoverDone(view, 0)
+      var tip = findByName(view, "doneTip")
+      compare(tip.text, "Prvi odgovor")
+      // The same job with a new reply while the mouse stays on its row: the bubble says the new one.
+      svc.take(doneSnap(function(jobs) { return jobs.map(function(j) { return j.id === "mark:h-102" ? Object.assign({}, j, { said: "Novi odgovor" }) : j }) }))
+      wait(300)
+      compare(tip.text, "Novi odgovor")
+      verify(tip.visible, "oblačić ostaje na poslu koji postoji")
+      // Another agent finished: a new job on top; the mouse stands on the row of the old first job, now the second.
+      svc.take(doneSnap(function(jobs) {
+        var t = Date.now()
+        var top = { id: "chat:c", key: "c", app: "orca", name: "Treći", text: "Treći posao", at: t, ms: 100, said: "Treći kaže", steps: [{ key: "c", app: "orca", name: "Treći", text: "Treći posao", at: t, ms: 100, said: "Treći kaže" }] }
+        return [top].concat(jobs)
+      }))
+      wait(300)
+      var rows = findAllByName(findByName(view, "doneList"), "doneJob")
+      compare(rows.length, 3)
+      verify(tip.visible, "oblačić je odmah opet na poslu pod mišem")
+      compare(tip.text, "Treći kaže")
+      view.destroy(); svc.destroy()
+    }
+
+    function test_47_job_that_goes_takes_its_bubble() {
+      var svc = loadRealService()
+      svc.take(doneSnap())
+      var view = overviewComp.createObject(root, { otok: svc })
+      wait(20)
+      hoverDone(view, 0)
+      var tip = findByName(view, "doneTip")
+      verify(tip.visible)
+      svc.take(doneSnap(function(jobs) { return jobs.slice(1) }))
+      wait(300)
+      verify(tip.text !== "Prvi odgovor", "njegov oblačić je otišao s njim (pod mišem je sad drugi posao)")
+      view.destroy(); svc.destroy()
     }
   }
 }
