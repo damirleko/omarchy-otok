@@ -470,22 +470,37 @@ def is_mail(prompt):
     return prompt.startswith(("────", "[Orca"))
 
 
+PROMPT_CUT = 200  # Orca gives a prompt as one line, cut after so many characters
+
+
+def no_image(text):
+    """Without the marks a message has for its pictures ("[Image #1]"); only pictures are "Slika"."""
+    t = clip(re.sub(r"\[Image #\d+\]", " ", str(text or "")), PROMPT_CUT)
+    return t or ("Slika" if clip(text) else "")
+
+
 def topic(prompt):
     """What a turn is about; mail between agents shows its subject, not its envelope."""
     p = str(prompt or "")
     if is_mail(p):
         m = re.search(r'\(item \d+ "([^"]+)"?', p) or re.search(r"Subject: (?:Re: )?(.+?)(?: {2}|\n|$)", p)
-        return clip(m.group(1)) if m else GOES_ON
-    return clip(p)
+        if not m:
+            return GOES_ON
+        t = m.group(1)
+        if m.end(1) == len(p) and len(p) >= PROMPT_CUT - 1:
+            # Cut there: the last word may be half. One character short, the cut fell on a space and the word is whole.
+            t = (t.rsplit(" ", 1)[0] if len(p) >= PROMPT_CUT else t).rstrip() + "…"
+        return clip(t)
+    return clip(no_image(p))
 
 
 def told_topic(prompt, name="", generic=()):
     """What an event says a turn is about: never Damir's own message, "" when there is only that."""
-    p, name = str(prompt or ""), clip(name, 60)
+    p, name = str(prompt or ""), clip(no_image(name), 60)
     if is_mail(p):
         return topic(p)
     # A chat can be named after the message itself, cut short.
-    return "" if name in ("", *generic) or clip(p).startswith(name[:30].rstrip("….")) else name
+    return "" if name in ("", *generic) or topic(p).startswith(name[:30].rstrip("….")) else name
 
 
 def detect_tools():

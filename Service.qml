@@ -201,8 +201,6 @@ Item {
     }
     onLoadFailed: root.prefsReady = true
   }
-  // How much of the time of a limit is left, for the ring beside its name that empties as it runs: 5 hours or 7 days.
-  function windowLeft(l) { return l.resetsAt ? Math.max(0, Math.min(100, 100 * (l.resetsAt - now / 1000) / (l.short === "5h" ? 5 * 3600 : 7 * 86400))) : 0 }
   // How long until a limit is whole again.
   function renewsIn(l) {
     var s = (l.resetsAt || 0) - now / 1000

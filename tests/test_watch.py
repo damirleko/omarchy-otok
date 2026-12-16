@@ -209,6 +209,39 @@ class ToldTopic(unittest.TestCase):
         self.assertEqual(w.told_topic("nastavi", "Prijava i uloge"), "Prijava i uloge")
         self.assertEqual(w.told_topic("nastavi", "Claude Code", ("Claude Code",)), "")
 
+    def test_a_subject_cut_by_orca_ends_with_a_whole_word(self):
+        # Orca gives a prompt as one line of at most 200 characters: the subject runs into the letter and stops anywhere.
+        def cut(subject, length):
+            head, end = "──── From: ", " ──── Subject: " + subject
+            return head + "X" * (length - len(head) - len(end)) + end
+        said = "H-102: operacija dotjerana, 27/27 prolazi Dotjerao sam"
+        self.assertEqual(w.topic(cut(said + " dvij", 200)), said + "…")
+        self.assertEqual(w.topic(cut(said, 199)), said + "…")  # the cut fell on a space, which is gone: the last word is whole
+        self.assertEqual(w.topic(cut(said, 198)), said)  # shorter than the cut: all of it
+        self.assertEqual(w.topic(cut("a" * 50, 200)), "a" * 50 + "…")  # one long word stays
+        self.assertEqual(w.told_topic(cut(said + " dvij", 200)), said + "…")
+
+    def test_a_whole_subject_stays_as_it_is(self):
+        self.assertEqual(w.topic("──── From: X ──── Subject: Pregled otoka gotov"), "Pregled otoka gotov")
+        self.assertEqual(w.topic("──── From: X\nSubject: Pregled otoka\n" + "tekst " * 60), "Pregled otoka")
+
+    def test_an_item_title_is_cut_only_without_its_closing_quote(self):
+        def item(end, length):
+            return "[Orca: " + "x" * (length - 7 - len(end)) + end
+        for length in (198, 199, 200):
+            self.assertEqual(w.topic(item(' (item 3 "Pregled otoka gotov"', length)), "Pregled otoka gotov")
+        self.assertEqual(w.topic(item(' (item 3 "Pregled otoka got', 200)), "Pregled otoka…")
+
+    def test_the_mark_of_an_image_is_not_in_a_title(self):
+        self.assertEqual(w.topic("[Image #1] idemo na otok"), "idemo na otok")
+        self.assertEqual(w.topic("vidi [Image #2] i [Image #13] ovo"), "vidi i ovo")
+        self.assertEqual(w.topic("[Image #1]"), "Slika")
+        self.assertEqual(w.topic("[Image #1] [Image #2]"), "Slika")
+        self.assertEqual(w.topic(""), "")
+        self.assertEqual(w.topic("popravi [Image] i polje[1]"), "popravi [Image] i polje[1]")
+        self.assertEqual(w.told_topic("nastavi", "[Image #1] Pilula skače"), "Pilula skače")
+        self.assertEqual(w.told_topic("[Image #1] zašto ovo", "[Image #1] zašto"), "")  # still his own message
+
 
 class Transcript(unittest.TestCase):
     def write(self, lines):
