@@ -21,6 +21,9 @@ Item {
   property bool overview: false  // a question in the overview: shorter, its buttons side by side
   readonly property var job: jobs[0]
   readonly property bool many: jobs.length > 1
+  property bool older: false  // the row of the older questions (Service.askRows): "Pokaži" gives each its own
+  readonly property bool group: older && kind === "need" && many
+  function toggleOlder() { otok.olderOpen = !otok.olderOpen }
   readonly property bool pr: kind.indexOf("pr") === 0
   readonly property bool clickable: alert || pr || kind === "work" || kind === "sum" || (!many && (kind === "start" || kind === "done"))
   readonly property bool alert: kind === "need" || kind === "error"
@@ -42,7 +45,7 @@ Item {
   readonly property bool talked: talks && otok.talked === to.key
   readonly property bool answerable: talks || (kind === "need" && !many && !!job.to)
   readonly property var options: answerable ? (job.options || []) : []
-  readonly property string ask: String(job.ask || "")
+  readonly property string ask: group ? "" : String(job.ask || "")
   readonly property bool askShown: ask !== "" && (big || replying)  // the whole question is under the title
   readonly property var perm: kind === "need" && !many && job.perm ? job.perm : null  // a permission: what it wants, verbatim (ask.py)
   readonly property bool replying: answerable && (otok.replyKey === to.key || busy)
@@ -55,7 +58,7 @@ Item {
   readonly property bool sending: reply === "sending"
   readonly property bool went: reply === "sent"
   readonly property bool busy: sending || went
-  readonly property bool showExtra: big || replying || typing || (reply !== "" && !busy)
+  readonly property bool showExtra: !group && (big || replying || typing || (reply !== "" && !busy))
   // As wide as it needs to say its title and its one line whole, and for its buttons side by side. Only the
   // overview asks (Overview.qml): the card of Island.qml is 400 wide and a longer title takes two lines (Damir 15.12.2026.).
   // A big one's line already has three lines, so it does not widen the overview.
@@ -90,6 +93,7 @@ Item {
       onClicked: function(e) {
         if (!row.clickable) return
         if (row.kind === "sum") row.otok.toggleAll("", false)
+        else if (row.group) { if (e.button === Qt.LeftButton) row.toggleOlder() }
         else if (e.button === Qt.LeftButton) row.otok.openJob(row.job)
         else if (row.pr) row.otok.seenPr(row.job)
         else if (row.alert) row.otok.settle(row.job, false)
@@ -102,7 +106,7 @@ Item {
       spacing: -Style.space(12)
       Repeater {
         id: rowFaces
-        model: row.jobs.slice(0, 3)
+        model: row.group ? row.otok.toolFaces(row.jobs) : row.jobs.slice(0, 3)
         Face {
           required property var modelData
           required property int index
@@ -134,6 +138,7 @@ Item {
         text: {
           var o = row.otok
           if (row.kind === "sum") return o.sumTitle(row.jobs)
+          if (row.group) return o.olderTitle(row.jobs)
           if (row.job.title) return row.job.title
           if (row.alert) return o.alertTitle(row.job)
           // One alone is only its name: that it works or is done says the ring or the check at the end (Damir, 12.12.2026.).
@@ -152,8 +157,8 @@ Item {
         font.pixelSize: Style.font.bodySmall
         color: row.otok.dim(0.8)
         wrapMode: Text.Wrap
-        maximumLineCount: row.big && !row.overview ? 3 : 2
-        text: row.many || row.kind === "sum" ? row.otok.names(row.jobs) : row.kind === "done" && row.big ? row.otok.doneAbout(row.job) : row.big || row.askShown ? row.job.where || row.job.text
+        maximumLineCount: row.group ? 1 : row.big && !row.overview ? 3 : 2
+        text: row.group ? row.otok.olderLine(row.jobs) : row.many || row.kind === "sum" ? row.otok.names(row.jobs) : row.kind === "done" && row.big ? row.otok.doneAbout(row.job) : row.big || row.askShown ? row.job.where || row.job.text
             : row.kind === "start" ? row.otok.startText(row.job, 40) : row.job.text
       }
     }
@@ -161,7 +166,7 @@ Item {
       id: end
       anchors { right: parent.right; rightMargin: Style.space(row.overview ? 5 : 12); verticalCenter: parent.verticalCenter }
       spacing: Style.space(4)
-      visible: !row.overview || row.busy
+      visible: !row.overview || row.busy || row.group
       Plain {
         objectName: "rowAction"
         readonly property real ran: row.kind === "work" || row.kind === "prwait" ? Math.max(0, row.otok.now - row.job.since) : 0
@@ -171,6 +176,7 @@ Item {
         // That it is sending or sent says the mark beside it (a ring, then a check); the eye is for looking at what failed.
         readonly property bool eye: row.kind === "error" ? !row.big : row.kind === "prfail"
         text: row.busy || row.talked ? ""
+            : row.group ? (row.otok.olderOpen ? "Sakrij" : "Pokaži")
             : row.kind === "need" ? (row.big || row.replying || row.typing ? "" : row.answerable ? "Odgovori" : row.openText) : eye ? "\u{F0208}"
             : row.kind === "work" || row.kind === "prwait" ? row.otok.duration(ran)
             : ""
@@ -191,11 +197,12 @@ Item {
         }
         MouseArea {
           id: answerIt
+          objectName: row.group ? "olderToggle" : "rowReply"
           anchors { fill: parent; margins: -Style.space(4) }
           enabled: row.kind === "need" && !row.busy
           hoverEnabled: enabled
           cursorShape: Qt.PointingHandCursor
-          onClicked: row.otok.startReply(row.job)
+          onClicked: if (row.group) row.toggleOlder(); else row.otok.startReply(row.job)
         }
       }
       // Its mark; under the mouse, what can be done to it, in the same place.
@@ -269,7 +276,7 @@ Item {
       readonly property real pad: Style.space(10)
       visible: !!row.perm && row.perm.text !== "" && (row.big || row.replying)
       width: parent.width
-      height: words.implicitHeight + (peek.visible ? peek.height : 0) + (marks.visible ? marks.implicitHeight + Style.space(2) : 0) + 2 * pad
+      height: words.implicitHeight + (peek.visible ? peek.height : 0) + (marks.visible ? marks.implicitHeight + Style.space(2) : 0) + (changes.visible ? changes.height + Style.space(4) : 0) + 2 * pad
       radius: Style.space(10)
       color: Util.alpha("#000000", 0.3)
       Code {
@@ -300,6 +307,45 @@ Item {
         font.pixelSize: Style.font.caption
         color: row.otok.dim(0.7)
         text: row.perm ? row.perm.lines : ""
+      }
+      // The change of a file: a row for each, what goes red and what comes green, as Python cut them (Service.permOk checked that none wraps again).
+      // Only what can be answered is drawn; the kind of a row is its data, never read from its text.
+      Column {
+        id: changes
+        objectName: "permDiff"
+        visible: row.answerable && !!row.perm && (row.perm.diff || []).length > 0
+        x: 0; y: words.y + words.implicitHeight + (marks.visible ? marks.implicitHeight + Style.space(2) : 0) + Style.space(4)
+        width: code.width
+        Repeater {
+          model: changes.visible ? row.perm.diff : []
+          Rectangle {
+            id: change
+            required property var modelData
+            objectName: "diffRow"
+            readonly property string kind: modelData.k
+            readonly property color tint: kind === "-" ? "#f85149" : kind === "+" ? "#3fb950" : "transparent"
+            width: parent.width
+            height: diffLine.implicitHeight
+            color: kind === "-" || kind === "+" ? Util.alpha(tint, 0.24) : "transparent"
+            Code {
+              id: diffLine
+              objectName: "diffText"
+              x: code.pad
+              width: words.width
+              opacity: change.kind === "…" ? 0.6 : 1
+              text: " " + (row.otok.permRow(change.modelData) || " ").slice(1)  // the sign has its own column, drawn over its space
+            }
+            Code {
+              objectName: "diffSign"
+              x: code.pad
+              width: diffLine.width
+              font.bold: true
+              color: change.kind === "-" ? "#ff7b72" : change.kind === "+" ? "#56d364" : Commons.Color.popups.text
+              opacity: diffLine.opacity
+              text: (row.otok.permRow(change.modelData) || " ").charAt(0)
+            }
+          }
+        }
       }
     }
     Plain {
@@ -383,7 +429,7 @@ Item {
     // The one thing to do here. For a question it turns into the answers.
     Row {
       id: buttons
-      visible: row.big && !row.replying && !row.typing && !row.busy && !row.talked
+      visible: row.big && !row.group && !row.replying && !row.typing && !row.busy && !row.talked
       spacing: Style.space(6)
       Rectangle {
         id: main

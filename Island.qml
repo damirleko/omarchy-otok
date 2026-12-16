@@ -81,10 +81,31 @@ PanelWindow {
   function refill() { if (wanted && otok.typingKey === "" && (otok.shown.k === "alert" || otok.browsing)) fill() }
   property var filled: null  // what the rows are of
   function take() { if (!wanted || filled === otok.shown) return false; fill(); return true }
+  function identify(r) { r.id = r.group ? "older" + (r.big ? "!" : "") : r.kind + (r.big ? "!" : "") + r.jobs.map(function(j) { return j.key }).join() }
+  // The one place that cuts a list of rows. What is new comes under the question with its answers open, never between the
+  // mouse and its buttons; then the first `most`, the question that is open (in its place) and every permission, whatever `most` says.
+  function shape(l, most) {
+    if (otok.replyKey !== "" && rows.some(function(r) { return !r.group && r.jobs[0].key === otok.replyKey })) {
+      var was = rows.map(function(r) { return r.id })
+      var pos = function(r) { var i = was.indexOf(r.id); return i < 0 ? was.length : i }
+      l = l.map(function(r, i) { return [pos(r), i, r] }).sort(function(a, b) { return a[0] - b[0] || a[1] - b[1] }).map(function(x) { return x[2] })
+    }
+    return l.filter(function(r, i) { return i < most || !!r.jobs[0].perm || (!r.group && r.jobs[0].key === otok.replyKey) })
+  }
+  // In a list of rows of all kinds: a group counts by its jobs, any other row for one; a job in a group that is open counts once.
+  function leftOver(every, shown) {
+    var counted = {}
+    shown.forEach(function(r) { r.jobs.forEach(function(j) { counted[j.key] = true }) })
+    return every.filter(function(r) { return shown.indexOf(r) < 0 }).reduce(function(n, r) {
+      var fresh = r.jobs.filter(function(j) { return !counted[j.key] })
+      r.jobs.forEach(function(j) { counted[j.key] = true })
+      return n + (r.group ? fresh.length : r.jobs.length === 1 && fresh.length === 0 ? 0 : 1)
+    }, 0)
+  }
   function fill() {
     var s = otok.shown
     if (!s) return
-    var same = filled === s, l, most = 3
+    var same = filled === s, l
     filled = s
     listed = s.k === "list"
     before = s.k === "live"
@@ -93,33 +114,33 @@ PanelWindow {
     limited = listed && !otok.looking
     if (all !== (s.k === "all")) { rows = []; all = !all; rowsShown = 0 }  // the new words come in as it changes its width
     if (all) {
-      var last = otok.wait.slice(-2).reverse()
-      if (otok.asked && last.indexOf(otok.asked) < 0) last = [otok.asked, last[0]]  // the one Damir is answering stays
-      var asks = last.map(function(j) { return { kind: j.kind, jobs: [j] } })
-      var works = otok.busy.slice(0, 4 - asks.length).map(function(j) { return { kind: "work", jobs: [j] } })
+      var every = otok.askRows({}).concat(otok.busy.map(function(j) { return { kind: "work", jobs: [j] } }))
+      every.forEach(identify)
+      var asks = every.filter(function(r) { return r.kind !== "work" })
+      asks = shape(asks, otok.olderOpen ? asks.length : 2)
+      // While the group is open, the work that is under it is not all gone.
+      var works = every.filter(function(r) { return r.kind === "work" }).slice(0, Math.max(otok.olderOpen ? 2 : 0, 4 - asks.length))
       l = asks.concat(works)
-      more = otok.wait.length + otok.busy.length - l.length
+      more = leftOver(every, l)
     } else {
-      if (listed) { l = otok.listRows(); most = 8 }
+      if (listed) l = otok.listRows()
       else if (before || noting) l = []
-      else if (s.k === "alert") l = otok.wait.slice().reverse().map(function(j) { return { kind: j.kind, jobs: [j], big: true } })
+      else if (s.k === "alert") l = otok.askRows({ big: true })
       else if (s.k === "limit" || s.k === "pr") l = s.jobs.map(function(j) { return { kind: j.kind, jobs: [j] } })
       else l = [{ kind: s.k, jobs: s.jobs }]
-    }
-    // A question with its answers open stays where it is: what is new comes under it, never between
-    // the mouse and its buttons.
-    if (otok.replyKey !== "" && rows.some(function(r) { return r.jobs[0].key === otok.replyKey })) {
-      var was = rows.map(function(r) { return r.jobs[0].key })
-      var pos = function(r) { var i = was.indexOf(r.jobs[0].key); return i < 0 ? was.length : i }
-      l = l.map(function(r, i) { return [pos(r), i, r] }).sort(function(a, b) { return a[0] - b[0] || a[1] - b[1] }).map(function(x) { return x[2] })
-    }
-    if (!all) {
-      more = Math.max(0, l.length - most)
-      l = l.slice(0, most)
+      l.forEach(identify)
+      var most = listed ? 8 : 3, every = l
+      if (listed || s.k === "alert") {
+        l = shape(l, s.k === "alert" && otok.olderOpen ? l.length : most)  // "Pokaži" is asked for: all of them
+        more = leftOver(every, l)
+      } else {
+        more = Math.max(0, l.length - most)
+        l = l.slice(0, most)
+      }
     }
     // The same rows with news in them stay as they are, also under the mouse.
     var f = {}
-    l.forEach(function(r) { r.id = r.kind + (r.big ? "!" : "") + r.jobs.map(function(j) { return j.key }).join(); f[r.id] = r })
+    l.forEach(function(r) { f[r.id] = r })
     if (!same || l.length !== rows.length || l.some(function(r, i) { return r.id !== win.rows[i].id })) {
       // A row that moved up under the mouse takes no click at once.
       if (rows.length && l.length && l[0].id !== rows[0].id) { otok.moved(); scroll.contentY = 0 }
@@ -142,6 +163,8 @@ PanelWindow {
     function onActiveChanged() { Qt.callLater(win.refill) }
     function onPrsChanged() { Qt.callLater(win.refill) }
     function onTypingKeyChanged() { Qt.callLater(win.refill) }
+    function onOlderOpenChanged() { Qt.callLater(win.refill) }
+    function onReplyKeyChanged() { Qt.callLater(win.refill) }
   }
   onWantedChanged: {
     if (wanted) {
@@ -420,7 +443,7 @@ PanelWindow {
           width: rowsColumn.width
           inset: Style.space(16)  // in one line with the limits, and the same in every card (Dizajner 9.12.2026.)
           otok: win.otok; live: win.up; come: win.come
-          kind: modelData.kind; big: modelData.big === true
+          kind: modelData.kind; big: modelData.big === true; older: modelData.group === true
           jobs: (win.fresh[modelData.id] || modelData).jobs
           onAskHintChanged: win.hint(rid, askHint)
           Component.onDestruction: win.hint(rid, "")

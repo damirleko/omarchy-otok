@@ -658,7 +658,7 @@ Item {
           width: parent.width
           height: asking.height
           Tile { x: Style.space(10); width: parent.width - 2 * x; height: parent.height; color: Util.alpha(view.otok.waitColor, 0.12) }
-          IslandRow { id: asking; x: Style.space(9); width: parent.width - 2 * x; otok: view.otok; live: view.live; kind: ask.modelData.kind; jobs: (view.fresh[ask.modelData.id] || ask.modelData).jobs; big: true; overview: true }
+          IslandRow { id: asking; x: Style.space(9); width: parent.width - 2 * x; otok: view.otok; live: view.live; kind: ask.modelData.kind; older: ask.modelData.group === true; jobs: (view.fresh[ask.modelData.id] || ask.modelData).jobs; big: true; overview: true }
         }
         Item { width: 1; height: Style.space(8) }
         Rule {}
