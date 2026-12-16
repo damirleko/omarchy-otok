@@ -29,7 +29,7 @@ Item {
     Glyph { visible: !!root.face && root.face.checks === "prfail"; text: "\u{F05D6}"; color: Commons.Color.urgent; font.pixelSize: Style.space(12) }
     Checks { visible: !!root.face && root.face.checks === "prwait"; live: root.live; width: Style.space(12); anchors.verticalCenter: parent.verticalCenter }
     // Who else works or asks: a circle of its own.
-    MiniFace { cut: root.cut; visible: !!root.face && !!root.face.second; d: root.face ? root.face.second : null; width: Style.space(16); anchors.verticalCenter: parent.verticalCenter }
+    MiniFace { cut: root.cut; compact: true; visible: !!root.face && !!root.face.second; d: root.face ? root.face.second : null; anchors.verticalCenter: parent.verticalCenter }
     Glyph { visible: text !== ""; font.pixelSize: Style.font.bodySmall; text: root.face && root.face.more > 0 ? "+" + root.face.more : "" }
   }
 }

@@ -13,7 +13,7 @@ Lines on stdin: "seen <key>"; "sleep" (the screen is locked: no Amp calls, Orca 
 "wake" (unlocked: look at everything at once) and "poke" (the overview opens: ask Amp at once).
 Ends when stdin closes.
 """
-import hashlib, json, os, re, select, shutil, subprocess, sys, time, unicodedata
+import difflib, hashlib, json, os, re, select, shutil, subprocess, sys, time, unicodedata
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime
 
@@ -167,6 +167,9 @@ PERM_TOOLS = {"Bash": ("bash", "Želi pokrenuti naredbu", {"command", "descripti
               "Write": ("write", "Želi zapisati datoteku", {"file_path", "content"})}
 PERM_OTHER, PERM_LONG = "Ovo otvori u Claudeu", "Naredba je preduga za otok"
 PERM_SHOWN = 2000  # characters kept of what is too long: only a start of it is shown
+PERM_BIG, PERM_MIDDLE = 8000, 400  # a change of a file is measured only up to this many characters, and (past what both texts share at the ends) this many lines
+PERM_SIGN = 2  # columns of the row of a change that its kind takes (Service.qml draws the sign there)
+PERM_KEEP, PERM_SKIP = 1, 3  # unchanged rows kept next to a change; so many or more unchanged rows may be left out, with a mark
 INVISIBLE = {0x115F, 0x1160, 0x2800, 0x3164, 0xFFA0}  # look like nothing but are not marks of the kinds below
 
 
@@ -185,20 +188,20 @@ def count_lines(text):
     return text.count("\n") + (1 if text and not text.endswith("\n") else 0)
 
 
-def perm_rows(text):
-    """The rows the card draws, so that what is seen is exactly the text: real lines are cut at PERM_COLS columns, only
+def perm_rows(text, cols=PERM_COLS):
+    """The rows the card draws, so that what is seen is exactly the text: real lines are cut at `cols` columns, only
     between two characters that are not spaces, and a cut row ends in PERM_MORE. None when that cannot be done:
     a space or other blank at the end of a line or of the text, the mark itself in the text, a stretch with no place to cut.
     Joined with \n, and with each PERM_MORE and the \n after it taken out, the rows give the text back."""
     if PERM_MORE in text or text != text.rstrip() or any(l != l.rstrip() for l in text.split("\n")):
         return None
     wide = lambda c: 2 if unicodedata.east_asian_width(c) in "WF" else 1
-    cap, rows = PERM_COLS - wide(PERM_MORE), []
+    cap, rows = cols - wide(PERM_MORE), []
     for line in text.split("\n"):
         i, n = 0, len(line)
         while True:
             w = p = j = 0  # columns up to j; p: the longest cut that leaves room for the mark
-            while j < n - i and w + wide(line[i + j]) <= PERM_COLS:
+            while j < n - i and w + wide(line[i + j]) <= cols:
                 w += wide(line[i + j])
                 j += 1
                 if w <= cap:
@@ -215,6 +218,60 @@ def perm_rows(text):
             if len(rows) > PERM_LINES:
                 return rows  # more than the card has: the caller calls it too long, no need to measure the rest
     return rows
+
+
+def rows_word(n):
+    return "%d %s" % (n, "nepromijenjen redak" if n % 10 == 1 and n % 100 != 11 else "nepromijenjena retka" if 2 <= n % 10 <= 4 and not 12 <= n % 100 <= 14 else "nepromijenjenih redaka")
+
+
+def perm_diff(old, new):
+    """The change of an Edit as the rows of the card: ([{"k": kind, "t": text}], lines that come, lines that go), or why it cannot be shown whole ("other", "long").
+    kind: "-" goes, "+" comes, " " stays, "…" is a mark for unchanged rows left out (its text says how many). A long line is cut as in perm_rows
+    (PERM_SIGN columns narrower); all rows of a line have its kind. Only what is shown is looked at twice; the size is capped before anything is compared."""
+    if old == new:
+        return "other"
+    if len(old) + len(new) > PERM_BIG:
+        return "long"
+    a, b = (old.split("\n") if old else []), (new.split("\n") if new else [])
+    cut = lambda line: perm_rows(line, PERM_COLS - PERM_SIGN)
+    if any(cut(l) is None for l in a + b):
+        return "other"  # a blank at the end of a line, the mark itself, nowhere to cut
+    head = 0
+    while head < min(len(a), len(b)) and a[head] == b[head]:
+        head += 1
+    tail = 0
+    while tail < min(len(a), len(b)) - head and a[-1 - tail] == b[-1 - tail]:
+        tail += 1
+    mid_a, mid_b = a[head:len(a) - tail], b[head:len(b) - tail]
+    if len(mid_a) + len(mid_b) > PERM_MIDDLE:
+        return "long"
+    parts = [("=", a[:head])]
+    for op, i1, i2, j1, j2 in difflib.SequenceMatcher(None, mid_a, mid_b, autojunk=False).get_opcodes():
+        if op == "equal":
+            parts.append(("=", mid_a[i1:i2]))
+        else:
+            parts += [("-", mid_a[i1:i2]), ("+", mid_b[j1:j2])]
+    parts.append(("=", a[len(a) - tail:]))
+    out, plus, minus = [], 0, 0
+    for n, (kind, lines) in enumerate(parts):
+        if not lines:
+            continue
+        if kind == "=":
+            before = PERM_KEEP if any(k != "=" and l for k, l in parts[:n]) else 0
+            after = PERM_KEEP if any(k != "=" and l for k, l in parts[n + 1:]) else 0
+            skip = len(lines) - before - after
+            if skip >= PERM_SKIP:
+                lines = lines[:before] + [None] + lines[len(lines) - after:]
+        else:
+            plus, minus = plus + (kind == "+") * len(lines), minus + (kind == "-") * len(lines)
+        for line in lines:
+            if line is None:
+                out.append({"k": "…", "t": rows_word(skip)})
+            else:
+                out += [{"k": " " if kind == "=" else kind, "t": r} for r in cut(line)]
+            if len(out) > PERM_LINES:
+                return "long"
+    return out, plus, minus
 
 
 def file_lines(path):
@@ -249,8 +306,6 @@ def perm_view(tool, given):
         if kind == "edit":
             old, new = given.get("old_string"), given.get("new_string")
             ok = ok and isinstance(old, str) and isinstance(new, str) and not given.get("replace_all")
-            if ok:
-                lines = "+%d" % count_lines(new) + (" −%d" % count_lines(old) if old else "")
         else:
             content, was = given.get("content"), file_lines(text)
             ok = ok and isinstance(content, str) and was is not None
@@ -258,16 +313,29 @@ def perm_view(tool, given):
                 lines = "+%d" % count_lines(content) + (" −%d" % was if was else "")
     if not isinstance(text, str) or perm_hidden(text, kind == "bash"):
         text, ok = "", False  # it cannot be shown as it is
-    why, rows = "" if ok else "other", []
+    why, rows, diff = "" if ok else "other", [], []
     if ok:
         rows = perm_rows(text)
         if rows is None:
             ok, why, rows = False, "other", []
         elif len(rows) > PERM_LINES:
             ok, why, rows = False, "long", []
+    if ok and kind == "write":
+        ok, why, rows = False, "other", []  # the content is not on the card, so it is Claude who is answered: path and "+N" only
+    if ok and kind == "edit":
+        if perm_hidden(old, True) or perm_hidden(new, True):
+            shown = "other"
+        else:
+            shown = perm_diff(old, new)
+        if isinstance(shown, str):
+            ok, why, rows = False, shown, []
+        elif len(rows) + len(shown[0]) > PERM_LINES:
+            ok, why, rows = False, "long", []  # the path and the change share the rows of the card
+        else:
+            diff, lines = shown[0], " ".join(x for x in ("+%d" % shown[1] if shown[1] else "", "−%d" % shown[2] if shown[2] else "") if x)
     if len(text) > PERM_SHOWN:
         text = text[:PERM_SHOWN]
-    return question, {"kind": kind, "text": text, "rows": rows, "lines": lines, "fits": ok, "why": why, "limit": PERM_LINES, "long": PERM_LONG if kind == "bash" else PERM_OTHER}
+    return question, {"kind": kind, "text": text, "rows": rows, "diff": diff, "lines": lines, "fits": ok, "why": why, "limit": PERM_LINES, "long": PERM_LONG if kind == "bash" else PERM_OTHER}
 
 
 def chat_said(chat):

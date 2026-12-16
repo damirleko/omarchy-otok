@@ -434,21 +434,23 @@ Item {
     onTriggered: root.minute = Date.now()
   }
   property int turn: 0
-  // Two who work or ask are both there as circles, so they do not change places.
-  Timer { interval: 8000; repeat: true; running: root.lines.list.length > (root.lines.k === "work" || root.lines.k === "wait" ? 2 : 1) && !root.covered && !root.wide; onTriggered: root.turn++ }
-  // The one in the second circle: the next of those the lines are of, or else somebody who works.
-  function second(l, n) {
-    if (l.k !== "work" && l.k !== "wait") return null
-    if (l.list.length > 1) return l.list[(n + 1) % l.list.length]
-    var j = busy.find(function(b) { return b.key !== l.list[0].job.key })
-    return j ? person(j) : null
+  // Who is hidden in the number takes a turn too; two who are both there do not change places, and a permission holds the place (face.rotates).
+  Timer { interval: 8000; repeat: true; running: root.face.rotates && !root.covered && !root.wide; onTriggered: root.turn++ }
+  // The same face is the same tool (otok 1.62.0): Claude in the terminal, in Claude Desktop and "Claude Code" are one; Amp is one;
+  // an Orca bot with its picture is its own, and so is a worker of it.
+  function tool(j) {
+    return j.avatar ? "bot:" + j.avatar + (j.worker === true ? ":worker" : "")
+      : j.app === "amp" ? "amp" : j.app === "claude" || j.app === "terminal" || j.name === "Claude Code" ? "claude" : "app:" + (j.app || j.name || "")
   }
+  readonly property bool permWaits: wait.some(function(j) { return !!j.perm })
   function minutes(since) {
     return duration(Math.max(60000, minute - since))
   }
   function person(j, more) {
     var tone = j.kind === "need" ? attention : j.kind === "error" ? Commons.Color.urgent : minute - j.since > longMs ? Commons.Color.warning : Commons.Color.accent
-    var l = Object.assign({ id: j.key, job: j, icon: "face", avatar: j.avatar, worker: j.worker === true, name: j.name, tone: tone, appIcon: appIcon(j) }, more)
+    var t = tool(j)
+    var l = Object.assign({ id: j.key, job: j, icon: "face", avatar: j.avatar, worker: j.worker === true, name: j.name, tone: tone, appIcon: appIcon(j),
+      tool: t, sign: t === "claude" || t === "amp" ? t : "" }, more)
     if (l.text === undefined) l.text = startText(j, Math.max(12, 32 - l.name.length))
     return l
   }
@@ -457,15 +459,17 @@ Item {
   readonly property var lines: {
     var pr = prs[0]
     var by = busy.slice().sort(function(a, b) { return a.since - b.since || (a.key < b.key ? -1 : 1) })
+    // list: who takes turns on the left; rest: who else works or asks, who may be beside them and who is only in the number.
     if (wait.length) return { k: "wait", alarm: wait[wait.length - 1].key, more: wait.length - 1 + by.length, time: "",
-      list: wait.slice().reverse().map(function(j) { return person(j, { text: question(j) }) }) }
+      list: wait.slice().reverse().map(function(j) { return person(j, { text: question(j) }) }), rest: by.map(function(j) { return person(j) }) }
     if (pr && pr.kind === "prfail") return { k: "pr", alarm: pr.key, more: prs.length - 1 + by.length, time: "",
-      list: [{ id: pr.key, job: pr, icon: "failed", name: prName(pr), text: "" }] }
-    if (pinned) return { k: "work", alarm: "", more: by.length - 1, time: minutes(pinned.since), list: [person(pinned, { pin: true })] }
+      list: [{ id: pr.key, job: pr, icon: "failed", name: prName(pr), text: "" }], rest: [] }
+    if (pinned) return { k: "work", alarm: "", more: by.length - 1, time: minutes(pinned.since), list: [person(pinned, { pin: true })],
+      rest: by.filter(function(j) { return j.key !== pinned.key }).map(function(j) { return person(j) }) }
     if (by.length) return { k: "work", alarm: "", more: by.length - 1, time: by.length > 1 ? "" : minutes(by[0].since),
-      list: by.map(function(j) { return person(j) }) }
-    if (pr) return { k: "pr", alarm: "", more: prs.length - 1, time: minutes(pr.since), list: [{ id: pr.key, job: pr, icon: "checks", name: prName(pr), text: "" }] }
-    return { k: "idle", alarm: "", more: 0, time: "", list: [{ id: "idle", icon: "", name: "", text: "" }] }
+      list: by.map(function(j) { return person(j) }), rest: [] }
+    if (pr) return { k: "pr", alarm: "", more: prs.length - 1, time: minutes(pr.since), list: [{ id: pr.key, job: pr, icon: "checks", name: prName(pr), text: "" }], rest: [] }
+    return { k: "idle", alarm: "", more: 0, time: "", list: [{ id: "idle", icon: "", name: "", text: "" }], rest: [] }
   }
   readonly property string leads: lines.k + lines.alarm
   onLeadsChanged: turn = 0
@@ -476,7 +480,7 @@ Item {
     if (shown || covered || calendar || filming || dropping) return  // the calendar hangs from the clock, which must not move then
     var at = lines.list.findIndex(function(l) { return events.some(function(e) { return l.id === e.job.key }) })
     if (at < 0) return
-    turn = at
+    turn = permWaits ? 0 : at  // a permission holds the place
     live = true
     calm.restart()
   }
@@ -523,15 +527,30 @@ Item {
     if (l.k === "wait") return { kind: "ask", tone: attention }
     return { kind: "work", tone: line.tone || Commons.Color.warning }
   }
+  // One icon for each tool: on the left who is next, beside it the first of ANOTHER tool (from those who wait or work, in that order),
+  // and the rest only in the number, which counts everybody who waits or works but those two. (otok 1.62.0)
   readonly property var face: {
     var l = lines
     // Whoever just finished takes the first place, unless somebody needs Damir or a pull request failed.
     var last = l.k === "idle" ? ended : ended && ended.nudge && l.alarm === "" ? ended : null
-    // Who works moves to the second circle; the line it replaced is one more of the rest.
-    var other = last ? (l.k === "work" ? l.list[turn % l.list.length] : null) : second(l, turn)
-    var shift = last && l.k !== "idle" ? 1 : 0
-    var line = last || l.list[turn % l.list.length], beat = rhythm(l, line, last)
-    return { line: line, second: other, idle: l.k === "idle" && !last, time: shift ? "" : l.time, more: l.more + shift - (other ? 1 : 0),
+    var pool = l.list.concat(l.rest), turns = l.list.length, line, other = null, rotates = false
+    if (l.k !== "work" && l.k !== "wait") {
+      line = last || l.list[turn % turns]
+    } else if (last) {
+      // Who works, but not the tool of who finished: one after the other.
+      var others = pool.filter(function(p) { return p.tool !== last.tool })
+      line = last
+      other = others.length ? others[turn % others.length] : null
+      rotates = others.length > 1
+      pool = pool.concat([last])
+    } else {
+      line = l.list[turn % turns]
+      other = pool.find(function(p) { return p.tool !== line.tool }) || null
+      rotates = turns > 1 + (other && l.list.indexOf(other) >= 0 ? 1 : 0)
+    }
+    var shift = last && l.k !== "idle" ? 1 : 0, beat = rhythm(l, line, last)
+    var more = l.k === "work" || l.k === "wait" ? pool.length - 1 - (other ? 1 : 0) : l.more + shift
+    return { line: line, second: other, idle: l.k === "idle" && !last, time: shift ? "" : l.time, more: more, rotates: rotates && !permWaits,
       rhythm: beat.kind, rhythmTone: beat.tone,
       checks: l.k === "pr" || !prs.length ? "" : prs[0].kind }
   }
@@ -552,6 +571,7 @@ Item {
     noteOn = shown && isNoteKind(shown.k) ? shown.jobs[0] : null  // not isNote: its binding may lag here
     if (left && !(noteOn && noteOn.key === left.key)) { if (noteStays(left)) noteBack(left); else quietLet(left.notes) }  // a summary lets go of all it counted
     if (shown) { filmBack(); dropAbort(); useBack(); if (!looking) { live = false; calm.stop() }; return }
+    olderOpen = false  // a closed card or overview opens again with the group shut
     if (ended) rest.restart()
     looking = onMini = opening = hovered = false
     lookJob = null
@@ -782,7 +802,8 @@ Item {
   function popAnswers() {
     if (!shown || shown.k !== "alert" || typingKey !== "" || replyKey !== "") return
     var mine = shown.jobs.map(function(j) { return j.key })
-    var job = wait.slice().reverse().find(function(j) { return !!j.to && !j.perm && (j.options || []).length > 0 && mine.indexOf(j.key) >= 0 })
+    var hidden = grouped()
+    var job = wait.slice().reverse().find(function(j) { return !!j.to && !j.perm && (j.options || []).length > 0 && mine.indexOf(j.key) >= 0 && hidden.indexOf(j) < 0 })
     if (!job || job.key === poppedKey) return
     poppedKey = job.key
     startReply(job)
@@ -800,10 +821,22 @@ Item {
     if (!j.perm) return true
     if (!j.to || j.perm.fits !== true || (j.options || []).join("|") !== permOptions.join("|")) return false
     // Python cut the rows; here none may wrap again, at the narrowest, or what is seen is not what is allowed.
-    var rows = j.perm.rows
-    if (!Array.isArray(rows) || rows.length < 1 || rows.length > j.perm.limit) return false
-    permProbe.text = rows.join("\n")
-    return permProbe.text.trim() !== "" && permProbe.lineCount === rows.length
+    var rows = j.perm.rows, diff = j.perm.diff === undefined ? [] : j.perm.diff
+    if (!Array.isArray(rows) || rows.length < 1 || !Array.isArray(diff)) return false
+    // A change of a file is its path and the rows of the change together, and nothing else carries a change.
+    if ((j.perm.kind === "edit") !== (diff.length > 0) || rows.length + diff.length > j.perm.limit) return false
+    var drawn = diff.map(permRow)
+    if (drawn.indexOf(null) >= 0) return false
+    permProbe.text = rows.concat(drawn).join("\n")
+    return permProbe.text.trim() !== "" && permProbe.lineCount === rows.length + drawn.length
+  }
+  // Control, line-breaking, invisible and direction characters: a row is one line of what can be seen.
+  readonly property var permHidden: /[\u0000-\u001f\u007f-\u009f\u00ad\u061c\u180e\u200b-\u200f\u2028-\u202e\u2060-\u206f\ufeff\ufff9-\ufffb]/
+  readonly property var permSigns: ({ "-": "−", "+": "+", " ": " ", "…": "⋯" })
+  // A row of a change as it is drawn: its sign in the first column, a space, then its text; null for what is not exactly that.
+  function permRow(r) {
+    if (!r || typeof r !== "object" || Object.keys(r).sort().join() !== "k,t" || typeof r.k !== "string" || typeof r.t !== "string") return null
+    return !permSigns.hasOwnProperty(r.k) || permHidden.test(r.t) ? null : permSigns[r.k] + " " + r.t
   }
   // What does not fit is only opened in Claude: no answer is left on it, for the buttons, keys or IPC.
   function vetPerm(j) {
@@ -840,7 +873,10 @@ Item {
   property var snoozed: ({})  // key -> when it comes back
   function applyWait() {
     var t = Date.now(), s = snoozed
-    root.wait = rawWait.filter(function(j) { return !(s[j.key] > t) }).map(vetPerm)
+    var kept = rawWait.filter(function(j) { return !(s[j.key] > t) }).map(vetPerm)
+    // A permission is at the end, where everything reads the newest first: the first one in the card, the overview and the pill.
+    root.wait = kept.filter(function(j) { return !j.perm }).concat(kept.filter(function(j) { return !!j.perm }))
+    if (olderOpen && !grouped(t).length) olderOpen = false
     if (typingKey !== "" && typingKey !== "jot" && !ofDone(typingKey) && !root.wait.some(function(j) { return j.key === root.typingKey })) stopTyping()
     if (replyKey !== "" && !root.wait.some(function(j) { return j.key === root.replyKey })) replyKey = ""
     closeEmpty()
@@ -875,6 +911,51 @@ Item {
     snoozed = s
     applyWait()
   }
+  // ---- older questions in one row (otok 1.62.0): only a view; wait, the numbers, the sound and the notifications stay as they are
+
+  readonly property int olderMs: 60 * 60000
+  property bool olderOpen: false  // "Pokaži": each of them has its own row again
+  property var olderKeys: []  // who was in the group when it was opened: an answer opened in it does not take it apart
+  // While an answer is open the group is as it was: no new one forms, no one joins (the rows above it would move).
+  property var groupFrozen: null
+  onReplyKeyChanged: { groupFrozen = null; if (replyKey !== "") groupFrozen = grouped().map(function(j) { return j.key }) }
+  onOlderOpenChanged: { olderKeys = []; if (olderOpen) olderKeys = grouped().map(function(j) { return j.key }) }
+  // What Damir has open, writes in, sends or looks at is never taken into a group in the middle of it.
+  function inHand(j) {
+    return j.key === replyKey || j.key === typingKey || !!replies[j.key] || (!!peekJob && peekJob.key === j.key) || (looking && !!lookJob && lookJob.key === j.key)
+  }
+  // Questions (not errors, not permissions) that wait more than an hour, when there are two or more of them and something fresher waits.
+  // Newest first, like wait.
+  function grouped(at) {
+    var t = at || Date.now()
+    var old = wait.slice().reverse().filter(function(j) { return j.kind === "need" && !j.perm && t - j.since > olderMs && (!inHand(j) || (olderOpen && olderKeys.indexOf(j.key) >= 0)) })
+    if (groupFrozen) old = old.filter(function(j) { return groupFrozen.indexOf(j.key) >= 0 })
+    if (old.length < 2) return []
+    var newest = Math.max.apply(null, old.map(function(j) { return j.since }))
+    return wait.some(function(j) { return old.indexOf(j) < 0 && j.since > newest }) ? old : []
+  }
+  // The rows of what waits, newest first, a permission first: each with its job; the older questions in one row at the end, with `group`.
+  // `extra` is what the row of the card (big) or the overview is given besides.
+  function askRows(extra, at) {
+    var old = grouped(at)
+    var rows = wait.slice().reverse().filter(function(j) { return old.indexOf(j) < 0 }).map(function(j) { return Object.assign({ kind: j.kind, jobs: [j] }, extra) })
+    if (!old.length) return rows
+    rows.push(Object.assign({ kind: "need", jobs: old, group: true }, extra))
+    return olderOpen ? rows.concat(old.map(function(j) { return Object.assign({ kind: j.kind, jobs: [j] }, extra) })) : rows
+  }
+  function olderTitle(jobs) { return jobs.length + " " + plural(jobs.length, "starije pitanje", "starija pitanja", "starijih pitanja") }
+  // "najstarije prije 3 h": whole hours (days from 24), so that the line stays short beside its button.
+  function olderLine(jobs, at) {
+    var first = Math.min.apply(null, jobs.map(function(j) { return j.since }))
+    var h = Math.floor(Math.max(0, (at || Date.now()) - first) / 3600000)
+    return names(jobs) + " · najstarije prije " + (h < 24 ? h + " h" : Math.floor(h / 24) + " d")
+  }
+  // One face for each tool, so that a group does not draw the same icon over itself.
+  function toolFaces(jobs) {
+    var seen = {}
+    return jobs.filter(function(j) { var t = tool(j); return seen[t] ? false : (seen[t] = true) }).slice(0, 3)
+  }
+
   // Clears every question and error at once; the list stays open on who works.
   function settleAll() {
     var all = wait.slice()
@@ -1055,7 +1136,7 @@ Item {
     nextAsk()
   }
   function nextAsk() {
-    var j = wait.slice(-2).reverse().find(function(j) { return !!j.to })
+    var j = askRows({}).slice(0, 2).filter(function(r) { return !r.group }).map(function(r) { return r.jobs[0] }).find(function(j) { return !!j.to })
     if (j) startReply(j)
   }
   // Number n of what the question offers; the one after the answers is for his own words.
@@ -1163,7 +1244,7 @@ Item {
     return rows
   }
   function allRows() {
-    return wait.slice().reverse().map(function(j) { return { kind: j.kind, jobs: [j] } })
+    return askRows({})
       .concat(prs.map(function(j) { return { kind: j.kind, jobs: [j] } }))
       .concat(busy.map(function(j) { return { kind: "work", jobs: [j] } }))
   }

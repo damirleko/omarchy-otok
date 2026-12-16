@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Claude Code hook (PermissionRequest): lets Damir answer Claude's question (AskUserQuestion), or allow or
-refuse a command or a change of a file (Bash, Edit, Write), from the island as well. Claude shows its own
+refuse a command or a change of a file (Bash, Edit), from the island as well. Writing a whole file (Write) is only
+shown (its path and how many lines): its content is not, so Claude alone is answered. Claude shows its own
 dialog meanwhile; the first answer counts.
 
 It never decides by itself: without an answer it ends silently. A permission is decided only by the exact

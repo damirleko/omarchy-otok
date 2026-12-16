@@ -149,7 +149,7 @@ SID2 = "99999999-2222-3333-4444-555555555555"
 
 
 class Permission(Base):
-    """Claude asks for permission (Bash, Edit, Write): only the exact words of the two buttons decide."""
+    """Claude asks for permission (Bash, Edit; Write is only shown): only the exact words of the two buttons decide."""
 
     def test_allow_and_deny_are_exact(self):
         p = self.bash()
@@ -171,7 +171,7 @@ class Permission(Base):
         self.silent(p)
 
     def test_edit_and_write_say_path_and_lines(self):
-        p = self.hook(tool="Edit", given={"file_path": "/p/a.py", "old_string": "a\nb\nc", "new_string": "x\ny\n"})
+        p = self.hook(tool="Edit", given={"file_path": "/p/a.py", "old_string": "a\nb\nc", "new_string": "x\ny"})
         a = self.asked()
         self.assertEqual((a["question"], a["perm"]["kind"], a["perm"]["text"], a["perm"]["lines"]), ("Želi urediti datoteku", "edit", "/p/a.py", "+2 −3"))
         self.decided(p, a["id"], "Dopusti jednom", ALLOW)
@@ -180,12 +180,20 @@ class Permission(Base):
             f.write("1\n2\n3\n4")
         p = self.hook(tool="Write", given={"file_path": old, "content": "a\n" * 12})
         a = self.asked()
-        self.assertEqual((a["question"], a["perm"]["kind"], a["perm"]["lines"]), ("Želi zapisati datoteku", "write", "+12 −4"))
-        self.decided(p, a["id"], "Odbij", DENY)
+        self.assertEqual((a["question"], a["perm"]["kind"], a["perm"]["lines"], a["perm"]["text"]), ("Želi zapisati datoteku", "write", "+12 −4", old))
+        os.remove(self.file)
+        self.silent(p)
         p = self.hook(tool="Write", given={"file_path": "/nova/datoteka.txt", "content": "x"})
         self.assertEqual(self.asked()["perm"]["lines"], "+1")
         os.remove(self.file)
         self.silent(p)
+
+    def test_write_never_has_a_button_and_the_island_decides_nothing(self):
+        for content in ("x", "kratko\nobično\n", ""):
+            a = self.unfit("Write", {"file_path": "/p/nova.txt", "content": content}, "other", reply=True)
+            self.assertEqual((a["question"], a["perm"]["kind"], a["perm"]["long"], a["perm"]["rows"]), ("Želi zapisati datoteku", "write", "Ovo otvori u Claudeu", []))
+        v = w.perm_view("Write", {"file_path": "/p/nova.txt", "content": "x"})[1]
+        self.assertEqual((v["fits"], v["why"], v["lines"], v["text"]), (False, "other", "+1", "/p/nova.txt"))
 
     def unfit(self, tool, given, why, reply=False):
         p = self.hook(tool=tool, given=given)
@@ -499,14 +507,14 @@ class Rows(unittest.TestCase):
 
     def test_paths_are_cut_the_same_way(self):
         path = "/home/damir/" + "d" * 50 + "/file.py"
-        v = w.perm_view("Write", {"file_path": path, "content": "x"})[1]
+        v = w.perm_view("Edit", {"file_path": path, "old_string": "a", "new_string": "b"})[1]
         self.assertEqual((v["fits"], back(v["rows"])), (True, path))
         self.assertTrue(all(len(r) <= w.PERM_COLS for r in v["rows"]))
 
     def test_writing_that_runs_right_to_left_never_fits(self):
         for ch in ("א", "ا", "١"):  # R, AL, AN
             self.assertEqual(self.view("echo " + ch)["fits"], False, hex(ord(ch)))
-            self.assertEqual(w.perm_view("Write", {"file_path": "/p/" + ch, "content": "x"})[1]["fits"], False, hex(ord(ch)))
+            self.assertEqual(w.perm_view("Edit", {"file_path": "/p/" + ch, "old_string": "a", "new_string": "b"})[1]["fits"], False, hex(ord(ch)))
         self.assertTrue(self.view("echo čćžšđ é ü")["fits"])
 
     def test_random_commands_come_back_exactly_and_never_collide(self):
@@ -533,3 +541,139 @@ class Rows(unittest.TestCase):
         self.assertEqual((v["fits"], v["lines"]), (True, "Radi u pozadini"))
         self.assertEqual(self.view("sleep 5", timeout=5000, run_in_background=False)["lines"], "")
         self.assertEqual(self.view("sleep 5", run_in_background="yes")["fits"], False)
+
+
+def unsee(diff):
+    """The two texts a diff says, with its cut rows joined; None as soon as a row is a mark for what was left out."""
+    old, new, buf = [], [], ""
+    for r in diff:
+        if r["k"] not in ("-", "+", " "):
+            return None
+        more = r["t"].endswith(w.PERM_MORE)
+        buf += r["t"][:-1] if more else r["t"]
+        if more:
+            continue
+        if r["k"] in (" ", "-"):
+            old.append(buf)
+        if r["k"] in (" ", "+"):
+            new.append(buf)
+        buf = ""
+    return "\n".join(old), "\n".join(new)
+
+
+class Diff(unittest.TestCase):
+    """The change of a file on the card (1.62.0): what goes (red), what comes (green), what stays; whole, or no answer from the island."""
+
+    def view(self, old, new, path="/p/a.py", **more):
+        return w.perm_view("Edit", dict({"file_path": path, "old_string": old, "new_string": new}, **more))[1]
+
+    def kinds(self, v):
+        return [(r["k"], r["t"]) for r in v["diff"]]
+
+    def test_what_goes_and_what_comes_are_said_by_the_row(self):
+        v = self.view("if ($a > 0) {", "if ($a > 0 && !$b) {\n    check();")
+        self.assertEqual((v["fits"], v["rows"], v["lines"]), (True, ["/p/a.py"], "+2 −1"))
+        self.assertEqual(v["diff"], [{"k": "-", "t": "if ($a > 0) {"}, {"k": "+", "t": "if ($a > 0 && !$b) {"}, {"k": "+", "t": "    check();"}])
+
+    def test_unchanged_rows_stay_between_without_a_sign_of_change(self):
+        v = self.view("a\nb\nc", "a\nB\nc")
+        self.assertEqual(self.kinds(v), [(" ", "a"), ("-", "b"), ("+", "B"), (" ", "c")])
+        self.assertEqual(v["lines"], "+1 −1")
+        self.assertEqual(self.view("a", "a\nb")["lines"], "+1")
+        self.assertEqual(self.view("a\nb", "a")["lines"], "−1")
+
+    def test_the_sign_is_data_not_the_text(self):
+        # A line that itself starts with + or − is only its text; the kind of the row is what the card draws.
+        v = self.view("+ a\n− b\n- c", "+ a\n− b\n- d")
+        self.assertEqual(self.kinds(v), [(" ", "+ a"), (" ", "− b"), ("-", "- c"), ("+", "- d")])
+        self.assertEqual(self.kinds(self.view("x", "+ x")), [("-", "x"), ("+", "+ x")])
+        self.assertNotEqual(self.view("a\n+ b", "a\nc")["diff"], self.view("a\n  b", "a\nc")["diff"])
+
+    def test_only_what_is_whole_has_an_answer(self):
+        for old, new, why in (("a ", "a", "other"), ("a", "a ", "other"), ("a\nb ", "a\nc", "other"), ("a\tb", "a b", "other"), ("a\r\nb", "a\nb", "other"),
+                              ("a", "a\x1b[0m", "other"), ("a", "\u202eb", "other"), ("a", "b\u200bc", "other"), ("a", "b\u00a0c", "other"),
+                              ("a", "a", "other"), ("x ↩", "y", "other"), ("a", "א", "other"), ("a", "é", "")):
+            v = self.view(old, new)
+            self.assertEqual((v["fits"], v["why"]), (not why, why), repr((old, new)))
+            if why:
+                self.assertEqual((v["rows"], v["diff"]), ([], []), "nothing of it is offered")
+
+    def test_a_change_of_the_end_of_the_text_is_not_nothing(self):
+        v = self.view("a", "a\n")
+        self.assertEqual(self.kinds(v), [(" ", "a"), ("+", "")], "an empty line that comes is a row")
+        self.assertEqual(v["lines"], "+1")
+        self.assertEqual(self.view("a\n", "a")["diff"][-1], {"k": "-", "t": ""})
+
+    def test_replace_all_has_no_answer(self):
+        v = self.view("a", "b", replace_all=True)
+        self.assertEqual((v["fits"], v["diff"]), (False, []))
+        self.assertTrue(self.view("a", "b", replace_all=False)["fits"])
+
+    def test_path_and_change_share_the_rows_the_card_has(self):
+        rows = w.PERM_LINES - 1
+        self.assertTrue(self.view("a", "\n".join("n%d" % i for i in range(rows - 1)))["fits"], "one row of path, one that goes, the rest comes")
+        v = self.view("a", "\n".join("n%d" % i for i in range(rows)))
+        self.assertEqual((v["fits"], v["why"], v["diff"]), (False, "long", []))
+        path = "/" + "d" * 50 + "/f.py"  # two rows of path
+        self.assertEqual(len(self.view("a", "b", path=path)["rows"]), 2)
+        self.assertEqual(self.view("a", "\n".join("n%d" % i for i in range(w.PERM_LINES - 2)), path=path)["fits"], False)
+
+    def test_long_lines_are_cut_and_come_back_exactly(self):
+        old, new = "x" * 100, "y" * 20 + "é" * 50
+        v = self.view(old, new)
+        self.assertTrue(v["fits"])
+        self.assertEqual(unsee(v["diff"]), (old, new))
+        self.assertEqual({r["k"] for r in v["diff"]}, {"-", "+"})
+        for r in v["diff"]:
+            self.assertLessEqual(sum(2 if unicodedata.east_asian_width(c) in "WF" else 1 for c in r["t"]), w.PERM_COLS - 2, r)
+        v = self.view("日本" * 40, "x")
+        self.assertEqual(unsee(v["diff"])[0], "日本" * 40)
+
+    def test_what_is_left_out_is_marked_and_only_what_is_unchanged(self):
+        same = ["u%d" % i for i in range(30)]
+        v = self.view("\n".join(same + ["old"] + same), "\n".join(same + ["new"] + same))
+        self.assertTrue(v["fits"])
+        self.assertEqual(self.kinds(v), [("…", "29 nepromijenjenih redaka"), (" ", "u29"), ("-", "old"), ("+", "new"), (" ", "u0"), ("…", "29 nepromijenjenih redaka")])
+        one = self.view("a\nb\nc\nd\ne", "a\nb\nX\nd\ne")
+        self.assertEqual([r["k"] for r in one["diff"]], [" ", " ", "-", "+", " ", " "], "a stretch of two rows is shown, not marked as left out")
+        for n, word in ((3, "nepromijenjena retka"), (4, "nepromijenjena retka"), (5, "nepromijenjenih redaka"), (21, "nepromijenjen redak"), (22, "nepromijenjena retka"), (25, "nepromijenjenih redaka")):
+            rows = ["r%d" % i for i in range(n + 1)]
+            v = self.view("\n".join(rows + ["a"]), "\n".join(rows + ["b"]))
+            self.assertEqual(v["diff"][0], {"k": "…", "t": "%d %s" % (n, word)}, n)
+
+    def test_hidden_marks_in_what_is_left_out_still_stop_it(self):
+        same = ["u%d" % i for i in range(30)]
+        same[5] = "u\u200b5"
+        self.assertFalse(self.view("\n".join(same + ["a"]), "\n".join(same + ["b"]))["fits"])
+        same[5] = "u5 "
+        self.assertFalse(self.view("\n".join(same + ["a"]), "\n".join(same + ["b"]))["fits"])
+
+    def test_the_shown_text_is_capped_and_is_quick(self):
+        big = "\n".join("řádek %d" % i for i in range(20000))  # 120000 characters
+        t = time.monotonic()
+        v = self.view(big, big.replace("řádek 9999", "x"))
+        self.assertLess(time.monotonic() - t, 1.0)
+        self.assertEqual((v["fits"], v["why"], v["diff"]), (False, "long", []))
+        t = time.monotonic()
+        self.view("a\n" * 3000, "b\n" * 3000)
+        self.assertLess(time.monotonic() - t, 1.0)
+        t = time.monotonic()
+        self.view("\n".join("a%d" % (i % 7) for i in range(390)), "\n".join("a%d" % (i % 5) for i in range(390)))
+        self.assertLess(time.monotonic() - t, 1.0)
+
+    def test_random_changes_come_back_exactly_when_nothing_is_left_out(self):
+        rnd = random.Random(11)
+        alphabet = ["a", "b", " ", "+", "-", "−", "é", "日", "x", "\n", "\n"]
+        fits = 0
+        for _ in range(3000):
+            old = "".join(rnd.choice(alphabet) for _ in range(rnd.randint(1, 50)))
+            new = "".join(rnd.choice(alphabet) for _ in range(rnd.randint(1, 50)))
+            v = self.view(old, new)
+            if not v["fits"]:
+                continue
+            fits += 1
+            self.assertLessEqual(len(v["rows"]) + len(v["diff"]), w.PERM_LINES)
+            seen = unsee(v["diff"])
+            if seen:
+                self.assertEqual(seen, (old, new), repr((old, new)))
+        self.assertGreater(fits, 100)
