@@ -43,12 +43,13 @@ Item {
   readonly property bool answerable: talks || (kind === "need" && !many && !!job.to)
   readonly property var options: answerable ? (job.options || []) : []
   readonly property string ask: String(job.ask || "")
+  readonly property bool askShown: ask !== "" && (big || replying)  // the whole question is under the title
   readonly property var perm: kind === "need" && !many && job.perm ? job.perm : null  // a permission: what it wants, verbatim (ask.py)
   readonly property bool replying: answerable && (otok.replyKey === to.key || busy)
   readonly property string picked: otok.picks[to.key] || ""
   readonly property bool own: went && options.indexOf(picked) < 0  // his own words
   function arrives() { return !Style.reduceMotion && Date.now() - otok.replyAt < 300 }
-  readonly property string openText: pr ? "Otvori PR" : job.app === "terminal" ? "Otvori prozor" : job.app === "amp" ? "Otvori nit" : "Otvori chat"
+  readonly property string openText: many ? "Otvori" : otok.openLabel(job, pr)  // a group is not one job
   readonly property bool typing: answerable && otok.typingKey === to.key
   readonly property string reply: otok.replies[to.key] || ""
   readonly property bool sending: reply === "sending"
@@ -142,8 +143,9 @@ Item {
       }
       Plain {
         id: line
+        objectName: "rowLine"
         // Not twice: a question of Claude is all it says.
-        visible: !row.big || row.ask === "" || !!row.job.where || row.ask.replace(/\s+/g, " ").indexOf(String(row.job.text || "").replace(/…$/, "")) !== 0
+        visible: !row.askShown || !!row.job.where || row.ask.replace(/\s+/g, " ").indexOf(String(row.job.text || "").replace(/…$/, "")) !== 0
         width: parent.width
         opacity: row.step(1)
         transform: Enter { n: 1 }
@@ -151,7 +153,7 @@ Item {
         color: row.otok.dim(0.8)
         wrapMode: Text.Wrap
         maximumLineCount: row.big && !row.overview ? 3 : 2
-        text: row.many || row.kind === "sum" ? row.otok.names(row.jobs) : row.kind === "done" && row.big ? row.otok.doneAbout(row.job) : row.big ? row.job.where || row.job.text
+        text: row.many || row.kind === "sum" ? row.otok.names(row.jobs) : row.kind === "done" && row.big ? row.otok.doneAbout(row.job) : row.big || row.askShown ? row.job.where || row.job.text
             : row.kind === "start" ? row.otok.startText(row.job, 40) : row.job.text
       }
     }
@@ -161,6 +163,7 @@ Item {
       spacing: Style.space(4)
       visible: !row.overview || row.busy
       Plain {
+        objectName: "rowAction"
         readonly property real ran: row.kind === "work" || row.kind === "prwait" ? Math.max(0, row.otok.now - row.job.since) : 0
         anchors.verticalCenter: parent.verticalCenter
         elide: Text.ElideNone
@@ -168,7 +171,7 @@ Item {
         // That it is sending or sent says the mark beside it (a ring, then a check); the eye is for looking at what failed.
         readonly property bool eye: row.kind === "error" ? !row.big : row.kind === "prfail"
         text: row.busy || row.talked ? ""
-            : row.kind === "need" ? (row.big || row.replying || row.typing ? "" : "Odgovori") : eye ? "\u{F0208}"
+            : row.kind === "need" ? (row.big || row.replying || row.typing ? "" : row.answerable ? "Odgovori" : row.openText) : eye ? "\u{F0208}"
             : row.kind === "work" || row.kind === "prwait" ? row.otok.duration(ran)
             : ""
         font.pixelSize: eye ? Style.font.title : Style.font.bodySmall
@@ -247,13 +250,16 @@ Item {
     anchors { top: top.bottom; left: parent.left; leftMargin: row.overview ? Style.space(50) : row.inset; right: parent.right; rightMargin: row.overview ? Style.space(9) : row.inset }
     spacing: Style.space(row.replying ? 4 : 6)
     Plain {
-      visible: row.ask !== "" && (row.big || row.replying)
+      id: askText
+      objectName: "rowAsk"
+      visible: row.askShown
       width: parent.width
       font.pixelSize: Style.font.subtitle
       wrapMode: Text.Wrap
       maximumLineCount: row.overview && !row.replying ? 3 : 40
       bottomPadding: Style.space(more.visible || row.replying ? 0 : 4)
       text: row.ask
+      HoverHandler { id: askHover }
     }
     // What Claude wants to run or write, verbatim: not through plain() or Markdown, so what is read is what is allowed.
     // What cannot be answered here (Service.qml has taken its answers away) only shows its start, the last line faded.
@@ -298,13 +304,14 @@ Item {
     }
     Plain {
       id: more
+      objectName: "rowSaid"
       bottomPadding: Style.space(4)
-      visible: row.big && !row.overview && row.said !== "" && row.said !== row.job.text
+      visible: row.big && !row.overview && row.kind !== "need" && row.said !== "" && row.said !== row.job.text
       width: parent.width
       font.pixelSize: Style.font.bodySmall
       color: row.otok.dim(row.ask !== "" ? 0.65 : 0.85)
       wrapMode: Text.Wrap
-      maximumLineCount: row.kind === "need" ? 40 : 14
+      maximumLineCount: 14
       text: row.said
     }
     Column {
@@ -390,7 +397,7 @@ Item {
           visible: false
           spacing: Style.space(7)
           Plain { elide: Text.ElideNone; font.pixelSize: Style.font.body; text: "\u{F0365}" }
-          Plain { elide: Text.ElideNone; font.pixelSize: Style.font.bodySmall; font.bold: true; text: "Otvori chat" }
+          Plain { elide: Text.ElideNone; font.pixelSize: Style.font.bodySmall; font.bold: true; text: "Otvori Claude" }
         }
         radius: height / 2
         color: strong ? (mainMouse.containsMouse ? Qt.lighter(row.tint, 1.15) : row.tint) : Util.alpha(Commons.Color.popups.text, mainMouse.containsMouse ? 0.16 : 0.09)
@@ -447,4 +454,7 @@ Item {
       text: "Nije poslano: " + row.reply
     }
   }
+  // What a question's job said (Amp's description, for one) is not drawn for good: while the mouse is on the question
+  // the island draws it in a bubble under the card (Island.qml), and this only tells which words.
+  readonly property string askHint: live && askHover.hovered && big && !overview && kind === "need" && said !== job.text ? said : ""
 }

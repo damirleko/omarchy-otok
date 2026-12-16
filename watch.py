@@ -627,7 +627,7 @@ def read_sessions(files, now):
         if status not in ("busy", "waiting"):
             idle.add(key)
             continue
-        job = {"app": "claude" if desktop else "terminal", "name": "Claude Desktop" if desktop else "Claude Work", "avatar": "",
+        job = {"app": "claude" if desktop else "terminal", "name": "Claude", "avatar": "",
                "bot": "", "selector": "", "chat": str(d.get("hostSessionId") or ""), "key": key, "since": at,
                "text": clip(d.get("name") or os.path.basename(str(d.get("cwd") or ""))),
                "pids": [] if desktop else parents(pid), "tx": transcript(d)}
@@ -957,10 +957,13 @@ def load_seen():
         return []
 
 
+OLD_NAMES = ("Claude Work", "Claude Desktop")  # what steps saved before 1.61.1 call Claude
+
+
 def load_done():
     try:
         with open(DONE) as f:
-            return [j for j in json.load(f) if isinstance(j, dict) and all(isinstance(j.get(k), t) for k, t in
+            return [dict(j, name="Claude") if j["name"] in OLD_NAMES else j for j in json.load(f) if isinstance(j, dict) and all(isinstance(j.get(k), t) for k, t in
                     (("at", int), ("ms", int), ("name", str), ("text", str)))][:DONE_KEPT]
     except Exception:
         return []
@@ -983,7 +986,8 @@ def add_done(done, job, now):
         return done
     day = time.localtime(now / 1000)[:3]
     done = [j for j in done if time.localtime(j["at"] / 1000)[:3] == day]
-    same = next((j for j in done if (j["name"], j["text"]) == (job["name"], text)), None)
+    # Not by name alone: the terminal and the desktop are both "Claude".
+    same = next((j for j in done if (j["name"], j["text"]) == (job["name"], text) and j.get("app") in (None, job.get("app"))), None)
     new = {k: job.get(k) for k in ("key", "app", "name", "avatar", "bot", "chat", "selector", "pids")}
     said = plain(job.get("said"), DONE_SAID) or (same or {}).get("said", "")  # the newer reply, else the older
     new.update(text=text, at=now, ms=job.get("ms", 0) + (same["ms"] if same else 0), said=said)

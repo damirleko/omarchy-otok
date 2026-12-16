@@ -52,7 +52,7 @@ Item {
     return Object.assign({ kind: "bash", text: text, rows: String(text).split("\n"), lines: "", fits: true, why: "", limit: 8, long: "Naredba je preduga za otok", id: "i1" }, over || {})
   }
   function job(p, over) {
-    return Object.assign({ key: "cc:s1:100:" + p.id, kind: "need", app: "terminal", name: "Claude Work", avatar: "", text: "h-102 ostatak palete",
+    return Object.assign({ key: "cc:s1:100:" + p.id, kind: "need", app: "terminal", name: "Claude", avatar: "", text: "h-102 ostatak palete",
       where: "h-102 ostatak palete", ask: "Želi pokrenuti naredbu", perm: p, to: "ask:" + p.id, options: ["Dopusti jednom", "Odbij"], notes: [], best: -1,
       said: "", since: Date.now(), pids: [], tx: "" }, over || {})
   }
