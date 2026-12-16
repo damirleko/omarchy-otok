@@ -40,11 +40,13 @@ Item {
     y: Style.space(16)
     spacing: -Style.space(12)
     Repeater {
+      id: noteFaces
       model: card.sum ? card.group.notes.filter(function(n, i, all) { return all.findIndex(function(o) { return o.app === n.app }) === i }).slice(0, 3)
           : card.group.notes.slice(0, Math.min(3, card.count))
       Face {
         required property var modelData
-        cut: card.otok.capsule
+        required property int index
+        covered: index < noteFaces.count - 1 ? -faces.spacing : 0
         appIcon: modelData.icon || ""
         sign: "\u{F009A}"  // a bell, for one without an icon
         ink: card.otok.dim(0.7)

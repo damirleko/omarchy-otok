@@ -82,6 +82,7 @@ Item {
       property color waitColor: "#FF5A1F"
       property color filledInk: "#0F1215"
       property color capsule: "#000000"
+      property color cardGround: "#C70F1215"
       property bool limitsUsed: false
       property var notes: null
       property var opened: []
@@ -116,7 +117,7 @@ Item {
     if (!svc) throw new Error("Service.qml se ne može učitati (QML_XHR_ALLOW_FILE_READ=1)")
     return svc
   }
-  // Island.qml je PanelWindow s WlrLayershell koji u testu ne postoji: bez tih redaka i sidara, a otok i zaslon dolaze iz roota.
+  // Island.qml je PanelWindow s WlrLayershell i BackgroundEffect koji u testu ne postoje: bez tih redaka i sidara, a otok i zaslon dolaze iz roota.
   property var testOtok: null
   property var testScreen: ({ name: "T", width: 1920, height: 1080 })
   function loadIsland(svc) {
@@ -124,7 +125,7 @@ Item {
     xhr.open("GET", Qt.resolvedUrl("../Island.qml"), false)
     xhr.send()
     testOtok = svc
-    var src = xhr.responseText.replace(/^.*WlrLayershell\..*$/mg, "")
+    var src = xhr.responseText.replace(/^.*(WlrLayershell|BackgroundEffect)\..*$/mg, "")
       .replace("anchors { top: true; left: true; right: true }", "width: 1920")
       .replace("required property var otok", "property var otok: root.testOtok")
       .replace("required property var modelData", "property var modelData: root.testScreen")

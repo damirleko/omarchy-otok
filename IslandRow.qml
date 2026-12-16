@@ -99,10 +99,12 @@ Item {
       anchors.verticalCenter: parent.verticalCenter
       spacing: -Style.space(12)
       Repeater {
+        id: rowFaces
         model: row.jobs.slice(0, 3)
         Face {
           required property var modelData
-          cut: row.otok.capsule
+          required property int index
+          covered: index < rowFaces.count - 1 ? -faces.spacing : 0
           readonly property bool gemini: modelData.group === "Gemini"
           avatar: modelData.avatar || ""
           worker: modelData.worker === true
