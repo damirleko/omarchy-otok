@@ -38,7 +38,7 @@ AMP_TEXT = job("amp:T-1:M-1", "Amp", "Dopuniti test i potvrditi poruku predaje?"
                said="➡️ Napiši ostaje li poruka kod predaje i tko dopunjuje test.", **AMP)
 AMP_ERROR = job("amp:T-1:M-2", "Amp", "Nit je stala na grešci", kind="error", ask="Nit je stala na grešci", **AMP)
 AMP_APPROVAL = job("amp:T-1:TU-9", "Amp", "Čeka odobrenje: shell_command", kind="need", ask="rm -rf /tmp/probni-direktorij", **AMP)
-CC = job("cc:1", "Claude Desktop", "Ideje za nadogradnju Pilule", app="claude")
+CC = job("cc:1", "Claude", "Ideje za nadogradnju Pilule", app="claude")
 LIMITS = [
     {"key": "limit:claude:s", "name": "Claude 5 sati", "group": "Claude", "short": "5h", "pct": 12, "resets": "01:40", "text": ""},
     {"key": "limit:claude:w", "name": "Claude tjedni", "group": "Claude", "short": "tj", "pct": 83, "resets": "pon", "text": ""},

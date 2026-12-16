@@ -341,6 +341,19 @@ class Waiting(Base):
         files = [path] + ([self.file] if os.path.exists(self.file) else [])
         return w.read_sessions(files, now)[1]
 
+    def test_claude_is_called_claude_in_the_terminal_and_in_the_desktop(self):
+        self.bash("ls")
+        a = self.asked()
+        path = self.session(a["at"])
+        (_, j), = self.needs(path, a["at"] + 50).items()
+        self.assertEqual((j["app"], j["name"]), ("terminal", "Claude"))
+        with open(path) as f:
+            d = json.load(f)
+        with open(path, "w") as f:
+            json.dump(dict(d, entrypoint="claude-desktop"), f)
+        (_, j), = self.needs(path, a["at"] + 50).items()
+        self.assertEqual((j["app"], j["name"]), ("claude", "Claude"))
+
     def test_a_new_request_in_the_same_waiting_is_a_new_card_even_when_late(self):
         self.bash("ls")
         a = self.asked()

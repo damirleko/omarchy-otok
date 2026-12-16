@@ -277,6 +277,26 @@ class Done(unittest.TestCase):
         j = w.done_jobs(steps)[0]
         self.assertEqual((j["said"], [s["said"] for s in j["steps"]]), ("kraj", ["kraj", "početak"]))
 
+    def test_claude_is_one_name_and_old_steps_are_shown_as_claude(self):
+        old = [{"at": NOW, "ms": 6, "name": n, "text": "Zadatak " + n, "app": a, "said": ""}
+               for n, a in (("Claude Work", "terminal"), ("Claude Desktop", "claude"), ("Claude Code", "orca"), ("Doktor", "orca"))]
+        with tempfile.TemporaryDirectory() as d:
+            was, w.DONE = w.DONE, d + "/done.json"
+            try:
+                with open(w.DONE, "w") as f:
+                    json.dump(old, f)
+                self.assertEqual([j["name"] for j in w.load_done()], ["Claude", "Claude", "Claude Code", "Doktor"])
+            finally:
+                w.DONE = was
+
+    def test_two_claude_sessions_are_not_one_step_because_they_share_a_name(self):
+        a = {"key": "cc:a", "app": "claude", "name": "Claude", "text": "isto", "ms": 1000}
+        b = dict(a, key="cc:b", app="terminal")
+        d = w.add_done(w.add_done([], a, NOW), b, NOW + 1)
+        self.assertEqual([(j["app"], j["ms"]) for j in d], [("terminal", 1000), ("claude", 1000)])
+        d = w.add_done(d, a, NOW + 2)  # the same session again is the same step
+        self.assertEqual(sorted((j["app"], j["ms"]) for j in d), [("claude", 2000), ("terminal", 1000)])
+
     def test_a_broken_file_is_not_believed(self):
         good = w.add_done([], self.J, NOW)
         with tempfile.TemporaryDirectory() as d:

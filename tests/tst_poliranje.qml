@@ -101,6 +101,7 @@ Item {
       function canTalk(j) { return j.app === "orca" && /^bot:/.test(j.key || "") && !!j.chat }
       function talk(j) { return Object.assign({}, j, { key: "done:" + j.key, to: j.chat, options: [], about: "" }) }
       function appIcon(j) { return "" }
+      function openLabel(j, pr) { return pr ? "Otvori PR" : "Otvori chat" }
       property var openedJobs: []
       function openJob(j) { openedJobs = openedJobs.concat([j]) }
       function openPr(j) {}
@@ -706,7 +707,7 @@ Item {
       compare(svc.activeTools, ["orca"])
       // Active Claude Desktop session + Amp thread -> claude-new, claude, orca, amp
       svc.take({
-        active: [{ key: "cc:1", app: "claude", name: "Claude Desktop", since: 0 }, { key: "amp:1", app: "amp", name: "Amp", since: 0 }],
+        active: [{ key: "cc:1", app: "claude", name: "Claude", since: 0 }, { key: "amp:1", app: "amp", name: "Amp", since: 0 }],
         wait: [], done: [],
         tools: { installed: { claude: true, github: true, orca: true, amp: true }, orcaUp: true }
       })
@@ -1058,7 +1059,7 @@ Item {
     function test_19_pill_shows_only_the_face_of_an_agent_but_keeps_pr_number() {
       // Damir, 14.12.2026.: no name next to the agent's face in the capsule; a PR keeps "PR #N".
       var p = Qt.createQmlObject('import QtQuick; import "../"; PillFace { live: false }', root, "pill.qml")
-      p.face = { idle: false, line: { id: "a", icon: "face", avatar: "", tone: "#ff0000", name: "Claude Desktop" } }
+      p.face = { idle: false, line: { id: "a", icon: "face", avatar: "", tone: "#ff0000", name: "Claude" } }
       var names = findAllByName(p, "pillName")
       verify(names.length > 0)
       names.forEach(function(n) { compare(n.text, "") })

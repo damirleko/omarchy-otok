@@ -1130,10 +1130,10 @@ Item {
     function test_42_service_knows_when_the_watcher_has_spoken() {
       var svc = loadRealService()
       verify(!svc.hideEchoes, "prije prvog snimka")
-      svc.take({ active: [{ key: "cc:1", app: "claude", name: "Claude Desktop", text: "Aktivna sesija", since: 1 }],
+      svc.take({ active: [{ key: "cc:1", app: "claude", name: "Claude", text: "Aktivna sesija", since: 1 }],
                  wait: [{ key: "cc:2:1", app: "claude", kind: "need", text: "Pitanje?", where: "Čeka odgovor" }],
-                 done: [{ key: "cc:3", app: "claude", name: "Claude Desktop", text: "Gotova sesija", at: Date.now(), ms: 1000 },
-                        { key: "cc:4", app: "terminal", name: "Claude Work", text: "terminalska", at: Date.now(), ms: 1000 }],
+                 done: [{ key: "cc:3", app: "claude", name: "Claude", text: "Gotova sesija", at: Date.now(), ms: 1000 },
+                        { key: "cc:4", app: "terminal", name: "Claude", text: "terminalska", at: Date.now(), ms: 1000 }],
                  tools: { installed: {}, orcaUp: true } })
       verify(svc.hideEchoes)
       compare(svc.claudeNames.slice().sort(), ["Aktivna sesija", "Gotova sesija", "Čeka odgovor"].sort())
@@ -1144,7 +1144,7 @@ Item {
     // Isti sadržaj u novom snimku ne gradi popis obavijesti iznova (klik se ne izgubi).
     function test_43_same_snapshot_does_not_rebuild_the_notes_list() {
       var svc = loadRealService()
-      var snap = function() { return { active: [{ key: "cc:1", app: "claude", name: "Claude Desktop", text: "Sesija", since: 1 }], wait: [], done: [], tools: { installed: {}, orcaUp: true } } }
+      var snap = function() { return { active: [{ key: "cc:1", app: "claude", name: "Claude", text: "Sesija", since: 1 }], wait: [], done: [], tools: { installed: {}, orcaUp: true } } }
       svc.take(snap())
       svc.notes.receive(fake({ appName: "Signal", summary: "Marko" }))
       var view = overviewComp.createObject(root, { otok: svc, rows: [], fresh: ({}), more: 0, live: false })
@@ -1156,7 +1156,7 @@ Item {
       verify(view.noteList === list, "noteList je isti objekt")
       verify(findByName(view, "noteEntry") === entry, "redak je isti objekt")
       verify(svc.claudeNames === names, "claudeNames je isti niz")
-      svc.take(Object.assign(snap(), { active: [{ key: "cc:2", app: "claude", name: "Claude Desktop", text: "Druga", since: 1 }] }))
+      svc.take(Object.assign(snap(), { active: [{ key: "cc:2", app: "claude", name: "Claude", text: "Druga", since: 1 }] }))
       compare(svc.claudeNames.join(), "Druga")
       view.destroy(); svc.destroy()
     }

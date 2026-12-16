@@ -128,6 +128,13 @@ PanelWindow {
     } else fresh = f
     if (otok.peeking && !rows.some(function(r) { return r.jobs.some(function(j) { return j.key === otok.peekJob.key }) })) otok.unpeek()
   }
+  // The words of the question under the mouse, said by its row; only that row can take them away.
+  property string hintRow: ""
+  property string hintText: ""
+  function hint(id, text) {
+    if (text !== "") { hintRow = id; hintText = text }
+    else if (hintRow === id) { hintRow = ""; hintText = "" }
+  }
   Connections {
     target: win.otok
     function onShownChanged() { if (win.take() && win.out) { win.arrive(); if (pour.running) win.drip() } }  // a click hurries a drop on its way
@@ -415,6 +422,8 @@ PanelWindow {
           otok: win.otok; live: win.up; come: win.come
           kind: modelData.kind; big: modelData.big === true
           jobs: (win.fresh[modelData.id] || modelData).jobs
+          onAskHintChanged: win.hint(rid, askHint)
+          Component.onDestruction: win.hint(rid, "")
         }
       }
       Plain {
@@ -485,7 +494,7 @@ PanelWindow {
           x: Style.space(16); y: Style.space(4); spacing: Style.space(4)
           readonly property real half: (parent.width - 2 * x - spacing) / 2
           Chip { visible: !(stuck.job && stuck.job.perm); width: parent.half; height: Style.space(26); number: win.otok.keys && stuck.job ? (stuck.job.options || []).length + 1 : ""; text: "Drugo…"; onClicked: { win.otok.startTyping(stuck.job); toEnd.restart() } }
-          Chip { width: stuck.job && stuck.job.perm ? parent.half * 2 + parent.spacing : parent.half; height: Style.space(26); number: stuck.job && stuck.job.perm && win.otok.keys ? (stuck.job.options || []).length + 1 : ""; text: "Otvori chat"; onClicked: win.otok.openJob(stuck.job) }
+          Chip { width: stuck.job && stuck.job.perm ? parent.half * 2 + parent.spacing : parent.half; height: Style.space(26); number: stuck.job && stuck.job.perm && win.otok.keys ? (stuck.job.options || []).length + 1 : ""; text: stuck.job ? win.otok.openLabel(stuck.job, false) : ""; onClicked: win.otok.openJob(stuck.job) }
         }
       }
     }
@@ -507,6 +516,20 @@ PanelWindow {
       onHoveredChanged: tell()
       onPointChanged: if (hovered) tell()
     }
+  }
+  // Under the whole card, not in a row: nothing of the card is covered, the card keeps its size and the mouse never
+  // lands on it (the mask is the card). It stays above the bottom of the screen.
+  Tip {
+    id: hintTip
+    objectName: "hintTip"
+    readonly property real room: win.height - y - Style.space(12)
+    open: win.up && win.hintText !== ""
+    text: win.hintText
+    lines: Math.max(1, Math.min(10, Math.floor(room / Style.space(19))))
+    maxWidth: pill.width
+    ink: win.otok.filledInk
+    x: pill.x
+    y: pill.y + pill.height + Style.space(4)
   }
   onUpChanged: {
     if (up) return

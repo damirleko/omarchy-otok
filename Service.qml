@@ -1085,6 +1085,10 @@ Item {
     unsent.forEach(function(k) { watcher.write("seen " + k + "\n") })
     unsent = []
   }
+  // What a button that opens a job says: the app it opens (Claude's two are the same program to Damir).
+  function openLabel(job, pr) {
+    return pr ? "Otvori PR" : job.app === "claude" || job.app === "terminal" ? "Otvori Claude" : job.app === "amp" ? "Otvori nit" : "Otvori chat"
+  }
   // What a click on a row opens: its chat, window or pull request.
   function openJob(job) {
     if (job.kind === "need" || job.kind === "error") settle(job, true)
