@@ -252,6 +252,31 @@ class Done(unittest.TestCase):
         d = w.add_done(d, dict(self.J, topic="Novo"), NOW)
         self.assertEqual([j["text"] for j in w.add_done(d, dict(self.J, topic=w.GOES_ON), NOW)], ["Novo"])
 
+    def test_a_step_keeps_the_last_reply_short_and_the_newer_one_wins(self):
+        d = w.add_done([], dict(self.J, said="Prvi odgovor"), NOW)
+        self.assertEqual(d[0]["said"], "Prvi odgovor")
+        d = w.add_done(d, dict(self.J, said="Drugi odgovor"), NOW + 1)
+        self.assertEqual([(j["said"], j["ms"]) for j in d], [("Drugi odgovor", 120000)])
+        d = w.add_done(d, dict(self.J), NOW + 2)  # a turn with no reply keeps the older one
+        self.assertEqual(d[0]["said"], "Drugi odgovor")
+        long = w.add_done([], dict(self.J, said="riječ " * 200), NOW)
+        self.assertLessEqual(len(long[0]["said"]), w.DONE_SAID)
+
+    def test_a_late_reply_goes_to_the_newest_step_of_its_chat(self):
+        a, b = "11111111-2222-3333-4444-555555555555", "66666666-7777-8888-9999-aaaaaaaaaaaa"
+        d = w.add_done([], dict(self.J, chat=a, key="bot:A:" + a, said="usred rada"), NOW)
+        d = w.add_done(d, dict(self.J, chat=b, key="bot:B:" + b, name="Drugi", topic="Tuđe", said="tuđe"), NOW + 1)
+        d = w.late_said(d, a, "pravi kraj")
+        self.assertEqual([(j["name"], j["said"]) for j in d], [("Drugi", "tuđe"), ("Doktor", "pravi kraj")])
+        self.assertEqual(w.late_said(d, "nepoznat", "x"), d)
+
+    def test_old_steps_without_a_reply_work_and_a_job_has_the_last_steps_reply(self):
+        old = [{"at": NOW, "ms": 6, "name": "Doktor", "text": "Zadatak"}]
+        self.assertEqual(w.done_jobs(old)[0]["said"], "")
+        steps = [dict(self.J, at=NOW + 5, text="H-102: b", said="kraj", app="orca"), dict(self.J, at=NOW, text="H-102: a", said="početak", app="orca")]
+        j = w.done_jobs(steps)[0]
+        self.assertEqual((j["said"], [s["said"] for s in j["steps"]]), ("kraj", ["kraj", "početak"]))
+
     def test_a_broken_file_is_not_believed(self):
         good = w.add_done([], self.J, NOW)
         with tempfile.TemporaryDirectory() as d:
@@ -585,37 +610,92 @@ class Run(unittest.TestCase):
             self.assertEqual(w.file_said(f.name), "Drugo")
 
 
-class Tally(unittest.TestCase):
-    """How many jobs each app did today, past the 50 that done.json keeps (Damir, 14.12.2026.)."""
-    J = {"name": "Doktor", "app": "orca", "topic": "Otok"}
+class Jobs(unittest.TestCase):
+    """done_jobs: the steps of done.json are jobs, joined by a mark in the words or by the chat."""
+    NOON = int(time.mktime((2026, 12, 16, 12, 0, 0, 0, 0, -1)) * 1000)
+    MIN = 60000
 
-    def test_one_thing_is_one_job_and_apps_apart(self):
-        t = {"day": w.today(NOW), "by": {}, "jobs": []}
-        for j in (self.J, self.J, dict(self.J, topic="Drugo"), dict(self.J, name="Amp", app="amp"), dict(self.J, topic="novi chat")):
-            t = w.count_done(t, j, NOW)
-        self.assertEqual(t["by"], {"orca": 2, "amp": 1})
+    def step(self, at, text, app="orca", chat="", ms=1, **kw):
+        return dict({"key": "k:" + (chat or text), "app": app, "name": "Doktor", "avatar": "", "bot": "", "chat": chat,
+                     "selector": "", "pids": [], "text": text, "at": self.NOON + at * self.MIN, "ms": ms * self.MIN}, **kw)
 
-    def test_more_than_fifty(self):
-        t = {"day": w.today(NOW), "by": {}, "jobs": []}
-        for i in range(70):
-            t = w.count_done(t, dict(self.J, topic="posao %d" % i), NOW)
-        self.assertEqual(t["by"]["orca"], 70)
+    def jobs(self, *steps):  # as done.json has them: newest first
+        return w.done_jobs(sorted(steps, key=lambda s: -s["at"]))
 
-    def test_a_new_day_starts_at_zero(self):
-        t = w.count_done({"day": w.today(NOW), "by": {}, "jobs": []}, self.J, NOW)
-        self.assertEqual(w.count_done(t, dict(self.J, topic="Sutra"), NOW + w.DAY)["by"], {"orca": 1})
+    def test_a_mark_joins_apps_and_any_case(self):
+        j = self.jobs(self.step(0, "H-102: paleta", chat="a"), self.step(5, "karlo h102 grana", app="claude", chat="b"),
+                      self.step(9, "podsjetnik h-102.", app="amp", chat="c"), self.step(11, "Sat je 1h", chat="d"))
+        self.assertEqual([(x["id"], len(x["steps"])) for x in j], [("chat:d", 1), ("mark:h-102", 3)])
 
-    def test_without_a_file_it_counts_what_done_has(self):
-        done = w.add_done(w.add_done([], dict(self.J, ms=0, text="a"), NOW - w.DAY), dict(self.J, ms=0, text="b", topic="Novo"), NOW)
-        with tempfile.TemporaryDirectory() as d:
-            old, w.TALLY = w.TALLY, d + "/tally.json"
-            try:
-                self.assertEqual(w.load_tally(done, NOW)["by"], {"orca": 1})
-                with open(w.TALLY, "w") as f:
-                    f.write("{")
-                self.assertEqual(w.load_tally([], NOW)["by"], {})
-            finally:
-                w.TALLY = old
+    def test_a_job_has_the_last_step_the_time_together_and_steps_newest_first(self):
+        j = self.jobs(self.step(0, "H-102: prvo", ms=3), self.step(10, "h-102 drugo", ms=4, key="zadnji", pids=[7]))[0]
+        self.assertEqual((j["key"], j["pids"], j["at"], j["ms"], [s["text"] for s in j["steps"]]),
+                         ("zadnji", [7], self.NOON + 10 * self.MIN, 7 * self.MIN, ["h-102 drugo", "H-102: prvo"]))
+
+    def test_version_marks_only_with_otok(self):
+        j = self.jobs(self.step(0, "Otok 1.60.0: popisi", chat="a"), self.step(3, "dorada otok 1.60.0", chat="b", app="claude"),
+                      self.step(4, "otok 1.60 x", chat="g"), self.step(5, "Opus 5.5 pita", chat="c"), self.step(6, "Opus 5.5 pita opet", chat="d"),
+                      self.step(7, "Datum 16.12.2026", chat="e"), self.step(8, "Datum 16.12.2026", chat="f"),
+                      self.step(9, "Node 22.1.0", chat="h"), self.step(10, "Sat 12.30.15", chat="i"))
+        self.assertEqual(sorted((x["id"], len(x["steps"])) for x in j),
+                         [("chat:c", 1), ("chat:d", 1), ("chat:e", 1), ("chat:f", 1), ("chat:h", 1), ("chat:i", 1), ("mark:otok 1.60.0", 3)])
+
+    def test_otok_version_is_x_y_z_or_1_nn(self):
+        mark = lambda t: (w.mark_of(t) or (0, None))[1]
+        for text, want in (("otok 1.60.0 x", "otok 1.60.0"), ("Otok 1.59.12", "otok 1.59.12"), ("otok v1.60", "otok 1.60.0"), ("otok 1.60.", "otok 1.60.0"),
+                           ("otok 2.0.0 novi", "otok 2.0.0"), ("otok 1.9.0", "otok 1.9.0"),
+                           ("otok 16.12.2026", None), ("otok 16.12. gotovo", None), ("otok 3.5 puta", None), ("otok 1.6", None),
+                           ("otok 1.60.0.1", None), ("otok 16.12.26", None)):
+            self.assertEqual(mark(text), want, text)
+        j = self.jobs(self.step(0, "otok 16.12.2026", chat="a", app="claude"), self.step(1, "otok 16.12.2026", chat="b", app="claude"))
+        self.assertEqual(len(j), 2)
+
+    def test_ticket_marks(self):
+        mark = lambda t: (w.mark_of(t) or (0, None))[1]
+        for text, want in (("H-102 x", "h-102"), ("h102 x", "h-102"), ("h-7 x", "h-7"), ("h-1234", "h-1234"), ("h-12345", None),
+                           ("h12", "h-12"), ("h24", None), ("h-24", "h-24"), ("h1", None), ("<h2>", None), ("kodek h264 i h265", None), ("h1234", None), ("sat je 1h", None)):
+            self.assertEqual(mark(text), want, text)
+
+    def test_bare_otok_of_orca_goes_to_the_nearest_version_of_the_day(self):
+        j = self.jobs(self.step(0, "Otok 1.59.0: obavijesti", chat="a"), self.step(60, "Otok 1.60.0: popisi", chat="b"),
+                      self.step(100, "otoku treba rub", chat="c"), self.step(400, "otok opet", chat="d"),
+                      self.step(30, "otok u Claudeu", app="claude", chat="e"))
+        by = {x["id"]: [s["text"] for s in x["steps"]] for x in j}
+        self.assertEqual(by["mark:otok 1.60.0"], ["otoku treba rub", "Otok 1.60.0: popisi"])
+        self.assertEqual(by["mark:otok"], ["otok opet"])
+        self.assertEqual(by["chat:e"], ["otok u Claudeu"])  # only Orca has the weak mark
+
+    def test_orca_step_without_a_mark_keeps_the_last_mark_of_its_chat(self):
+        j = self.jobs(self.step(0, "H-102: paleta", chat="a"), self.step(5, "i jos nesto", chat="a"), self.step(7, "samo tako", chat="b"),
+                      self.step(8, "bez oznake", app="claude", chat="a"))
+        self.assertEqual(sorted((x["id"], len(x["steps"])) for x in j), [("chat:a", 1), ("chat:b", 1), ("mark:h-102", 2)])
+
+    def test_title(self):
+        j = self.jobs(self.step(0, "H-102: prvi", chat="a"), self.step(5, "nastavak", chat="a"),
+                      self.step(6, "Naziv sesije", app="claude", chat="b", name="C"), self.step(7, "Noviji naziv h-102", app="terminal", chat="c"))
+        self.assertEqual(j[0]["text"], "Noviji naziv h-102")
+        j = self.jobs(self.step(0, "H-102: prvi", chat="a"), self.step(5, "nastavak h-102", chat="a"), self.step(8, "bez toga", chat="a"))
+        self.assertEqual(j[0]["text"], "H-102: prvi")
+        j = self.jobs(self.step(0, "stari", chat="a"), self.step(5, "novi", chat="a"))
+        self.assertEqual(j[0]["text"], "novi")
+
+    def test_without_a_mark_a_chat_or_else_the_key_is_one_job(self):
+        j = self.jobs(self.step(0, "a", chat="x"), self.step(1, "b", chat="x"), self.step(2, "c", chat="", key="k1"),
+                      self.step(3, "d", chat="", key="k1"), self.step(4, "e", app="amp", chat="x"))
+        self.assertEqual(sorted((x["id"], len(x["steps"])) for x in j), [("chat:k1", 2), ("chat:x", 3)])
+
+    def test_newest_job_first_and_an_old_file_works(self):
+        old = [{"at": self.NOON + 5, "ms": 6, "name": "Doktor", "text": "Zadatak"}]  # no key, no chat, no app
+        self.assertEqual([(j["text"], len(j["steps"])) for j in w.done_jobs(old)], [("Zadatak", 1)])
+        j = self.jobs(self.step(0, "a", chat="1"), self.step(9, "b", chat="2"), self.step(4, "H-1", chat="3"))
+        self.assertEqual([x["text"] for x in j], ["b", "H-1", "a"])
+        self.assertEqual(w.done_jobs([]), [])
+
+    def test_done_json_keeps_two_hundred(self):
+        done = []
+        for i in range(230):
+            done = w.add_done(done, dict(Done.J, topic="posao %d" % i), NOW + i)
+        self.assertEqual(len(done), 200)
 
 
 if __name__ == "__main__":

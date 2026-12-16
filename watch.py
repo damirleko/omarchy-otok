@@ -37,7 +37,6 @@ CLI = find_orca_cli()
 SESSIONS = HOME + "/.claude/sessions/"
 SEEN = HOME + "/.cache/otok/seen.json"
 DONE = HOME + "/.cache/otok/done.json"  # what was done today, for the overview
-TALLY = HOME + "/.cache/otok/tally.json"  # how many jobs each app did today; done.json keeps only 50
 ASKS = HOME + "/.cache/otok/ask/"  # questions of Claude that ask.py can answer
 ASSETS = os.path.join(os.path.dirname(os.path.abspath(__file__)), "assets")
 # What to ask again when a file changes.
@@ -47,6 +46,9 @@ TICK, GAP, SLOW, FULL, DAY = 0.1, 3, 8, 60, 86400000  # GAP: a card with a quest
 STUCK = 300  # s: failing this long is not slowness
 WAIT, BEAT = 8, 30  # s: for an answer of Orca; between two lines at most, or the island takes this for hanging
 GOES_ON = "Nastavlja posao"  # mail without a subject
+DONE_KEPT = 200  # steps in done.json: one long job can have dozens
+DONE_SAID = 240  # characters of the last reply kept with a step (200 steps in each reading)
+OWING = 60000  # ms: a chat whose last reply may not have been written yet is read again this long
 GENERIC_DONE = {"novi chat", "new chat", "untitled"}
 AMP = next((p for p in (HOME + "/.local/bin/amp", HOME + "/.amp/bin/amp", "/usr/bin/amp") if os.access(p, os.X_OK)), "")
 AMP_EVERY, AMP_IDLE, AMP_COLD, AMP_AGAIN, AMP_READS = 8, 60, 300, 60, 6  # s between lists (busy / recent / cold); s before a working thread is read again; reads a round
@@ -820,7 +822,7 @@ def load_done():
     try:
         with open(DONE) as f:
             return [j for j in json.load(f) if isinstance(j, dict) and all(isinstance(j.get(k), t) for k, t in
-                    (("at", int), ("ms", int), ("name", str), ("text", str)))][:50]
+                    (("at", int), ("ms", int), ("name", str), ("text", str)))][:DONE_KEPT]
     except Exception:
         return []
 
@@ -844,43 +846,83 @@ def add_done(done, job, now):
     done = [j for j in done if time.localtime(j["at"] / 1000)[:3] == day]
     same = next((j for j in done if (j["name"], j["text"]) == (job["name"], text)), None)
     new = {k: job.get(k) for k in ("key", "app", "name", "avatar", "bot", "chat", "selector", "pids")}
-    new.update(text=text, at=now, ms=job.get("ms", 0) + (same["ms"] if same else 0))
-    return [new, *(j for j in done if j is not same)][:50]
+    said = plain(job.get("said"), DONE_SAID) or (same or {}).get("said", "")  # the newer reply, else the older
+    new.update(text=text, at=now, ms=job.get("ms", 0) + (same["ms"] if same else 0), said=said)
+    return [new, *(j for j in done if j is not same)][:DONE_KEPT]
 
 
-def today(now):
-    return time.strftime("%Y-%m-%d", time.localtime(now / 1000))
+# A job is what Damir worked on: steps (turns in done.json) with one mark, or else one chat. The mark is
+# in the words of a step: "h-102", or a project and its version ("otok 1.60.0"), whatever the app.
+# h-1 to h-9999; without the dash h and 2 or 3 digits, but not 24 (hours) and the codecs h264 and h265
+MARK_TICKET = re.compile(r"(?<!\w)h(?:-(\d{1,4})|(?!24(?!\d)|26[45])(\d{2,3}))(?!\w)", re.I)
+# "otok 1.60.0", or "otok 1.60"; not a date ("otok 16.12.2026") or a count ("otok 3.5 puta")
+MARK_VERSION = re.compile(r"(?<!\w)otok\s+v?(\d\.\d{1,2}\.\d{1,2}|1\.\d\d)(?!\.?\d)", re.I)
+MARK_OTOK = re.compile(r"(?<!\w)otok\w*", re.I)
+WEAK_NEAR = 2 * 3600000  # ms: a bare "otok" of Orca joins the job "otok x.y.z" this close in time
 
 
-def load_tally(done, now):
-    """{"day", "by": {app: jobs}, "jobs": [name and topic of each]}; a new file starts from what done.json has"""
-    try:
-        with open(TALLY) as f:
-            t = json.load(f)
-        if t.get("day") == today(now) and isinstance(t.get("by"), dict) and isinstance(t.get("jobs"), list):
-            return {"day": t["day"], "by": {str(k): int(v) for k, v in t["by"].items()}, "jobs": [str(j) for j in t["jobs"]][-2000:]}
-    except Exception:
-        pass
-    t = {"day": today(now), "by": {}, "jobs": []}
-    for j in reversed(done):
-        if today(j["at"]) == t["day"]:
-            t = count_done(t, dict(j, topic=j["text"]), j["at"])
-    return t
+def mark_of(text):
+    """(mark, where it starts) of the first strong mark in the words, or None."""
+    found = []
+    m = MARK_TICKET.search(text)
+    if m:
+        found.append((m.start(), "h-" + (m.group(1) or m.group(2))))
+    for m in MARK_VERSION.finditer(text):
+        ver = m.group(1) + (".0" if m.group(1).count(".") == 1 else "")
+        found.append((m.start(), "otok " + ver))
+    return min(found) if found else None
 
 
-def count_done(tally, job, now):
-    """Counts a job once a day, as add_done keeps it: several turns on one thing are one job."""
-    text = str(job.get("topic") or job.get("text") or "").strip()
-    if not text or text == GOES_ON or text.lower() in GENERIC_DONE:
-        return tally
-    if tally["day"] != today(now):
-        tally = {"day": today(now), "by": {}, "jobs": []}
-    sig = "%s\n%s" % (job.get("name", ""), text)
-    if sig in tally["jobs"]:
-        return tally
-    app = str(job.get("app") or "other")
-    by = dict(tally["by"], **{app: tally["by"].get(app, 0) + 1})
-    return {"day": tally["day"], "by": by, "jobs": (tally["jobs"] + [sig])[-2000:]}
+def late_said(done, chat, said):
+    """done with the reply that came after the step was saved: it goes to the newest step of that chat."""
+    for i, s in enumerate(done):
+        if said_id(s) == chat:
+            return done[:i] + [dict(s, said=plain(said, DONE_SAID))] + done[i + 1:]
+    return done
+
+
+def starts_with_mark(text):
+    found = mark_of(text)
+    return bool(found and found[0] == 0 or MARK_OTOK.match(text))
+
+
+def done_jobs(done):
+    """The jobs of the steps in done (newest first): [{the last step, text: title, at, ms: all, steps, id}]."""
+    steps = sorted(done, key=lambda s: s["at"])  # oldest first, so a chat remembers its marks as they came
+    marks = []
+    for s in steps:
+        found = mark_of(s["text"])
+        marks.append(found[1] if found else "otok" if s.get("app") == "orca" and MARK_OTOK.search(s["text"]) else None)
+    day = lambda s: time.localtime(s["at"] / 1000)[:3]
+    for i, s in enumerate(steps):
+        if marks[i] == "otok":  # the weak mark goes to the nearest "otok x.y.z" of the same day
+            near = [(abs(t["at"] - s["at"]), -t["at"], marks[k]) for k, t in enumerate(steps)
+                    if (marks[k] or "").startswith("otok ") and day(t) == day(s) and abs(t["at"] - s["at"]) <= WEAK_NEAR]
+            if near:
+                marks[i] = min(near)[2]
+    last = {}  # chat -> its last mark
+    ids = []
+    for i, s in enumerate(steps):
+        chat = s.get("chat") or s.get("key") or ""
+        if marks[i]:
+            last[chat] = marks[i]
+        elif s.get("app") == "orca" and chat in last:
+            marks[i] = last[chat]
+        ids.append("mark:" + marks[i] if marks[i] else "chat:" + chat)
+    jobs = {}
+    for s, id in zip(reversed(steps), reversed(ids)):  # newest first
+        jobs.setdefault(id, []).append(s)
+    out = []
+    for id, group in jobs.items():
+        titles = [s["text"] for s in group if s.get("app") in ("claude", "terminal")]
+        if titles:
+            title = titles[0]
+        else:
+            first = [s["text"] for s in reversed(group) if starts_with_mark(s["text"])]
+            title = first[0] if first else group[0]["text"]
+        job = {k: group[0].get(k) for k in ("key", "app", "name", "avatar", "bot", "chat", "selector", "pids")}
+        out.append(dict(job, said=group[0].get("said") or "", text=title, at=group[0]["at"], ms=sum(s["ms"] for s in group), steps=group, id=id))
+    return sorted(out, key=lambda j: -j["at"])
 
 
 def stamps():
@@ -899,27 +941,23 @@ def main():
     tracker, claude, amps = Tracker(seen), Tracker(seen), Tracker(seen)  # apart, so a closed Orca does not touch the others
     amp_info, amp_failed = {}, {}  # thread -> what was read of it (see amp_due); thread -> when a reading of it failed
     data, seen_files, said_by, said_at = {"ps": {}, "items": {}, "work": {}}, {}, {}, {}
+    owing = {}  # chat -> (until when, the reply the step was saved with): its last reply may come after the step
     sessions, sessions_at = None, 0
     done, bots = load_done(), []
-    tally = load_tally(done, int(time.time() * 1000))
     installed = detect_tools()
     orca_installed = installed["orca"]
 
     def report(events):
-        nonlocal done, tally
+        nonlocal done
         ended = [e["job"] for e in events if e["k"] == "done"]
         now = int(time.time() * 1000)
         for j in ended:
             done = add_done(done, j, now)
-            tally = count_done(tally, j, now)
-        if tally["day"] != today(now):
-            tally = {"day": today(now), "by": {}, "jobs": []}
         if ended:
             save(DONE, done)
-            save(TALLY, tally)
         print(json.dumps({"active": [*tracker.active.values(), *claude.active.values(), *amps.active.values()],
                           "wait": [*tracker.wait.values(), *claude.wait.values(), *amps.wait.values()], "events": events,
-                          "done": done, "tally": {"day": tally["day"], "by": tally["by"]}, "tools": {"installed": installed, "orcaUp": orca_installed and orca_up()}}), flush=True)
+                          "done": done_jobs(done), "tools": {"installed": installed, "orcaUp": orca_installed and orca_up()}}), flush=True)
 
     dirty, last, full, buf = {"turns", "items", "work"}, 0, 0, b""
     misses = partial = 0  # failed readings in a row: Orca itself, or one bot
@@ -948,7 +986,7 @@ def main():
             yield
 
     def read_orca(want):
-        nonlocal tracker, dirty, bots, misses, partial, last, down, failing
+        nonlocal tracker, dirty, bots, misses, partial, last, down, failing, done
         if not orca_up():
             # Closed: ask nothing (Damir 6.12.2026.), say it once, and start afresh when it is back.
             last, dirty = time.monotonic(), dirty | want
@@ -1010,8 +1048,12 @@ def main():
         # Each read costs a CLI call, so a chat that keeps working is read again only every
         # SAID_EVERY; one that just ended or asks is read at once.
         ended = [j for k, j in tracker.active.items() if k not in turns and said_id(j)]  # not the workers
-        if "turns" in want or ended:
-            want_ids = []
+        working = {said_id(j) for j in turns.values()}
+        for c in [c for c, (until_, _) in owing.items() if now > until_ or c in working]:
+            del owing[c]  # given up, or a new turn began: what it says now is not the end of the step
+        late, fetched = False, set()
+        if "turns" in want or ended or owing:
+            want_ids = [c for c in owing if now - said_at.get(c, 0) >= 5000]
             for j in [*ended, *([*needs.values(), *turns.values()] if "turns" in want else [])]:
                 c = said_id(j)
                 if not c or str(j.get("key")).startswith("item:") or c in want_ids:
@@ -1024,8 +1066,14 @@ def main():
             yield from until(got.values())
             for c, f in got.items():
                 if f.result() is not None:
+                    fetched.add(c)
                     said_by[c], said_at[c] = f.result(), now
-            keep = {said_id(j) for j in [*turns.values(), *needs.values(), *ended]}
+                    if c in owing and f.result() != owing[c][1]:  # it came after the step was saved
+                        done, late = late_said(done, c, f.result()), True
+                        del owing[c]
+            if late:
+                save(DONE, done)
+            keep = {said_id(j) for j in [*turns.values(), *needs.values(), *ended]} | set(owing)
             for c in list(said_by):
                 if c not in keep:
                     said_by.pop(c, None)
@@ -1035,9 +1083,13 @@ def main():
                 j["said"] = said_by[said_id(j)]
         changed, events = tracker.update(turns, needs, read_work({b: data["work"].get(b, []) for b in bots}, data["ps"], now), now)
         for e in events:
-            if e["k"] == "done" and said_id(e["job"]) in said_by:
-                e["job"] = dict(e["job"], said=said_by[said_id(e["job"])])
-        if changed:
+            c = said_id(e["job"])
+            if e["k"] == "done" and c in said_by:
+                # The same words as while it worked, or no new reading: the last reply may not be there yet.
+                if c not in fetched or said_by[c] == e["job"].get("said"):
+                    owing[c] = (now + OWING, said_by[c])
+                e["job"] = dict(e["job"], said=said_by[c])
+        if changed or late:
             report(events)
 
     def read_amps(eager=False):

@@ -1442,5 +1442,156 @@ Item {
       svc.destroy()
       wait(0)
     }
+
+    // Otok 1.60.0: "Danas gotovo" je popis poslova; klik na posao s koracima otvara korake, kartica ne raste.
+    function jobsOf(counts) {
+      return counts.map(function(n, i) {
+        var steps = []
+        for (var k = 0; k < n; k++) steps.push({ key: "k" + i + "_" + k, at: 1765640000000 - i * 3600000 - k * 60000, app: "orca", name: "Doktor", text: "Korak " + i + "/" + k, ms: 30000 })
+        return { id: "mark:p" + i, key: steps[0].key, at: steps[0].at, app: "orca", name: "Doktor", text: "Posao " + i, ms: 30000 * n, steps: steps }
+      })
+    }
+    function test_28_done_jobs_open_their_steps_and_the_card_does_not_grow() {
+      var otok = mockOtokComp.createObject(root, { doneToday: jobsOf([12, 1, 3, 1, 1, 1, 2, 1]) })
+      var view = overviewComp.createObject(root, { otok: otok })
+      wait(20)
+      var list = findByName(view, "doneList")
+      var jobs = findAllByName(list, "doneJob")
+      compare(jobs.length, 8)
+      var closed = list.height
+      var five = 0
+      for (var i = 0; i < 5; i++) five += jobs[i].baseHeight
+      compare(closed, five, "5 redaka poslova")
+      compare(findAllByName(list, "entryCount").filter(function(c) { return c.visible }).length, 3, "broj koraka samo od 2")
+      verify(!findByName(list, "doneSteps").visible)
+      // One step: opens the chat, as before.
+      mouseClick(jobs[1], jobs[1].width / 2, jobs[1].baseHeight / 2)
+      compare(otok.openedJobs.length, 1)
+      compare(otok.openedJobs[0].key, "k1_0")
+      // Many steps: open under the job, the list stays as tall, the rest is under the wheel.
+      mouseClick(jobs[0], jobs[0].width / 2, jobs[0].baseHeight / 2)
+      verify(jobs[0].open)
+      compare(findAllByName(jobs[0], "doneSteps")[0].visible, true)
+      compare(list.height, closed, "visina ostaje")
+      verify(list.contentHeight > list.height)
+      wait(30)
+      compare(list.contentY, 0, "otvoreni je već na vrhu")
+      // The open one goes to the top of the list when it is not there; the other one closes.
+      list.contentY = jobs[2].y - jobs[2].baseHeight  // Damir scrolls to it with the wheel
+      mouseClick(jobs[2], jobs[2].width / 2, jobs[2].baseHeight / 2)
+      verify(jobs[2].open && !jobs[0].open, "najviše jedan otvoren")
+      wait(30)
+      compare(list.height, closed)
+      compare(list.contentY, Math.min(list.most, jobs[2].y), "otvoreni posao je na vrhu liste")
+      verify(list.contentY > 0)
+      // A click on a step opens it.
+      var stepRow = findAllByName(jobs[2], "doneSteps")[0].children[1].children[0]
+      mouseClick(stepRow, stepRow.width / 2, stepRow.height / 2)
+      compare(otok.openedJobs.length, 2)
+      compare(otok.openedJobs[1].key, "k2_0")
+      // A new reading keeps it open (same id); when the job is gone it closes.
+      var again = jobsOf([12, 1, 3, 1, 1, 1, 2, 1])
+      otok.doneToday = again
+      wait(30)
+      compare(findAllByName(list, "doneJob").filter(function(j) { return j.open }).length, 1)
+      verify(findAllByName(list, "doneJob")[2].open)
+      otok.doneToday = again.filter(function(j) { return j.id !== "mark:p2" })
+      wait(30)
+      compare(view.jobOpen, "")
+      view.destroy(); otok.destroy()
+    }
+
+    function test_29_few_jobs_may_grow_to_five_rows_when_one_is_open() {
+      var otok = mockOtokComp.createObject(root, { doneToday: jobsOf([20, 1]) })
+      var view = overviewComp.createObject(root, { otok: otok })
+      wait(20)
+      var list = findByName(view, "doneList")
+      var jobs = findAllByName(list, "doneJob")
+      var closed = list.height
+      compare(closed, jobs[0].baseHeight + jobs[1].baseHeight)
+      mouseClick(jobs[0], jobs[0].width / 2, jobs[0].baseHeight / 2)
+      wait(20)
+      verify(list.height > closed, "inače se koraci ne vide")
+      compare(list.height, 5 * jobs[0].baseHeight, "najviše 5 redaka")
+      // Three jobs or more: the list does not grow.
+      otok.doneToday = jobsOf([20, 1, 1])
+      wait(20)
+      compare(list.height, findAllByName(list, "doneJob").reduce(function(h, j) { return h + j.baseHeight }, 0))
+      view.destroy(); otok.destroy()
+    }
+
+    function test_30_demo_done_without_steps_is_one_step() {
+      var otok = mockOtokComp.createObject(root, { doneToday: [{ at: 1765640000000, name: "Doktor", text: "Zadatak", ms: 120000 }] })
+      var view = overviewComp.createObject(root, { otok: otok })
+      wait(20)
+      var list = findByName(view, "doneList")
+      compare(findAllByName(list, "doneJob").length, 1)
+      verify(!findAllByName(list, "entryCount")[0].visible)
+      mouseClick(list, list.width / 2, Style.space(10))
+      compare(otok.openedJobs.length, 1)
+      view.destroy(); otok.destroy()
+    }
+
+    // Otok 1.60.0: zadnji odgovor posla ili koraka je oblačić na miš, nacrtan na razini pregleda (lista reže svoj sadržaj).
+    function test_31_done_row_says_its_last_reply_in_a_bubble_outside_the_list() {
+      var jobs = jobsOf([3, 1, 1, 1, 1, 1, 1, 1])
+      jobs[0].said = "Zadnji odgovor posla. ".repeat(12)
+      jobs[0].steps[1].said = "Odgovor koraka"
+      jobs[1].said = ""
+      var otok = mockOtokComp.createObject(root, { doneToday: jobs })
+      var view = overviewComp.createObject(root, { otok: otok })
+      wait(20)
+      var list = findByName(view, "doneList")
+      var rows = findAllByName(list, "doneJob")
+      var tip = findByName(view, "doneTip")
+      verify(tip && !tip.visible, "bez miša nema oblačića")
+      var y0 = rows[0].y
+      mouseMove(rows[0], rows[0].width / 2, 10)
+      mouseMove(rows[0], rows[0].width / 2 + 2, 11)
+      wait(250)
+      verify(tip.visible && tip.opacity === 1)
+      compare(tip.text, jobs[0].said)
+      verify(!list.contains(tip) && tip.parent === view, "izvan liste")
+      var p = tip.mapToItem(view, 0, 0)
+      verify(p.x >= 0 && p.y >= 0 && p.x + tip.width <= view.width && p.y + tip.height <= view.height, "unutar kartice")
+      verify(tip.width <= Style.space(280))
+      verify(tip.lines > 1 && tip.height > Style.space(24), "više redaka")
+      compare(rows[0].y, y0, "ništa se ne pomiče")
+      // Under the mouse on a row without a reply there is no bubble.
+      mouseMove(rows[1], rows[1].width / 2, 10)
+      mouseMove(rows[1], rows[1].width / 2 + 2, 11)
+      wait(250)
+      verify(!tip.visible, "bez said nema oblačića")
+      // A step has its own.
+      mouseClick(rows[0], rows[0].width / 2, 10)
+      wait(30)
+      var step = findAllByName(rows[0], "doneSteps")[0].children[1].children[1]
+      mouseMove(step, step.width / 2, 5)
+      mouseMove(step, step.width / 2 + 2, 6)
+      wait(250)
+      compare(tip.text, "Odgovor koraka")
+      verify(tip.visible)
+      // The mouse leaves: it goes. A scroll takes it too, and it comes back only when the mouse moves.
+      mouseMove(view, view.width - 2, view.height - 2)
+      wait(250)
+      verify(!tip.visible)
+      mouseMove(step, step.width / 2, 5)
+      mouseMove(step, step.width / 2 + 2, 6)
+      wait(250)
+      verify(tip.visible)
+      mouseWheel(list, list.width / 2, list.height / 2, 0, -120)
+      wait(250)
+      verify(!tip.visible, "skrol ga makne")
+      list.contentY = 0
+      wait(30)
+      mouseMove(step, step.width / 2, 7)
+      wait(250)
+      verify(tip.visible, "miš se pomakne: opet je tu")
+      // A row that goes takes it.
+      otok.doneToday = []
+      wait(250)
+      verify(!tip.visible)
+      view.destroy(); otok.destroy()
+    }
   }
 }

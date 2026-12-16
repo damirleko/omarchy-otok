@@ -159,6 +159,22 @@ function tally(list) {
   return names.map(function(a) { return a + " " + count[a] }).join(" · ")
 }
 
+// Is it only a repeat of what the island already follows? Orca's "<name> - <agent> finished|stopped|needs input" and
+// "<name> asked you" while Orca is up, and Claude's, titled with the name of a session of Claude the island knows
+// (watch.py clips a name to 90 characters with an ellipsis). Urgent ones and unknown shapes are never repeats.
+function echoes(note, orcaUp, claudeNames) {
+  if (!note || note.urgency === CRITICAL) return false
+  var app = String(note.app || "").trim().toLowerCase(), title = String(note.summary || "").replace(/\s+/g, " ").trim()
+  if (app === "orca") return orcaUp === true && (/^.+ - .+ (finished|stopped|needs input)$/.test(title) || /^.+ asked you$/.test(title))
+  if (app !== "claude" || !title) return false
+  return (claudeNames || []).some(function(name) {
+    name = String(name || "").replace(/\s+/g, " ").trim()
+    if (name === title) return !!name
+    // Only a name really clipped (to about 90) is compared by its start.
+    return name.length >= 80 && name.slice(-1) === "\u2026" && title.indexOf(name.slice(0, -1)) === 0
+  })
+}
+
 // The words "omarchy.notifications" in disabledPlugins: then the island is the one that receives.
 function ownsNotifications(text) {
   try {

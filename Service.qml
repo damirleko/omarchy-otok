@@ -584,8 +584,10 @@ Item {
     queue(snap.events)
     root.active = (snap.active || []).slice(0, 50)
     root.rawWait = (snap.wait || []).slice(-50)
-    root.done = snap.done || []
-    if (snap.tally) root.tally = snap.tally
+    // The same words in a new reading are not a change: the rows of the overview and what Damir points at stay.
+    var raw = JSON.stringify(snap.done || [])
+    if (raw !== root.doneRaw) { root.doneRaw = raw; root.done = snap.done || [] }
+    root.snapped = true
     if (root.demo && snap.jots !== undefined) root.jots = snap.jots || []
     if (snap.tools) {
       if (snap.tools.installed !== undefined) root.installedTools = snap.tools.installed || ({})
@@ -1140,22 +1142,20 @@ Item {
   // ---- done today (watch.py keeps it)
 
   property var done: []
+  property string doneRaw: ""
   // Read again with each new reading, so after midnight yesterday goes at once, not when the overview opens.
   readonly property double dayStart: {
-    void done; void tally; void minute
+    void done; void minute
     var d = new Date(browsing ? now : Date.now())
     return new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime()
   }
-  readonly property var doneToday: done.filter(function(j) { return j.at >= root.dayStart })
-  // How many jobs each app did today (watch.py counts past the 50 it keeps).
-  property var tally: ({})
-  readonly property int doneCount: {
-    var d = new Date(dayStart), day = d.getFullYear() + "-" + ("0" + (d.getMonth() + 1)).slice(-2) + "-" + ("0" + d.getDate()).slice(-2)
-    var by = tally && tally.day === day && tally.by ? tally.by : {}
-    var n = 0
-    for (var k in by) n += by[k]
-    return Math.max(doneToday.length, n)
-  }
+  // The jobs of today, each with only the steps of today (a job can go past midnight). A job without steps is one step.
+  readonly property var doneToday: done.filter(function(j) { return j.at >= root.dayStart }).map(function(j) {
+    var all = j.steps && j.steps.length ? j.steps : [j]
+    var today = all.filter(function(s) { return s.at >= root.dayStart })
+    var ms = today.length === all.length ? j.ms : today.reduce(function(n, s) { return n + (s.ms || 0) }, 0)
+    return Object.assign({}, j, { steps: today, id: j.id || "job:" + j.key, ms: ms })
+  })
 
   // The date on the clock written another way.
   readonly property var clock: { var m = minis.find(function(m) { return m.clock && m.clock.cycleFormat }); return m ? m.clock : null }
@@ -1209,6 +1209,19 @@ Item {
     onForgot: function(ids) { root.noteForgot(ids) }
   }
   readonly property var notes: noteBox
+  // The list of notifications in the overview leaves out what the island already shows (Notes.js echoes), but only
+  // while watch.py runs and has told us; the history, the cards and the counts of the moon stay as they were.
+  property bool snapped: false
+  readonly property bool hideEchoes: snapped
+  // A string is the key: a new reading with the same names does not tell the list that it changed.
+  readonly property string claudeKey: {
+    var out = []
+    active.concat(wait).forEach(function(j) { if (j.app === "claude" && (j.where || j.text)) out.push(j.where || j.text) })
+    doneToday.forEach(function(j) { j.steps.forEach(function(s) { if (s.app === "claude" && s.text) out.push(s.text) }) })
+    return JSON.stringify(out)
+  }
+  readonly property var claudeNames: JSON.parse(claudeKey)
+  function isEcho(note) { return N.echoes(note, orcaUp, claudeNames) }
   property var notesMissed: []  // what came while quiet
   readonly property bool isNote: !!shown && isNoteKind(shown.k)
   function noteCame(note) {
@@ -1485,7 +1498,7 @@ Item {
       }
     }
     stderr: SplitParser { onRead: function(line) { console.warn("damir.otok:", line) } }
-    onExited: { root.active = []; root.rawWait = []; root.orcaUp = false; root.applyWait(); again.interval = root.restarting ? 300 : 10000; root.restarting = false; again.restart() }
+    onExited: { root.snapped = false; root.active = []; root.rawWait = []; root.orcaUp = false; root.applyWait(); again.interval = root.restarting ? 300 : 10000; root.restarting = false; again.restart() }
   }
   property bool restarting: false
   // It says something every 30 s at least; silent for longer, it hangs.
