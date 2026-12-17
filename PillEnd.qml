@@ -9,8 +9,10 @@ Item {
   property var face: null
   property bool live: true  // on screen, so it may move
   property color cut: "black"  // the capsule behind it
+  property bool blind: false  // a source of the island's data does not answer (otok 1.67.0): a small red dot at the end, also when nobody works
   readonly property bool shown: !!face && !face.idle
-  implicitWidth: shown ? row.width + Style.space(15) : 0
+  readonly property real dotX: row.x + dot.x  // for the place that says what it is (BarWidget.qml)
+  implicitWidth: shown || blind ? row.width + Style.space(15) : 0
   implicitHeight: Style.space(20)
   clip: true
 
@@ -21,15 +23,27 @@ Item {
     height: parent.height
     spacing: Style.space(6)
     Rhythm {
+      visible: root.shown
       anchors.verticalCenter: parent.verticalCenter
       kind: root.face ? root.face.rhythm : ""
       tint: root.face ? root.face.rhythmTone : "transparent"
       live: root.live
     }
-    Glyph { visible: !!root.face && root.face.checks === "prfail"; text: "\u{F05D6}"; color: Commons.Color.urgent; font.pixelSize: Style.space(12) }
-    Checks { visible: !!root.face && root.face.checks === "prwait"; live: root.live; width: Style.space(12); anchors.verticalCenter: parent.verticalCenter }
+    Glyph { visible: root.shown && root.face.checks === "prfail"; text: "\u{F05D6}"; color: Commons.Color.urgent; font.pixelSize: Style.space(12) }
+    Checks { visible: root.shown && root.face.checks === "prwait"; live: root.live; width: Style.space(12); anchors.verticalCenter: parent.verticalCenter }
     // Who else works or asks: a circle of its own.
-    MiniFace { cut: root.cut; compact: true; visible: !!root.face && !!root.face.second; d: root.face ? root.face.second : null; anchors.verticalCenter: parent.verticalCenter }
-    Glyph { visible: text !== ""; font.pixelSize: Style.font.bodySmall; text: root.face && root.face.more > 0 ? "+" + root.face.more : "" }
+    MiniFace { cut: root.cut; compact: true; visible: root.shown && !!root.face.second; d: root.face ? root.face.second : null; anchors.verticalCenter: parent.verticalCenter }
+    Glyph { visible: root.shown && text !== ""; font.pixelSize: Style.font.bodySmall; text: root.face && root.face.more > 0 ? "+" + root.face.more : "" }
+    // With a soft glow (sketch widgeti/slijep.png).
+    Item {
+      id: dot
+      objectName: "blindDot"
+      visible: root.blind
+      anchors.verticalCenter: parent.verticalCenter
+      width: Style.space(7); height: width
+      Rectangle { anchors.centerIn: parent; width: Style.space(15); height: width; radius: width / 2; color: Util.alpha(Commons.Color.urgent, 0.14) }
+      Rectangle { anchors.centerIn: parent; width: Style.space(11); height: width; radius: width / 2; color: Util.alpha(Commons.Color.urgent, 0.26) }
+      Rectangle { anchors.fill: parent; radius: width / 2; color: Commons.Color.urgent }
+    }
   }
 }

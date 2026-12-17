@@ -294,6 +294,8 @@ PanelWindow {
     edge: win.otok.capsule
   }
   UseTip { otok: win.otok; screenName: win.modelData.name }
+  // A source of the island's data does not answer (otok 1.67.0): what, and since when, under the capsule.
+  BlindTip { otok: win.otok; screenName: win.modelData.name }
 
   // The keyboard while no field has it (Service.qml, "by keyboard").
   Item {

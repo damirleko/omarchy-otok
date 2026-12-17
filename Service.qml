@@ -368,6 +368,54 @@ Item {
     openFor("live", screenName, there)
   }
 
+  // ---- what the island cannot see (otok 1.67.0)
+
+  // A source that does not answer shows a small red dot beside the clock; the mouse on it says what and since when (BlindTip.qml).
+  // watch.py and news.py tell since when each of theirs fails (health); how long counts is decided here.
+  readonly property int blindAfter: 120000  // ms: what is blind for this long is shown; GitHub, the limits and the renewal say their own time
+  readonly property int blindRestarts: 3  // watch.py or news.py started again this many times in blindWindow
+  readonly property int blindWindow: 600000
+  property var watchHealth: ({})  // from watch.py: orca, amp -> since when (ms)
+  property var newsHealth: ({})  // from news.py: prs, limits, renew -> {since: ms, after: s}
+  property double watchDownAt: 0  // since when watch.py is not running (0: it runs)
+  property double newsDownAt: 0
+  property var watchExits: []  // when it ended, within blindWindow
+  property var newsExits: []
+  property double blindNow: Date.now()
+  function exited(times) { var n = Date.now(); return times.filter(function(t) { return n - t < blindWindow }).concat([n]) }
+  // A restart on purpose (demo) is not a failure: it does not count among the exits.
+  function watchExited(deliberate) { watchDownAt = Date.now(); if (!deliberate) watchExits = exited(watchExits) }
+  function newsExited() { newsDownAt = Date.now(); newsExits = exited(newsExits) }
+  // What is blind at `now`: [{key, text, since}], the oldest first. A closed Orca is not blind (Damir, 6.12.2026.).
+  function blindList(now) {
+    var out = []
+    var add = function(key, text, since) { out.push({ key: key, text: text, since: since }) }
+    var late = function(since, after) { return since > 0 && now - since >= after }
+    // Restarted often, and the last time not yet blindAfter ago: a process that runs that long is back.
+    var restarted = function(times) { var recent = times.filter(function(t) { return now - t < blindWindow }); return recent.length >= blindRestarts && now - recent[recent.length - 1] < blindAfter ? recent[0] : 0 }
+    var watchSince = late(watchDownAt, blindAfter) ? watchDownAt : restarted(watchExits)
+    if (watchSince) add("watch", "Ne vidim Orcu: watch.py stao", watchSince)
+    if (orcaUp && late(watchHealth.orca || 0, blindAfter)) add("orca", "Orca: ne odgovara", watchHealth.orca)
+    if (late(watchHealth.amp || 0, blindAfter)) add("amp", "Amp: CLI pada", watchHealth.amp)
+    var newsSince = late(newsDownAt, blindAfter) ? newsDownAt : restarted(newsExits)
+    if (newsSince) add("news", "Limiti i PR-ovi: news.py stao", newsSince)
+    var h = newsHealth || ({})
+    var told = { prs: "GitHub: ne odgovara", limits: "Limiti Claudea: nisu osvježeni", renew: "Claude Pro: obnova tokena pala" }
+    Object.keys(told).forEach(function(k) { if (h[k] && late(h[k].since || 0, (h[k].after || 0) * 1000)) add(k, told[k], h[k].since) })
+    return out.sort(function(a, b) { return a.since - b.since })
+  }
+  function blindLine(b) { return b.text + " u " + Qt.formatDateTime(new Date(b.since), "HH:mm") }
+  // A locked screen shows nothing (and watch.py asks nobody then).
+  readonly property var blind: locked ? [] : blindList(blindNow)
+  Timer { interval: 30000; repeat: true; triggeredOnStart: true; running: !root.locked; onTriggered: root.blindNow = Date.now() }
+  property string blindTipAt: ""
+  property point blindTipSpot: Qt.point(0, 0)  // the left end of the capsule, under it
+  function blindTip(name, on, box) {
+    if (on && blind.length) { blindTipSpot = Qt.point(box.x, box.y + box.height); blindTipAt = name }
+    else if (blindTipAt === name) blindTipAt = ""
+  }
+  onBlindChanged: if (!blind.length) blindTipAt = ""
+
   // ---- limits and pull requests (news.py)
 
   property var limits: []
@@ -411,13 +459,14 @@ Item {
         try {
           var n = JSON.parse(line)
           root.lastNews = { limits: n.limits, prs: n.prs, open: n.open }
-          if (!root.demo) root.takeNews(n)
+          root.newsDownAt = 0
+          if (!root.demo) { root.newsHealth = n.health || ({}); root.takeNews(n) }
         } catch (e) { console.warn("damir.otok:", e) }
       }
     }
     stderr: SplitParser { onRead: function(line) { console.warn("damir.otok:", line) } }
-    onStarted: { root.sendSeenPrs(); root.sendLimitsMode() }
-    onExited: newsAgain.restart()
+    onStarted: { root.sendSeenPrs(); root.sendLimitsMode(); if (root.locked) news.write("sleep\n") }
+    onExited: { root.newsExited(); newsAgain.restart() }
   }
   Timer { id: newsAgain; interval: 30000; onTriggered: news.running = true }
 
@@ -609,6 +658,7 @@ Item {
     var raw = JSON.stringify(snap.done || [])
     if (raw !== root.doneRaw) { root.doneRaw = raw; root.done = snap.done || [] }
     root.snapped = true
+    root.watchHealth = snap.health || ({})
     if (root.demo && snap.jots !== undefined) root.jots = snap.jots || []
     if (snap.tools) {
       if (snap.tools.installed !== undefined) root.installedTools = snap.tools.installed || ({})
@@ -1270,7 +1320,7 @@ Item {
   property var unsent: []
   // While the screen is locked watch.py asks nobody; it goes on at once when the screen is open, and when the overview is.
   function tell(what) { if (!demo && watcher.running) watcher.write(what + "\n") }
-  onLockedChanged: tell(locked ? "sleep" : "wake")
+  onLockedChanged: { tell(locked ? "sleep" : "wake"); if (!demo && news.running) news.write(locked ? "sleep\n" : "wake\n") }
   function sendSeen() {
     if (!watcher.running) return
     unsent.forEach(function(k) { watcher.write("seen " + k + "\n") })
@@ -1729,18 +1779,20 @@ Item {
     command: ["python3", "-I", root.script("watch.py")]
     running: true
     stdinEnabled: true
-    onStarted: { root.sendSeen(); if (root.locked) root.tell("sleep") }
+    onStarted: { root.deliberate = false; root.sendSeen(); if (root.locked) root.tell("sleep") }
     stdout: SplitParser {
       onRead: function(line) {
         beat.restart()
+        root.watchDownAt = 0
         if (root.demo) return
         try { var s = JSON.parse(line); if (!s.beat) root.take(s) } catch (e) { console.warn("damir.otok:", e) }
       }
     }
     stderr: SplitParser { onRead: function(line) { console.warn("damir.otok:", line) } }
-    onExited: { root.snapped = false; root.active = []; root.rawWait = []; root.orcaUp = false; root.applyWait(); again.interval = root.restarting ? 300 : 10000; root.restarting = false; again.restart() }
+    onExited: { root.watchExited(root.deliberate); root.deliberate = false; root.snapped = false; root.active = []; root.rawWait = []; root.orcaUp = false; root.watchHealth = ({}); root.applyWait(); again.interval = root.restarting ? 300 : 10000; root.restarting = false; again.restart() }
   }
   property bool restarting: false
+  property bool deliberate: false  // the restart was asked for (demo), not a failure
   // It says something every 30 s at least; silent for longer, it hangs.
   Timer { id: beat; interval: 120000; running: watcher.running; onTriggered: { console.warn("damir.otok: watch.py ne odgovara, pokrećem ga ponovno"); root.restarting = true; watcher.signal(9) } }
   Timer { id: again; onTriggered: watcher.running = true }
@@ -1762,6 +1814,7 @@ Item {
       root.notesMissed = []; root.notes.history = root.notes.history.filter(function(n) { return !n.demo })
       root.takeNews(root.lastNews)
       root.restarting = true
+      root.deliberate = true
       watcher.running = false
       return "ok"
     }
@@ -1809,7 +1862,7 @@ Item {
     function state(): string {
       return JSON.stringify({ active: root.active.length, wait: root.wait.length, shown: root.shown ? root.shown.k : "",
         covered: root.covered, front: root.frontApp, minis: root.minis.length, clocks: root.minis.filter(function(m) { return m.withClock }).length, calendar: root.calendar,
-        wide: root.wide, pill: root.face.line.name + "|" + root.face.line.text + "|" + root.face.time + "|" + root.face.more, limits: root.limits.length, prs: root.prs.length, typing: root.typingKey, keyed: root.keyed, keys: root.keys, reply: root.replyKey, quiet: root.quiet, rec: root.filming ? film.recTime : "", drop: root.filmFlow, dropHides: root.filmHidden, agent: root.dropping ? root.dropKind : "", agentDrop: root.dropFlow, music: !!root.music, reminders: film.reminders.length, peek: root.peeking ? root.peekJob.key : "" })
+        wide: root.wide, pill: root.face.line.name + "|" + root.face.line.text + "|" + root.face.time + "|" + root.face.more, limits: root.limits.length, prs: root.prs.length, typing: root.typingKey, keyed: root.keyed, keys: root.keys, reply: root.replyKey, quiet: root.quiet, rec: root.filming ? film.recTime : "", drop: root.filmFlow, dropHides: root.filmHidden, agent: root.dropping ? root.dropKind : "", agentDrop: root.dropFlow, music: !!root.music, reminders: film.reminders.length, peek: root.peeking ? root.peekJob.key : "", blind: root.blind.map(function(b) { return b.key }) })
     }
   }
 

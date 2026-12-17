@@ -61,6 +61,11 @@ ASLEEP = 1.0  # s: the loop's tick while the screen is locked
 
 
 RUNNING = set()  # process groups of CLI calls still going, ended with watch.py
+HEALTH = {}  # Otok 1.67.0: source -> when (ms) it began not to answer; the island counts it blind after a while
+
+
+def now_ms():
+    return int(time.time() * 1000)
 
 
 def call(argv):
@@ -106,6 +111,16 @@ def orca_up():
         return True
     except Exception:
         return False
+
+
+def amp_health(listed):
+    """The list of Amp threads came or did not: blind since the first miss, until a call works. A locked screen asks nothing."""
+    if SLEEPING[0]:
+        return
+    if isinstance(listed, list):
+        HEALTH.pop("amp", None)
+    else:
+        HEALTH.setdefault("amp", now_ms())
 
 
 def clip(v, n=90):
@@ -1210,7 +1225,8 @@ def main():
             save(DONE, done)
         print(json.dumps({"active": [*tracker.active.values(), *claude.active.values(), *amps.active.values()],
                           "wait": [*tracker.wait.values(), *claude.wait.values(), *amps.wait.values()], "events": events,
-                          "done": done_jobs(done), "tools": {"installed": installed, "orcaUp": orca_installed and orca_up()}}), flush=True)
+                          "done": done_jobs(done), "tools": {"installed": installed, "orcaUp": orca_installed and orca_up()},
+                          "health": dict(HEALTH)}), flush=True)
 
     dirty, last, full, buf = {"turns", "items", "work"}, 0, 0, b""
     misses = partial = 0  # failed readings in a row: Orca itself, or one bot
@@ -1244,6 +1260,7 @@ def main():
             # Closed: ask nothing (Damir 6.12.2026.), say it once, and start afresh when it is back.
             last, dirty = time.monotonic(), dirty | want
             misses = 6
+            HEALTH.pop("orca", None)  # closed is not blind (Damir 6.12.2026.)
             if not down:
                 down = True
                 print("otok: Orca je ugašena, ne pitam je dok se ne upali", file=sys.stderr, flush=True)
@@ -1273,12 +1290,14 @@ def main():
             # minutes is not slowness: then start afresh, or old cards would stay forever.
             dirty |= want
             misses = min(misses + 1, 6)
+            HEALTH.setdefault("orca", now_ms())
             failing = failing or time.monotonic()
             if time.monotonic() - failing > STUCK and not tracker.first:
                 tracker, dirty, bots, failing = Tracker(seen), {"turns", "items", "work"}, [], 0
                 report([])
             return
         failing = 0
+        HEALTH.pop("orca", None)
         data["ps"] = ps.result()
         failed = set()
         for (what, b), answer in asked.items():
@@ -1349,6 +1368,7 @@ def main():
         """One round: the list of threads, then those that changed since they were read (and, when eager, the working ones again)."""
         listed = pool.submit(amp, "threads", "list", "--json", "--limit", "20")
         yield from until([listed])
+        amp_health(listed.result())
         if not isinstance(listed.result(), list):
             return  # offline or signed out: keep what is known
         now, t = int(time.time() * 1000), time.monotonic()
@@ -1379,6 +1399,7 @@ def main():
             report(events)
 
     reading, runtime_at = None, None
+    told_health = {}
     amp_reading, amp_at, amp_eager = None, 0, False
     asleep = False  # the screen is locked
     beat = time.monotonic()
@@ -1425,6 +1446,9 @@ def main():
                     e["job"] = dict(e["job"], said=file_said(e["job"]["tx"]) or e["job"].get("said", ""), facts=turn_facts(e["job"]["tx"]))
             if changed:
                 report(events)
+        if HEALTH != told_health:
+            told_health = dict(HEALTH)
+            report([])
         t = time.monotonic()
         if orca_installed:
             files = stamps()
@@ -1434,6 +1458,8 @@ def main():
                 rt = None
             if rt != runtime_at:
                 runtime_at, misses = rt, 0  # Orca started or stopped: look at once, not after the wait
+                if not orca_up():
+                    HEALTH.pop("orca", None)
             dirty |= {WATCHED[n] for n in files if files[n] != seen_files.get(n)}
             seen_files = files
             if t - full > FULL and not asleep:

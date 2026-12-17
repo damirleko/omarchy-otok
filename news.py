@@ -6,7 +6,8 @@ of the providers. From them a Claude limit that will run out before it is renewe
 Pull requests are read with gh (when installed): every 2 minutes, every 30 s
 while checks run, and when the overview opens.
 Lines on stdin: "seen <pull request URL>" for a failed one looked at; "mode left" / "mode used"
-for the limits display mode; "poke" when the overview opened. Ends when stdin closes.
+for the limits display mode; "poke" when the overview opened; "sleep" / "wake" when the screen locks and opens
+(while it sleeps systemd is not asked). Ends when stdin closes.
 """
 import json, os, re, select, shutil, subprocess, sys, time
 from concurrent.futures import ThreadPoolExecutor
@@ -34,6 +35,11 @@ SLOW, FAST, OFFLINE, STEADY, OLD = 120, 30, 300, 25, 14 * 86400
 FRESH = 15  # s; what GitHub said this recently is not asked again when the overview opens
 STALE = 600  # s; a refresh that failed once is not worth a mark
 GONE = 86400  # s; a plain provider limit not refreshed for a day is not shown
+# Otok 1.67.0: when the island counts a source as blind (it tells the time the source began to fail; the island waits this many seconds).
+GH_BLIND, LIMITS_BLIND, RENEW_BLIND = 600, 1800, 120
+RENEW = "claude-osvjezi-racune.service"  # renews the tokens of Claude's other accounts, every 2 hours
+RENEW_EVERY = 30  # s between two questions to systemd
+RENEW_SINCE = [0]  # s: when a failure without a time of its own was first seen; forgotten when the renewal works
 URL = r"https://github\.com/[A-Za-z0-9-]+/(?!\.\.?/)[A-Za-z0-9._-]+/pull/[0-9]+"
 # Damir's own everywhere, and Karlo's in the repository they share (Damir, 17.12.2026.): those are only listed.
 OTHERS = "is:pr is:open author:karlocicko repo:karlocicko/horvind-admin"
@@ -230,6 +236,56 @@ def read_limits(files, now, mode="left"):
     for _, _, rows in other_groups:
         out.extend(rows)
     return out
+
+
+def limits_blind(files, now):
+    """The limits of the active Claude account not refreshed for LIMITS_BLIND seconds: {"since": ms, "after": s}, else None"""
+    data = (files or {}).get("claude")
+    if not isinstance(data, dict):
+        return None
+    accounts = [a for a in (data.get("accounts") or []) if isinstance(a, dict)]
+    acc = next((a for a in accounts if a.get("active")), None) or next((a for a in accounts if a.get("primary")), None) or (accounts[0] if accounts else None)
+    fetched = acc.get("fetchedAt") if acc else None
+    if not isinstance(fetched, (int, float)) or isinstance(fetched, bool):
+        fetched = data.get("limitsFetchedAt")
+    if not isinstance(fetched, (int, float)) or isinstance(fetched, bool) or fetched <= 0 or now - fetched / 1000 < LIMITS_BLIND:
+        return None
+    return {"since": int(fetched), "after": LIMITS_BLIND}
+
+
+def spent_limit():
+    """The last run of the renewal failed only because the weekly limit of Claude Pro is spent (api_error_status=429): a limit, not a fault (Damir, 17.12.2026.)"""
+    try:
+        p = subprocess.run(["journalctl", "--user", "-u", RENEW, "-n", "40", "--no-pager", "-o", "cat"],
+                           capture_output=True, text=True, timeout=5, cwd="/tmp", stdin=subprocess.DEVNULL)
+    except (OSError, ValueError, subprocess.SubprocessError):
+        return False
+    lines = p.stdout.splitlines() if not p.returncode else []
+    last = max([i for i, l in enumerate(lines) if l.startswith("Starting ")] or [0])
+    # What the script itself printed in that run (not systemd's lines); all but its two good outcomes are failures, whatever the words
+    mine = [l for l in lines[last:] if l.strip() and not l.startswith(("Starting ", "Finished ", "Failed to start ", RENEW + ":"))]
+    failed = [l for l in mine if "preskačem" not in l and "token obnovljen" not in l]
+    return bool(failed) and all("api_error_status=429" in l for l in failed)
+
+
+def renew_blind(now):
+    """The last run of the renewal of Claude's tokens ended badly: {"since": ms, "after": s}, else None (also when systemd does not say)"""
+    try:
+        p = subprocess.run(["systemctl", "--user", "show", "-p", "Result", "-p", "ExecMainExitTimestamp", "--timestamp=unix", RENEW],
+                           capture_output=True, text=True, timeout=5, cwd="/tmp", stdin=subprocess.DEVNULL)
+        if p.returncode:
+            return None
+        got = dict(l.split("=", 1) for l in p.stdout.splitlines() if "=" in l)
+    except (OSError, ValueError, subprocess.SubprocessError):
+        return None
+    if got.get("Result", "success") == "success" or spent_limit():
+        RENEW_SINCE[0] = 0
+        return None
+    at = re.fullmatch(r"@(\d+)", got.get("ExecMainExitTimestamp", ""))
+    if at:
+        return {"since": int(at.group(1)) * 1000, "after": RENEW_BLIND}
+    RENEW_SINCE[0] = RENEW_SINCE[0] or now  # asked every RENEW_EVERY: the start must stay, or the failure would never be old enough
+    return {"since": int(RENEW_SINCE[0] * 1000), "after": RENEW_BLIND}
 
 
 def level(pct):
@@ -549,6 +605,8 @@ def main():
     checks, files, stamps = Checks(prs_told), {}, {}
     rows, opened, shown, saved, buf = [], [], None, None, b""
     pool, asked, asked_at, next_at, offline = ThreadPoolExecutor(max_workers=1), None, 0, 0, 0
+    asleep = False  # the screen is locked: systemd is not asked
+    gh_since, renew, renew_at = 0, None, 0  # when GitHub began not to answer (s); what the renewal said, and when it was asked (monotonic)
     while True:
         if select.select([0], [], [], 2)[0]:
             chunk = os.read(0, 4096)
@@ -560,6 +618,10 @@ def main():
                 if cmd == "seen" and checks.told and arg in checks.told:
                     checks.told[arg]["seen"] = True
                     rows = [r for r in rows if r["url"] != arg or r["kind"] != "prfail"]
+                elif cmd == "sleep":
+                    asleep = True
+                elif cmd == "wake" and asleep:
+                    asleep, renew_at = False, 0  # asked at once
                 elif cmd == "poke" and asked is None:
                     next_at = sooner(next_at, asked_at, time.monotonic())
                 elif cmd == "mode" and arg in ("left", "used"):
@@ -575,6 +637,7 @@ def main():
             asked, asked_at = pool.submit(fetch_prs), time.monotonic()
         if asked is not None and asked.done():
             prs, asked = asked.result(), None
+            gh_since = 0 if prs is not None else gh_since or now
             if prs is not None:
                 rows, new = checks.update(prs, now)
                 opened = open_rows(prs)
@@ -592,9 +655,13 @@ def main():
         if state != saved:
             save(told, checks.told, forecast.state())
             saved = state
-        picture = json.dumps([limits, rows, opened])
+        if not asleep and time.monotonic() - renew_at >= RENEW_EVERY:
+            renew, renew_at = renew_blind(now), time.monotonic()
+        health = {k: v for k, v in (("prs", {"since": int(gh_since * 1000), "after": GH_BLIND} if gh_since else None),
+                                    ("limits", limits_blind(files, now)), ("renew", renew)) if v}
+        picture = json.dumps([limits, rows, opened, health])
         if events or picture != shown:
-            print(json.dumps({"limits": limits, "prs": rows, "open": opened, "events": events}), flush=True)
+            print(json.dumps({"limits": limits, "prs": rows, "open": opened, "events": events, "health": health}), flush=True)
             shown = picture
 
 

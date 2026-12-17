@@ -1,5 +1,6 @@
 """watch.py with Orca closed or running: Orca is not asked while it is closed (Damir 6.12.2026.)."""
 import json, os, subprocess, sys, tempfile, time, unittest
+from unittest import mock
 from otok import DIR, load
 
 w = load("watch")
@@ -109,6 +110,115 @@ class Running(unittest.TestCase):
         self.assertIn("tools", snaps[0])
         self.assertFalse(snaps[0]["tools"]["installed"]["orca"])
         self.assertFalse(snaps[0]["tools"]["orcaUp"])
+
+
+class Blind(unittest.TestCase):
+    """Otok 1.67.0: Orca that runs but does not answer, and Amp whose calls fail, go out as `health` with the time they began.
+    Orca that is closed is not blind (Damir 6.12.2026.)."""
+
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.home = tmp.name
+        for d in ("/.config/orca", "/.local/bin"):
+            os.makedirs(self.home + d)
+
+    def tool(self, name, body):
+        path = self.home + "/.local/bin/" + name
+        with open(path, "w") as f:
+            f.write("#!/bin/sh\n" + body)
+        os.chmod(path, 0o755)
+
+    def runtime(self, pid):
+        with open(self.home + "/.config/orca/orca-runtime.json", "w") as f:
+            json.dump({"pid": pid}, f)
+
+    def watch(self, steps):
+        """watch.py with steps [(seconds to wait, then a line for its stdin, or a function to call)]; the snapshots it printed."""
+        p = subprocess.Popen([sys.executable, "-I", os.path.join(DIR, "watch.py")], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                             stderr=subprocess.DEVNULL, text=True, env={"HOME": self.home, "PATH": "/usr/bin:/bin"})
+        for seconds, line in steps:
+            time.sleep(seconds)
+            if callable(line):
+                line()
+            elif line:
+                p.stdin.write(line + "\n")
+                p.stdin.flush()
+        p.stdin.close()
+        out = p.stdout.read()
+        p.stdout.close()
+        p.wait(timeout=5)
+        return [d for d in map(json.loads, filter(str.strip, out.splitlines())) if not d.get("beat")]
+
+    def test_orca_that_runs_and_does_not_answer_is_blind_since_the_first_miss(self):
+        self.tool("orca-ide", "echo not json\nexit 1\n")
+        self.runtime(os.getpid())
+        before = time.time() * 1000
+        snaps = self.watch([(2, "")])
+        self.assertTrue(snaps)
+        since = snaps[-1]["health"]["orca"]
+        self.assertTrue(before - 1000 <= since <= time.time() * 1000)
+
+    def test_orca_that_answers_is_not_blind(self):
+        self.tool("orca-ide", "echo '{\"ok\": true, \"result\": {\"worktrees\": []}}'\n")
+        self.runtime(os.getpid())
+        snaps = self.watch([(2, "")])
+        self.assertTrue(snaps)
+        self.assertTrue(all(s["health"] == {} for s in snaps))
+
+    def test_orca_that_is_closed_is_not_blind(self):
+        self.tool("orca-ide", "exit 1\n")  # no runtime file: nobody asks it
+        snaps = self.watch([(2, "")])
+        self.assertTrue(snaps)
+        self.assertTrue(all("orca" not in s["health"] for s in snaps))
+
+    def test_orca_that_stops_answering_and_is_closed_is_not_blind_any_more(self):
+        self.tool("orca-ide", "exit 1\n")
+        dead = subprocess.Popen(["sleep", "60"])
+        self.addCleanup(dead.kill)
+        self.runtime(dead.pid)
+        p = subprocess.Popen([sys.executable, "-I", os.path.join(DIR, "watch.py")], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                             stderr=subprocess.DEVNULL, text=True, env={"HOME": self.home, "PATH": "/usr/bin:/bin"})
+        time.sleep(1.5)
+        dead.kill()
+        dead.wait()
+        self.runtime(dead.pid)  # the file changes: look at once
+        time.sleep(2)
+        p.stdin.close()
+        snaps = [d for d in map(json.loads, filter(str.strip, p.stdout.read().splitlines())) if not d.get("beat")]
+        p.stdout.close()
+        p.wait(timeout=5)
+        self.assertTrue(any("orca" in s["health"] for s in snaps))
+        self.assertEqual(snaps[-1]["health"], {})
+
+    def test_amp_that_fails_is_blind_and_is_not_when_a_call_works(self):
+        self.tool("amp", 'if [ -f "$HOME/works" ]; then echo "[]"; else echo broken >&2; exit 1; fi\n')
+        before = time.time() * 1000
+        snaps = self.watch([(1.5, lambda: open(self.home + "/works", "w").close()), (0.2, "poke"), (1.5, "")])
+        failed = [s for s in snaps if "amp" in s["health"]]
+        self.assertTrue(failed)
+        self.assertTrue(before - 1000 <= failed[0]["health"]["amp"] <= time.time() * 1000)
+        self.assertEqual(snaps[-1]["health"], {})
+
+
+class AmpHealth(unittest.TestCase):
+    def setUp(self):
+        patch = mock.patch.dict(w.HEALTH, clear=True)
+        patch.start()
+        self.addCleanup(patch.stop)
+
+    def test_the_first_failure_sets_the_time_and_a_list_that_comes_clears_it(self):
+        w.amp_health(None)
+        first = w.HEALTH["amp"]
+        w.amp_health({})  # not a list of threads
+        self.assertEqual(w.HEALTH["amp"], first)  # still the first miss
+        w.amp_health([])
+        self.assertNotIn("amp", w.HEALTH)
+
+    def test_a_locked_screen_is_not_a_failure(self):
+        with mock.patch.object(w, "SLEEPING", [True]):
+            w.amp_health(None)
+        self.assertNotIn("amp", w.HEALTH)
 
 
 class Save(unittest.TestCase):
