@@ -616,5 +616,90 @@ class Poke(unittest.TestCase):
                 p.wait(5)
 
 
+class Blind(unittest.TestCase):
+    """Otok 1.67.0: what news.py cannot see (GitHub, old limits, a failed renewal) goes out as `health`."""
+
+    def claude(self, *accounts):
+        return {"claude": {"accounts": [dict(a, limits=[{"label": "Weekly (7-day)", "percent": 0.5, "resetsAt": iso(NOW + 86400)}]) for a in accounts]}}
+
+    def test_the_active_account_not_refreshed_for_half_an_hour_is_blind(self):
+        files = self.claude({"active": True, "fetchedAt": (NOW - 31 * 60) * 1000})
+        self.assertEqual(n.limits_blind(files, NOW), {"since": (NOW - 31 * 60) * 1000, "after": 30 * 60})
+
+    def test_a_fresh_one_is_not(self):
+        self.assertIsNone(n.limits_blind(self.claude({"active": True, "fetchedAt": (NOW - 29 * 60) * 1000}), NOW))
+
+    def test_half_an_hour_exactly_is_blind(self):
+        self.assertIsNotNone(n.limits_blind(self.claude({"active": True, "fetchedAt": (NOW - 30 * 60) * 1000}), NOW))
+
+    def test_only_the_active_account_counts(self):
+        old = (NOW - 5 * 3600) * 1000
+        files = self.claude({"active": True, "fetchedAt": (NOW - 60) * 1000}, {"active": False, "fetchedAt": old})
+        self.assertIsNone(n.limits_blind(files, NOW))
+        files = self.claude({"active": False, "fetchedAt": (NOW - 60) * 1000}, {"active": True, "fetchedAt": old})
+        self.assertEqual(n.limits_blind(files, NOW)["since"], old)
+
+    def test_no_reading_to_judge_is_not_blind(self):
+        for files in ({}, {"claude": {}}, {"agy": {"limitsFetchedAt": 1}}, self.claude({"active": True}), {"claude": "x"}):
+            self.assertIsNone(n.limits_blind(files, NOW), files)
+
+    def test_one_account_file_without_a_list_uses_the_time_of_the_file(self):
+        files = {"claude": {"limits": [{"label": "Weekly (7-day)", "percent": 0.5}], "limitsFetchedAt": (NOW - 3600) * 1000}}
+        self.assertEqual(n.limits_blind(files, NOW)["since"], (NOW - 3600) * 1000)
+
+    def systemctl(self, out, code=0):
+        return mock.patch.object(n.subprocess, "run", return_value=mock.Mock(stdout=out, returncode=code))
+
+    def test_a_renewal_that_failed_is_blind_since_it_ended(self):
+        with self.systemctl("Result=exit-code\nExecMainExitTimestamp=@1797533000\n") as run:
+            self.assertEqual(n.renew_blind(NOW), {"since": 1797533000000, "after": 120})
+        self.assertIn("claude-osvjezi-racune.service", run.call_args[0][0])
+
+    def test_a_renewal_that_worked_is_not(self):
+        with self.systemctl("Result=success\nExecMainExitTimestamp=@1797533000\n"):
+            self.assertIsNone(n.renew_blind(NOW))
+
+    def test_a_failure_without_a_time_counts_from_now(self):
+        with self.systemctl("Result=timeout\nExecMainExitTimestamp=\n"):
+            self.assertEqual(n.renew_blind(NOW)["since"], int(NOW * 1000))
+
+    def test_systemctl_that_does_not_work_says_nothing(self):
+        with self.systemctl("", 1):
+            self.assertIsNone(n.renew_blind(NOW))
+        with mock.patch.object(n.subprocess, "run", side_effect=FileNotFoundError):
+            self.assertIsNone(n.renew_blind(NOW))
+        with mock.patch.object(n.subprocess, "run", side_effect=subprocess.TimeoutExpired("systemctl", 5)):
+            self.assertIsNone(n.renew_blind(NOW))
+
+    def run_news(self, gh_script, seconds=5):
+        """news.py for a few seconds with a gh (and a systemctl that is fine) of its own; its lines."""
+        with tempfile.TemporaryDirectory() as d:
+            for name, body in (("gh", gh_script), ("systemctl", "echo Result=success\n")):
+                with open(os.path.join(d, name), "w") as f:
+                    f.write("#!/bin/sh\n" + body)
+                os.chmod(os.path.join(d, name), 0o755)
+            p = subprocess.Popen([sys.executable, "-I", n.__file__], stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True,
+                                 env={"HOME": d, "PATH": d + ":/usr/bin:/bin"})
+            time.sleep(seconds)
+            p.stdin.close()
+            out = p.stdout.read()
+            p.wait(5)
+        return [json.loads(l) for l in out.splitlines() if l.strip()]
+
+    def test_github_that_does_not_answer_is_told_with_the_time_it_began(self):
+        before = time.time() * 1000
+        lines = self.run_news("exit 1\n")
+        self.assertTrue(lines)
+        h = lines[-1]["health"]["prs"]
+        self.assertEqual(h["after"], 600)
+        self.assertTrue(before - 1000 <= h["since"] <= time.time() * 1000)
+        self.assertNotIn("limits", lines[-1]["health"])
+
+    def test_github_that_answers_is_not_blind(self):
+        lines = self.run_news('echo \'{"data":{"search":{"nodes":[]}}}\'\n')
+        self.assertTrue(lines)
+        self.assertEqual(lines[-1]["health"], {})
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -144,6 +144,7 @@ BarWidget {
     x: (root.withClock ? root.gap : pill.x) + root.side
     y: pill.y
     face: root.face
+    blind: root.blindOn
     cut: pill.color
     opacity: root.room === 0 ? 0 : 1
     // Around the middle of the capsule, which is before this when it holds the clock.
@@ -225,6 +226,11 @@ BarWidget {
     }
     onHover: if (!hovered && root.otok) root.otok.unlook()
   }
+  // A source of the island's data does not answer (otok 1.67.0): the red dot at the end of the capsule, and under it, with the mouse on it, what and since when.
+  readonly property bool blindOn: !!otok && otok.blind.length > 0
+  readonly property real dotFrom: Math.max(0, tail.dotX - Style.space(4))  // the dot's place in the tail starts here, and goes to its end
+  readonly property bool onBlind: blindHit.hovered
+  onOnBlindChanged: if (otok) otok.blindTip(screenName, onBlind, box())
   // Not for a mouse that only passes by.
   Timer { id: rest; interval: 200; onTriggered: if (root.otok && root.face) root.otok.look(root.face.line, root.screenName) }
   // Beside the clock: the face before it and the rhythm after it do the same.
@@ -250,9 +256,19 @@ BarWidget {
     id: hit
     pressable: root.room > 0
     x: root.gap + (root.withClock ? root.side : pill.x + root.side)
-    width: root.withClock ? root.room : root.width - x
+    width: (root.withClock ? root.room : root.width - x) - (root.blindOn ? Math.max(0, root.room - root.dotFrom) : 0)
     onPress: function(button) { root.clicked(button, hovered) }
     onHover: root.hoverFace(hovered)
+  }
+  // The dot does nothing on a click, like the sign of the microphone: no hand, and the right click opens the overview.
+  Spot {
+    id: blindHit
+    pressable: root.blindOn && root.room > root.dotFrom
+    x: hit.x + root.dotFrom
+    width: root.blindOn ? Math.max(0, root.room - root.dotFrom) : 0
+    cursorShape: Qt.ArrowCursor
+    acceptedButtons: Qt.RightButton
+    onPress: function(button) { root.bump(); root.otok.toggleAll(root.screenName, hovered) }
   }
   // On the clock a right click opens the overview too, also when there is nothing beside it. What it
   // does in Omarchy, another way to write the date, is a button there: the bar has no keyboard, so
