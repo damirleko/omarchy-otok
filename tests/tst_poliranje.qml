@@ -1174,6 +1174,34 @@ Item {
       compare(width("x".repeat(200)), 520, "preduga riječ staje na 520")
     }
 
+    function shownTexts(item, out) {
+      if (item.visible && item.font !== undefined && item.text !== undefined && item.width > 0) out.push(String(item.text))
+      for (var k = 0; k < item.children.length; k++) shownTexts(item.children[k], out)
+      return out
+    }
+
+    // Damir 17.12.2026.: trajanja i ukupni brojevi ne pišu se u pregledu; trajanje je u oblačiću (test_31).
+    function test_32_no_durations_and_no_totals() {
+      var jobs = jobsOf([3, 1, 1, 1, 1, 1, 1])
+      var otok = mockOtokComp.createObject(root, { limits: makeLimits(), openPrs: makePrs(), doneToday: jobs })
+      var view = overviewComp.createObject(root, { otok: otok })
+      wait(20)
+      view.jobOpen = view.jobId(jobs[0])  // its steps too
+      wait(20)
+      var ends = []
+      findAllByName(view, "doneJob").forEach(function(row) {
+        shownTexts(row, []).forEach(function(t) { if (/^\d+ (s|min|h|d)\b/.test(t)) ends.push(t) })
+      })
+      compare(ends.join(), "", "nijedan redak ne piše trajanje")
+      ;["Danas gotovo", "Otvoreni PR-ovi"].forEach(function(name) {
+        var head = findAllByName(view, "headSign").map(function(h) { return h.parent }).filter(function(h) { return h.text === name })[0]
+        verify(head, name)
+        compare(String(head.end), "", name + " bez ukupnog broja")
+      })
+      verify(findAllByName(view, "entryCount").some(function(c) { return c.visible }), "broj koraka ostaje")
+      view.destroy(); otok.destroy()
+    }
+
     // Damir 15.12.2026.: naslovi odjeljaka su samo ikona u boji (riječ je u oblačiću na miš i za čitač), a „inbox.md” je maknut.
     function test_24_part_heads_are_signs_without_words() {
       var otok = mockOtokComp.createObject(root, {
@@ -1188,19 +1216,14 @@ Item {
       var heads = findAllByName(view, "headSign").map(function(h) { return h.parent })
       var named = heads.map(function(h) { return h.text }).filter(function(t) { return t !== "" })
       for (var i = 0; i < words.length; i++) verify(named.indexOf(words[i]) >= 0, words[i] + " ima naslov sa znakom")
-      var shown = function(item, out) {
-        if (item.visible && item.font !== undefined && item.text !== undefined && item.width > 0) out.push(String(item.text))
-        for (var k = 0; k < item.children.length; k++) shown(item.children[k], out)
-        return out
-      }
-      var out = shown(view, [])
+      var out = shownTexts(view, [])
       for (i = 0; i < words.length; i++) verify(out.indexOf(words[i]) < 0, words[i] + " se ne piše kao tekst naslova")
       verify(out.indexOf("inbox.md") < 0, "inbox.md je maknut")
       // Orbovi i Runner nemaju znak, pa im riječ ostaje.
       otok.ampRunner = [{ key: "r", text: "Nit", chat: "T-1" }]
       otok.ampOrbs = [{ key: "o", text: "Nit", chat: "T-2" }]
       wait(50)
-      out = shown(view, [])
+      out = shownTexts(view, [])
       verify(out.indexOf("Orbovi") >= 0 && out.indexOf("Runner") >= 0, "Orbovi i Runner zadržavaju tekst")
       heads.forEach(function(h) { if (h.signOnly) verify(h.tint != view.soft, h.text + " ima svoju boju") })
       // Riječ se kaže na miš: oblačić uz znak Limiti.
@@ -1569,25 +1592,26 @@ Item {
       wait(20)
       var list = findByName(view, "doneList")
       var rows = findAllByName(list, "doneJob")
-      var tip = findByName(view, "doneTip")
+      var tip = findByName(view, "rowTip")
       verify(tip && !tip.visible, "bez miša nema oblačića")
       var y0 = rows[0].y
       mouseMove(rows[0], rows[0].width / 2, 10)
       mouseMove(rows[0], rows[0].width / 2 + 2, 11)
       wait(250)
       verify(tip.visible && tip.opacity === 1)
-      compare(tip.text, jobs[0].said)
+      compare(tip.text, otok.duration(jobs[0].ms) + " · " + jobs[0].said)
       verify(!list.contains(tip) && tip.parent === view, "izvan liste")
       var p = tip.mapToItem(view, 0, 0)
       verify(p.x >= 0 && p.y >= 0 && p.x + tip.width <= view.width && p.y + tip.height <= view.height, "unutar kartice")
       verify(tip.width <= Style.space(280))
       verify(tip.lines > 1 && tip.height > Style.space(24), "više redaka")
       compare(rows[0].y, y0, "ništa se ne pomiče")
-      // Under the mouse on a row without a reply there is no bubble.
+      // On a row without a reply the bubble says only how long it took.
       mouseMove(rows[1], rows[1].width / 2, 10)
       mouseMove(rows[1], rows[1].width / 2 + 2, 11)
       wait(250)
-      verify(!tip.visible, "bez said nema oblačića")
+      verify(tip.visible)
+      compare(tip.text, otok.duration(jobs[1].ms))
       // A step has its own.
       mouseClick(rows[0], rows[0].width / 2, 10)
       wait(30)
@@ -1595,7 +1619,7 @@ Item {
       mouseMove(step, step.width / 2, 5)
       mouseMove(step, step.width / 2 + 2, 6)
       wait(250)
-      compare(tip.text, "Odgovor koraka")
+      compare(tip.text, otok.duration(jobs[0].steps[1].ms) + " · Odgovor koraka")
       verify(tip.visible)
       // The mouse leaves: it goes. A scroll takes it too, and it comes back only when the mouse moves.
       mouseMove(view, view.width - 2, view.height - 2)

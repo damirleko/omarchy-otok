@@ -978,7 +978,7 @@ Item {
       var view = overviewComp.createObject(root, { otok: otok })
       var part = findByName(view, "notesPart")
       verify(part.visible)
-      compare(findByName(view, "notesCount").text, "8")
+      verify(!findByName(view, "notesCount"), "bez ukupnog broja (Damir 17.12.2026.)")
       var list = findByName(view, "notesList")
       var entries = findAllByName(list, "noteEntry")
       compare(entries.length, 7, "ostali skrolom, bez retka Još")
@@ -996,9 +996,12 @@ Item {
       verify(crosses[0].tipBelow)
       verify(!crosses[4].tipBelow)
       verify(list.clip)
-      var many = findAllByName(view, "noteMany").filter(function(m) { return m.visible })
-      compare(many.length, 1)
-      compare(many[0].text, "· 2")
+      // Damir 17.12.2026. (skica C): a group is a pile, its edges peek out under the row; no "· 2" in the words.
+      verify(!findByName(view, "noteMany"), "bez broja u tekstu")
+      var piled = entries.filter(function(e) { return findAllByName(e, "noteEdge").length > 0 })
+      compare(piled.length, 1, "samo Markova skupina je hrpa")
+      compare(findAllByName(piled[0], "noteEdge").length, 1, "dvije obavijesti: jedan rub")
+      verify(piled[0].height > piled[0].cardHeight, "rub viri ispod kartice")
       // Fewer than five: only those that are there, no empty rows.
       box.clear()
       ;["Iva", "Ana"].forEach(function(s) { box.receive(fake({ summary: s })) })
@@ -1059,6 +1062,53 @@ Item {
       island.destroy(); svc.destroy()
     }
 
+    // Damir 17.12.2026.: sat obavijesti nije u retku nego u oblačiću na miš; nad × govori samo ×.
+    function test_48_time_of_a_notification_is_in_the_bubble() {
+      var box = notesComp.createObject(root, { demo: true })
+      ;["Iva", "Ana", "Meet", "Sustav", "Luka", "Petra"].forEach(function(s) { box.receive(fake({ summary: s })) })
+      var otok = mockOtokComp.createObject(root, { notes: box })
+      var view = overviewComp.createObject(root, { otok: otok })
+      wait(20)
+      var list = findByName(view, "notesList"), row = findAllByName(list, "noteEntry")[1]
+      var time = Qt.formatTime(new Date(row.newest.at), "HH:mm")
+      var texts = function(item, out) {
+        if (item.visible && item.font !== undefined && item.text !== undefined) out.push(String(item.text))
+        for (var k = 0; k < item.children.length; k++) texts(item.children[k], out)
+        return out
+      }
+      verify(texts(list, []).every(function(t) { return !/^\d\d:\d\d$/.test(t) }), "nijedan redak ne piše sat")
+      var tip = findByName(view, "rowTip")
+      verify(!tip.visible)
+      mouseMove(row, 100, 10); mouseMove(row, 103, 11)
+      wait(250)
+      verify(tip.visible)
+      compare(tip.text, time)
+      // A pile of three or more shows two edges, and its bubble says how many.
+      ;["Ana", "Ana", "Ana", "Ana"].forEach(function(n) { box.receive(fake({ summary: n })) })
+      wait(50)
+      var pile = findAllByName(list, "noteEntry").filter(function(e) { return e.newest.summary === "Ana" })[0]
+      compare(findAllByName(pile, "noteEdge").length, 2, "najviše dva ruba")
+      mouseMove(pile, 100, 10); mouseMove(pile, 103, 11)
+      wait(250)
+      compare(tip.text, pile.when + " · 5 obavijesti")
+      row = findAllByName(list, "noteEntry").filter(function(e) { return e.modelData.notes.length === 1 })[0]
+      mouseMove(row, 100, 10); mouseMove(row, 103, 11)
+      wait(250)
+      compare(tip.text, row.when, "jedna obavijest: samo sat")
+      var cross = findByName(row, "noteForget"), at = cross.mapToItem(row, cross.width / 2, cross.height / 2)
+      mouseMove(row, at.x, at.y); mouseMove(row, at.x + 1, at.y)
+      wait(250)
+      verify(cross.enabled && cross.opacity === 1, "× je tu")
+      verify(!tip.visible, "nad × nema sata")
+      mouseMove(row, 100, 10); mouseMove(row, 103, 11)
+      wait(250)
+      verify(tip.visible)
+      mouseWheel(list, 100, 60, 0, -120)
+      wait(250)
+      verify(!tip.visible, "skrol ga makne")
+      view.destroy(); box.destroy()
+    }
+
     function test_15_moon_before_the_clock_counts_what_waits() {
       var f = liveFaceComp.createObject(root, { live: { rec: 0, recTime: "", reminders: [], mic: false, cam: false }, hush: false })
       compare(f.implicitWidth, 0)
@@ -1101,10 +1151,8 @@ Item {
       var otok = mockOtokComp.createObject(root, { notes: box, orcaUp: true, claudeNames: ["Popravi gumb"] })
       var view = overviewComp.createObject(root, { otok: otok })
       compare(findAllByName(view, "noteEntry").length, 4, "dok watcher ne radi, vidi se sve")
-      compare(findByName(view, "notesCount").text, "4")
       otok.hideEchoes = true
       compare(findAllByName(view, "noteEntry").length, 2, "Signal i hitna")
-      compare(findByName(view, "notesCount").text, "2")
       compare(box.history.length, 4, "povijest ostaje cijela")
       otok.orcaUp = false
       compare(findAllByName(view, "noteEntry").length, 3, "Orca ne radi: njene se vide")
@@ -1197,9 +1245,9 @@ Item {
       var view = overviewComp.createObject(root, { otok: svc })
       wait(20)
       hoverDone(view, 0)
-      var tip = findByName(view, "doneTip"), row = findAllByName(view, "doneJob")[0], today = svc.doneToday
+      var tip = findByName(view, "rowTip"), row = findAllByName(view, "doneJob")[0], today = svc.doneToday
       verify(tip.visible)
-      compare(tip.text, "Prvi odgovor")
+      compare(tip.text, "2 s · Prvi odgovor")
       var changes = 0
       svc.doneTodayChanged.connect(function() { changes++ })
       svc.take(doneSnap())  // the same words, new objects
@@ -1218,12 +1266,12 @@ Item {
       var view = overviewComp.createObject(root, { otok: svc })
       wait(20)
       hoverDone(view, 0)
-      var tip = findByName(view, "doneTip")
-      compare(tip.text, "Prvi odgovor")
+      var tip = findByName(view, "rowTip")
+      compare(tip.text, "2 s · Prvi odgovor")
       // The same job with a new reply while the mouse stays on its row: the bubble says the new one.
       svc.take(doneSnap(function(jobs) { return jobs.map(function(j) { return j.id === "mark:h-102" ? Object.assign({}, j, { said: "Novi odgovor" }) : j }) }))
       wait(300)
-      compare(tip.text, "Novi odgovor")
+      compare(tip.text, "2 s · Novi odgovor")
       verify(tip.visible, "oblačić ostaje na poslu koji postoji")
       // Another agent finished: a new job on top; the mouse stands on the row of the old first job, now the second.
       svc.take(doneSnap(function(jobs) {
@@ -1235,7 +1283,7 @@ Item {
       var rows = findAllByName(findByName(view, "doneList"), "doneJob")
       compare(rows.length, 3)
       verify(tip.visible, "oblačić je odmah opet na poslu pod mišem")
-      compare(tip.text, "Treći kaže")
+      compare(tip.text, "1 s · Treći kaže")
       view.destroy(); svc.destroy()
     }
 
@@ -1245,11 +1293,11 @@ Item {
       var view = overviewComp.createObject(root, { otok: svc })
       wait(20)
       hoverDone(view, 0)
-      var tip = findByName(view, "doneTip")
+      var tip = findByName(view, "rowTip")
       verify(tip.visible)
       svc.take(doneSnap(function(jobs) { return jobs.slice(1) }))
       wait(300)
-      verify(tip.text !== "Prvi odgovor", "njegov oblačić je otišao s njim (pod mišem je sad drugi posao)")
+      verify(tip.text.indexOf("Prvi odgovor") < 0, "njegov oblačić je otišao s njim (pod mišem je sad drugi posao)")
       view.destroy(); svc.destroy()
     }
   }

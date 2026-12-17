@@ -241,7 +241,6 @@ Item {
     signal rightClicked()  // as on a row of the card: what it tells is seen
     signal moved()  // the mouse moved on it
     readonly property bool hovered: entryMouse.containsMouse
-    property point mouseAt: Qt.point(-1, -1)
     width: parent.width
     height: Math.max(entryText.implicitHeight, hasBadge ? Style.space(16) : 0) + Style.space(8)
     Rectangle {
@@ -303,7 +302,7 @@ Item {
         left: entry.hasTag ? entryTag.right : entry.hasBadge ? entryBadge.right : entryHead.right
         leftMargin: Style.space(8)
         right: entry.hasCount ? entryCount.left : entryEnd.left
-        rightMargin: Style.space(8)
+        rightMargin: entry.hasCount || entry.end !== "" ? Style.space(8) : 0
       }
       y: Style.space(4)
       wrapMode: Text.Wrap
@@ -315,7 +314,7 @@ Item {
       id: entryCount
       objectName: "entryCount"
       visible: entry.hasCount
-      anchors { right: entryEnd.left; rightMargin: Style.space(8) }
+      anchors { right: entryEnd.left; rightMargin: entry.end !== "" ? Style.space(8) : 0 }
       y: Style.space(4)
       width: Math.max(Style.space(20), countLabel.implicitWidth + Style.space(10))
       height: Style.space(16)
@@ -339,29 +338,73 @@ Item {
       text: entry.tip
       ink: view.otok.filledInk  // on a tip the color of the text
     }
-    // A row that moves under a still mouse is no move of the mouse (the bubble stays away after a scroll).
-    MouseArea { id: entryMouse; anchors.fill: parent; hoverEnabled: true; onPositionChanged: function(m) { var g = entryMouse.mapToGlobal(m.x, m.y); if (g.x !== entry.mouseAt.x || g.y !== entry.mouseAt.y) { entry.mouseAt = g; entry.moved() } }  cursorShape: Qt.PointingHandCursor; acceptedButtons: Qt.LeftButton | Qt.RightButton; onClicked: function(e) { if (e.button === Qt.RightButton) entry.rightClicked(); else entry.clicked() } }
+    MouseArea { id: entryMouse; anchors.fill: parent; hoverEnabled: true; onPositionChanged: function(m) { if (view.mouseMoved(entryMouse, m)) entry.moved() }  cursorShape: Qt.PointingHandCursor; acceptedButtons: Qt.LeftButton | Qt.RightButton; onClicked: function(e) { if (e.button === Qt.RightButton) entry.rightClicked(); else entry.clicked() } }
   }
-  // A group of notifications in the history: the app's icon, "Signal · Marko · 3", its newest words in one line, and
-  // when. Under the mouse the time turns into × in the same place, so nothing moves; a click opens it and takes it away.
+  // A group of notifications in the history: the app's icon, "Signal · Marko", and its newest words in one line. A group
+  // of more is a pile: one or two edges peek out under its card (Damir, 17.12.2026., sketch C). Under the mouse × shows
+  // at the right, in room kept for it, so nothing moves, and the bubble says when and how many; a click opens it and
+  // takes it away.
   component NoteEntry: Item {
     id: note
     objectName: "noteEntry"
     required property var modelData
     readonly property var newest: modelData.notes[0]
     readonly property bool on: noteMouse.containsMouse || cross.hovered
+    readonly property bool hovered: noteMouse.containsMouse && !cross.hovered  // × has a tip of its own
+    readonly property string when: Qt.formatTime(new Date(newest.at), "HH:mm")
+    readonly property int many: modelData.notes.length
+    readonly property int edges: Math.min(2, many - 1)
+    readonly property real edge: Style.space(5)  // how far each edge peeks out
+    readonly property real cardHeight: Math.max(noteWords.implicitHeight, Style.space(26)) + Style.space(10)
+    readonly property string tip: many > 1 ? when + " · " + many + " obavijesti" : when
+    onHoveredChanged: view.tipHover(note, tip)
+    Component.onDestruction: view.tipOff(note)
     // The list it is in (a ScrollList: the row's column, its content item, the list), or null.
     readonly property var list: parent && parent.parent && parent.parent.parent && parent.parent.parent.contentY !== undefined ? parent.parent.parent : null
     width: parent.width
-    height: Math.max(noteWords.implicitHeight, Style.space(26)) + Style.space(10)
+    height: cardHeight + edges * edge + (edges > 0 ? Style.space(4) : 0)
+    // The pile: under the card, the bottom of one or two cards like it, each narrower and fainter. The card is glass, so
+    // each edge is cut to the strip that shows; drawn whole, it would shine through the card above it.
+    Repeater {
+      model: note.edges
+      Item {
+        objectName: "noteEdge"
+        readonly property int deep: index + 1
+        clip: true
+        x: -Style.space(6) + deep * Style.space(10)
+        y: note.cardHeight + (deep - 1) * note.edge
+        width: note.width + Style.space(12) - 2 * deep * Style.space(10)
+        height: note.edge
+        Rectangle {
+          y: -(note.cardHeight + (deep - 1) * note.edge)
+          width: parent.width
+          height: note.cardHeight + deep * note.edge
+          radius: Style.space(12)
+          color: Util.alpha(Commons.Color.popups.text, 0.11 - 0.035 * deep)
+        }
+      }
+    }
     Rectangle {
-      anchors { fill: parent; leftMargin: -Style.space(6); rightMargin: -Style.space(6) }
+      visible: note.edges > 0
+      x: -Style.space(6); width: note.width + Style.space(12); height: note.cardHeight
+      radius: Style.space(12)
+      color: Util.alpha(Commons.Color.popups.text, 0.05)
+    }
+    Rectangle {
+      x: -Style.space(6); width: note.width + Style.space(12); height: note.cardHeight
       radius: Style.space(12)
       color: Util.alpha(Commons.Color.popups.text, 0.07)
       opacity: note.on ? 1 : 0
       Behavior on opacity { NumberAnimation { duration: Style.duration(160); easing.type: Easing.OutCubic } }
     }
-    MouseArea { id: noteMouse; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: view.otok.noteOpen(note.modelData) }
+    MouseArea {
+      id: noteMouse
+      anchors.fill: parent
+      hoverEnabled: true
+      cursorShape: Qt.PointingHandCursor
+      onClicked: view.otok.noteOpen(note.modelData)
+      onPositionChanged: function(m) { if (view.mouseMoved(noteMouse, m)) view.tipMove(note, note.tip) }
+    }
     Face {
       id: noteFace
       y: Style.space(5)
@@ -374,30 +417,18 @@ Item {
       id: noteWords
       anchors { left: noteFace.right; leftMargin: Style.space(10); right: parent.right; rightMargin: Style.space(40) }
       y: Style.space(5)
-      Row {
+      Small {
         width: parent.width
-        spacing: Style.space(5)
-        Small {
-          id: noteName
-          width: Math.min(implicitWidth, parent.width - (noteMany.visible ? noteMany.implicitWidth + parent.spacing : 0))
-          font.bold: true
-          text: [note.newest.app, note.newest.summary !== note.newest.app ? note.newest.summary : ""].filter(Boolean).join(" · ") || "Obavijest"
-        }
-        Small { id: noteMany; objectName: "noteMany"; visible: note.modelData.notes.length > 1; elide: Text.ElideNone; color: view.soft; text: "· " + note.modelData.notes.length }
+        font.bold: true
+        text: [note.newest.app, note.newest.summary !== note.newest.app ? note.newest.summary : ""].filter(Boolean).join(" · ") || "Obavijest"
       }
       Small { width: parent.width; visible: text !== ""; color: view.soft; text: String(note.newest.body || "").replace(/\s+/g, " ") }
-    }
-    Small {
-      anchors { right: parent.right; top: noteWords.top }
-      visible: !note.on
-      elide: Text.ElideNone
-      color: view.soft
-      text: Qt.formatTime(new Date(note.newest.at), "HH:mm")
     }
     Chip {
       id: cross
       objectName: "noteForget"
-      anchors { right: parent.right; verticalCenter: parent.verticalCenter }
+      anchors.right: parent.right
+      y: (note.cardHeight - height) / 2  // on the card, not on the pile under it
       height: Style.space(26)
       enabled: note.on  // not a click where it cannot be seen
       opacity: note.on ? 1 : 0
@@ -788,7 +819,7 @@ Item {
       objectName: "prsPart"
       visible: view.otok.openPrs.length > 0
       first: false
-      Head { sign: "\u{F04C2}"; tint: view.signInk.prs; text: "Otvoreni PR-ovi"; end: view.otok.openPrs.length }
+      Head { sign: "\u{F04C2}"; tint: view.signInk.prs; text: "Otvoreni PR-ovi" }
       ScrollList {
         objectName: "prsList"
         rows: view.prMost
@@ -849,15 +880,15 @@ Item {
   }
   readonly property real factsNeed: {
     var most = 0
-    // The notifications are what the right side has in words now (the open PRs went left, 15.12.2026.): face, words and time.
+    // The notifications are what the right side has in words now (the open PRs went left, 15.12.2026.): face, words and ×.
     noteGroups.slice(0, notesMost).forEach(function(g) {
       var n = g.notes[0]
       var name = [n.app, n.summary !== n.app ? n.summary : ""].filter(Boolean).join(" · ") || "Obavijest"
       most = Math.max(most, Style.space(26 + 10 + 40) + boldFont.advanceWidth(name))
     })
-    // "Danas gotovo" in this column (not roomy): time, icon, the whole title and how long, so no title breaks in two.
+    // "Danas gotovo" in this column (not roomy): time, icon and the whole title, so no title breaks in two.
     if (!roomy) otok.doneToday.forEach(function(j) {
-      most = Math.max(most, Style.space(36 + 6 + 16 + 8 + 8) + plainFont.advanceWidth(j.text || j.name || "") + plainFont.advanceWidth(otok.duration(j.ms || 0)))
+      most = Math.max(most, Style.space(36 + 6 + 16 + 8) + plainFont.advanceWidth(j.text || j.name || ""))
     })
     otok.limits.forEach(function(l) { most = Math.max(most, limitWidth(l)) })
     if (mainLimits.length > 0 && otherLimits.length > 0) {
@@ -917,13 +948,6 @@ Item {
         height: Style.space(26)
         z: clearNotes.hovered ? 20 : 0
         Head { sign: "\u{F009A}"; tint: view.signInk.notes; text: "Obavijesti" }
-        Small {
-          objectName: "notesCount"
-          anchors { right: clearNotes.left; rightMargin: Style.space(8); verticalCenter: parent.verticalCenter }
-          elide: Text.ElideNone
-          color: view.soft
-          text: view.noteList ? view.noteList.length : view.otok.notes ? view.otok.notes.history.length : ""
-        }
         Chip {
           id: clearNotes
           objectName: "clearNotes"
@@ -938,6 +962,7 @@ Item {
       ScrollList {
         objectName: "notesList"
         rows: view.notesMost
+        onWheeled: { view.tipHold = true; view.tipOff(null) }
         model: view.noteGroups
         row: NoteEntry {}
       }
@@ -1147,7 +1172,8 @@ Item {
     }
   }
 
-  // What a job or a step of "Danas gotovo" said last, in a bubble on the mouse. A list clips what is in it, so the bubble is
+  // What a row does not write: how long a job or a step of "Danas gotovo" took and what it said last, and when a
+  // notification came, in a bubble on the mouse. A list clips what is in it, so the bubble is
   // the overview's own: over the row (under it only when there is no room above), inside the card. It goes when the mouse
   // leaves, the list scrolls or the row goes, and comes back only when the mouse moves again. A new reading that changes
   // the rows does not take it: a row built under a still mouse brings it back.
@@ -1165,9 +1191,17 @@ Item {
   function tipOff(row) { if (!row || tipRow === row) { tipRow = null; tipText = "" } }
   function tipHover(row, text) { if (row.hovered) { if (!tipHold) tipOn(row, text) } else tipOff(row) }
   function tipMove(row, text) { tipHold = false; tipOn(row, text) }
+  // A row that moves under a still mouse is no move of the mouse (the bubble stays away after a scroll), whichever row it is.
+  property point mouseAt: Qt.point(-1, -1)
+  function mouseMoved(area, m) {
+    var g = area.mapToGlobal(m.x, m.y)
+    if (g.x === mouseAt.x && g.y === mouseAt.y) return false
+    mouseAt = g
+    return true
+  }
+  function doneTipText(j) { return [j.ms > 0 ? otok.duration(j.ms) : "", j.said].filter(Boolean).join(" · ") }
   Tip {
-    id: doneTip
-    objectName: "doneTip"
+    objectName: "rowTip"
     open: view.tipRow !== null
     text: view.tipText
     lines: 4
@@ -1191,7 +1225,7 @@ Item {
   Component {
     id: doneToday
     Part {
-      Head { sign: "\u{F05E1}"; tint: view.signInk.done; text: "Danas gotovo"; end: view.otok.doneToday.length || "" }
+      Head { sign: "\u{F05E1}"; tint: view.signInk.done; text: "Danas gotovo" }
       Small { visible: !view.otok.doneToday.length; elide: Text.ElideNone; font.pixelSize: Style.font.title; text: "\u{F05E1}"; color: Util.alpha(Commons.Color.popups.text, 0.3) }
       ScrollList {
         id: doneList
@@ -1226,9 +1260,8 @@ Item {
             lines: 1
             count: job.steps.length
             lit: job.open
-            end: view.otok.duration(job.modelData.ms || 0)
-            onHoveredChanged: view.tipHover(jobRow, job.modelData.said)
-            onMoved: view.tipMove(jobRow, job.modelData.said)
+            onHoveredChanged: view.tipHover(jobRow, view.doneTipText(job.modelData))
+            onMoved: view.tipMove(jobRow, view.doneTipText(job.modelData))
             Component.onDestruction: view.tipOff(jobRow)
             onClicked: {
               view.tipOff(jobRow)
@@ -1261,9 +1294,8 @@ Item {
                   head: Qt.formatTime(new Date(modelData.at), "HH:mm")
                   headWidth: Style.space(32)
                   text: modelData.text || modelData.name
-                  end: view.otok.duration(modelData.ms || 0)
-                  onHoveredChanged: view.tipHover(stepRow, modelData.said)
-                  onMoved: view.tipMove(stepRow, modelData.said)
+                  onHoveredChanged: view.tipHover(stepRow, view.doneTipText(modelData))
+                  onMoved: view.tipMove(stepRow, view.doneTipText(modelData))
                   Component.onDestruction: view.tipOff(stepRow)
                   onClicked: { view.tipOff(stepRow); view.otok.openJob(modelData) }
                 }
