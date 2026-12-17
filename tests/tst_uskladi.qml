@@ -48,10 +48,10 @@ Item {
   Component { id: rowComp; IslandRow { width: 400; live: true } }
 
   readonly property string cmd: "git push -u origin damir/h-102"
-  function perm(text) { return { kind: "bash", text: text, rows: String(text).split("\n"), lines: "", fits: true, why: "", limit: 8, long: "Naredba je preduga za otok", id: "i1" } }
+  function perm(text) { return { kind: "bash", text: text, rows: String(text).split("\n"), lines: "", fits: true, why: "", limit: 8, long: "Ovo otvori u Claudeu", id: "i1" } }
   function permJob(over) {
     return Object.assign({ key: "cc:s1:100:i1", kind: "need", app: "terminal", name: "Claude", avatar: "", text: "Želi pokrenuti naredbu",
-      where: "h-102 ostatak palete", ask: "Želi pokrenuti naredbu", perm: perm(cmd), to: "ask:i1", options: ["Dopusti jednom", "Odbij"], notes: [], best: -1,
+      where: "h-102 ostatak palete", ask: "Želi pokrenuti naredbu", perm: perm(cmd), to: "ask:i1", options: ["Dozvoli", "Odbij"], notes: [], best: -1,
       said: "", since: Date.now(), pids: [], tx: "" }, over || {})
   }
   function askJob(over) {

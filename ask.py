@@ -1,18 +1,17 @@
 #!/usr/bin/env python3
 """Claude Code hook (PermissionRequest): lets Damir answer Claude's question (AskUserQuestion), or allow or
-refuse a command or a change of a file (Bash, Edit), from the island as well. Writing a whole file (Write) is only
-shown (its path and how many lines): its content is not, so Claude alone is answered. Claude shows its own
-dialog meanwhile; the first answer counts.
+refuse a command or a change of a file (Bash, Edit, Write), from the island as well. Claude shows its own dialog
+meanwhile; the first answer counts.
 
 It never decides by itself: without an answer it ends silently. A permission is decided only by the exact
-words of the two buttons; anything else, and whatever the card could not show whole, ends it silently. One file per session says what
-is asked (watch.py shows it, and removes it once Claude no longer waits); reply.sh brings the answer.
+words of the two buttons; anything else ends it silently, and what the card could not show as it is (not just too long) can only be refused.
+One file per session says what is asked (watch.py shows it, and removes it once Claude no longer waits); reply.sh brings the answer.
 """
 import json, os, re, sys, time, uuid
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 sys.dont_write_bytecode = True
-from watch import ASKS, PERM_OPTIONS, UUID, extras, in_orca, parents, perm_view, short, watching
+from watch import ASKS, PERM_OPTIONS, PERM_REFUSE, UUID, extras, in_orca, parents, perm_view, short, watching
 
 WAIT = 3500  # s; the hook's own timeout is 3600
 ALONE = 15  # s without watch.py; it is back sooner when the shell restarts
@@ -47,9 +46,9 @@ def main():
         return
     perm = perm_view(d.get("tool_name"), tool)
     if perm:
-        shown = PERM_OPTIONS if perm[1]["fits"] else []
-        # Nothing else than the exact words, taken as they come, and only when the card showed it whole.
-        decide = lambda text: {PERM_OPTIONS[0]: decision("allow"), PERM_OPTIONS[1]: decision("deny", message="Odbijeno s otoka.")}.get(text) if shown else None
+        shown = PERM_OPTIONS if perm[1]["fits"] or perm[1]["why"] == "long" else PERM_REFUSE
+        # Nothing else than the exact words, taken as they come, and only those that were offered.
+        decide = lambda text: {PERM_OPTIONS[0]: decision("allow"), PERM_OPTIONS[1]: decision("deny", message="Odbijeno s otoka.")}.get(text) if text in shown else None
         fields = {"question": perm[0], "options": list(shown), "perm": perm[1]}
         raw = True
     else:
@@ -80,10 +79,12 @@ def main():
         time.sleep(0.2)
         if watching():
             alone = time.monotonic() + ALONE
-        text = "" if raw and not shown else read(answer) if raw else read(answer).strip()  # no answer to what was not shown whole
+        text = read(answer) if raw else read(answer).strip()
         if text.strip():
             os.remove(answer)  # reply.sh sees it was taken; if it gave up first, this fails
-            out = decide(text)
+            # Shown as a new file, but one came there while the card waited: Claude's own question stays.
+            stale = raw and d["tool_name"] == "Write" and text == PERM_OPTIONS[0] and os.path.lexists(tool["file_path"])
+            out = None if stale else decide(text)
             deliver(out, raw, mine, asked)
             if out or raw:
                 break

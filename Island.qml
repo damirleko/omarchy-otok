@@ -144,6 +144,8 @@ PanelWindow {
     if (!same || l.length !== rows.length || l.some(function(r, i) { return r.id !== win.rows[i].id })) {
       // A row that moved up under the mouse takes no click at once.
       if (rows.length && l.length && l[0].id !== rows[0].id) { otok.moved(); scroll.contentY = 0 }
+      // Nor does a permission further down that changed its place: its buttons are always there.
+      else if (l.some(function(r, i) { return !!r.jobs[0].perm && rows.some(function(o, k) { return o.id === r.id && k !== i }) })) otok.moved()
       else if (!rows.length) scroll.contentY = 0
       fresh = ({}); rows = l
     } else fresh = f
@@ -517,7 +519,7 @@ PanelWindow {
           x: Style.space(16); y: Style.space(4); spacing: Style.space(4)
           readonly property real half: (parent.width - 2 * x - spacing) / 2
           Chip { visible: !(stuck.job && stuck.job.perm); width: parent.half; height: Style.space(26); number: win.otok.keys && stuck.job ? (stuck.job.options || []).length + 1 : ""; text: "Drugo…"; onClicked: { win.otok.startTyping(stuck.job); toEnd.restart() } }
-          Chip { width: stuck.job && stuck.job.perm ? parent.half * 2 + parent.spacing : parent.half; height: Style.space(26); number: stuck.job && stuck.job.perm && win.otok.keys ? (stuck.job.options || []).length + 1 : ""; text: stuck.job ? win.otok.openLabel(stuck.job, false) : ""; onClicked: win.otok.openJob(stuck.job) }
+          Chip { width: stuck.job && stuck.job.perm ? parent.half * 2 + parent.spacing : parent.half; height: Style.space(26); number: stuck.job && stuck.job.perm && win.otok.keys ? win.otok.permOptions.length + 1 : ""; text: stuck.job ? win.otok.openLabel(stuck.job, false) : ""; onClicked: win.otok.openJob(stuck.job) }
         }
       }
     }

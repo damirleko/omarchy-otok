@@ -71,10 +71,17 @@ Item {
     return Object.assign(act(key, app, ageMin), { kind: "need", ask: "Što?", to: "", options: [], notes: [], best: -1 }, over || {})
   }
   function perm(id, text, over) {
-    return Object.assign({ kind: "bash", text: text, rows: String(text).split("\n"), diff: [], lines: "", fits: true, why: "", limit: 8, long: "Naredba je preduga za otok", id: id }, over || {})
+    return Object.assign({ kind: "bash", text: text, rows: String(text).split("\n"), diff: [], lines: "", fits: true, why: "", limit: 8, long: "Ovo otvori u Claudeu", id: id }, over || {})
+  }
+  // Može li se dopustiti: nudi li se "Dozvoli" ili bi točna riječ ipak prošla.
+  function allows(svc, j) {
+    svc.answer(j, "Dozvoli")
+    var went = svc.replies[j.key] === "sending"
+    svc.setReply(j.key, "")
+    return went || (j.options || []).indexOf("Dozvoli") >= 0
   }
   function permJob(id, ageMin, over) {
-    return ask("cc:s1:100:" + id, "terminal", ageMin, Object.assign({ ask: "Želi pokrenuti naredbu", perm: perm(id, "git status"), to: "ask:" + id, options: ["Dopusti jednom", "Odbij"] }, over || {}))
+    return ask("cc:s1:100:" + id, "terminal", ageMin, Object.assign({ ask: "Želi pokrenuti naredbu", perm: perm(id, "git status"), to: "ask:" + id, options: ["Dozvoli", "Odbij"] }, over || {}))
   }
   function setup(svc, active, waiting) {
     svc.active = active
@@ -914,31 +921,31 @@ Item {
 
     function test_27_a_change_that_fits_is_answerable_and_a_tampered_one_is_not() {
       var svc = loadRealService()
-      verify(!!shown(svc, editJob(editPerm())).to)
-      verify(!shown(svc, editJob(editPerm({ diff: [] }))).to, "izmjena bez razlike nema odgovora")
-      verify(!shown(svc, editJob(editPerm({ diff: undefined }))).to)
-      verify(!shown(svc, editJob(editPerm({ diff: [{ k: "x", t: "a" }] }))).to, "nepoznata vrsta retka")
-      verify(!shown(svc, editJob(editPerm({ diff: [{ k: "+", t: 5 }] }))).to)
-      verify(!shown(svc, editJob(editPerm({ diff: ["+ a"] }))).to)
-      verify(!shown(svc, editJob(editPerm({ diff: [{ k: "+", t: "a\nb" }] }))).to, "redak s prijelomom")
-      verify(!shown(svc, editJob(editPerm({ diff: [{ k: "+", t: "a", extra: 1 }] }))).to, "višak podataka")
+      verify(allows(svc, shown(svc, editJob(editPerm()))))
+      verify(!allows(svc, shown(svc, editJob(editPerm({ diff: [] })))), "izmjena bez razlike nema odgovora")
+      verify(!allows(svc, shown(svc, editJob(editPerm({ diff: undefined })))))
+      verify(!allows(svc, shown(svc, editJob(editPerm({ diff: [{ k: "x", t: "a" }] })))), "nepoznata vrsta retka")
+      verify(!allows(svc, shown(svc, editJob(editPerm({ diff: [{ k: "+", t: 5 }] })))))
+      verify(!allows(svc, shown(svc, editJob(editPerm({ diff: ["+ a"] })))))
+      verify(!allows(svc, shown(svc, editJob(editPerm({ diff: [{ k: "+", t: "a\nb" }] })))), "redak s prijelomom")
+      verify(!allows(svc, shown(svc, editJob(editPerm({ diff: [{ k: "+", t: "a", extra: 1 }] })))), "višak podataka")
       var nine = []
       for (var i = 0; i < 8; i++) nine.push({ k: "+", t: "r" + i })
-      verify(!shown(svc, editJob(editPerm({ diff: nine }))).to, "put i razlika zajedno preko granice")
+      verify(!allows(svc, shown(svc, editJob(editPerm({ diff: nine })))), "put i razlika zajedno preko granice")
       nine.pop()
-      verify(!!shown(svc, editJob(editPerm({ diff: nine }))).to, "7 redaka uz 1 put stane")
-      verify(!shown(svc, editJob(editPerm({ diff: [{ k: "+", t: "x".repeat(60) }] }))).to, "redak koji se lomi u kartici")
-      verify(!shown(svc, editJob(editPerm({ fits: false, why: "other" }))).to)
+      verify(allows(svc, shown(svc, editJob(editPerm({ diff: nine })))), "7 redaka uz 1 put stane")
+      verify(!allows(svc, shown(svc, editJob(editPerm({ diff: [{ k: "+", t: "x".repeat(60) }] })))), "redak koji se lomi u kartici")
+      verify(!allows(svc, shown(svc, editJob(editPerm({ fits: false, why: "other" })))))
       // Što nije izmjena ne nosi razliku.
-      verify(!shown(svc, permJob("b1", 1, { perm: perm("b1", "ls", { diff: [{ k: "+", t: "a" }] }) })).to, "naredba s razlikom je sumnjiva")
-      verify(!shown(svc, editJob(editPerm({ kind: "write" }))).to, "write s razlikom je sumnjiv")
+      verify(!allows(svc, shown(svc, permJob("b1", 1, { perm: perm("b1", "ls", { diff: [{ k: "+", t: "a" }] }) }))), "naredba s razlikom je sumnjiva")
+      verify(!allows(svc, shown(svc, editJob(editPerm({ kind: "write" })))), "write s razlikom je sumnjiv")
       ;["constructor", "toString", "__proto__", "valueOf", "hasOwnProperty"].forEach(function(k) {
         var d = JSON.parse('[{"k":' + JSON.stringify(k) + ',"t":"x"}]')
-        verify(!shown(svc, editJob(editPerm({ diff: d }))).to, "vrsta retka " + k)
+        verify(!allows(svc, shown(svc, editJob(editPerm({ diff: d })))), "vrsta retka " + k)
         verify(svc.permRow(d[0]) === null, "permRow: " + k)
       })
       ;["a\rb", "a\tb", "a\u000bb", "a\u0085b", "a\u202eb", "a\u200bb", "a\u2066b", "a\u00adb", "a\ufeffb", "a\u0000b", "a\u2028b"].forEach(function(t) {
-        verify(!shown(svc, editJob(editPerm({ diff: [{ k: "+", t: t }] }))).to, "znak u retku: " + JSON.stringify(t))
+        verify(!allows(svc, shown(svc, editJob(editPerm({ diff: [{ k: "+", t: t }] })))), "znak u retku: " + JSON.stringify(t))
       })
       svc.destroy()
     }
@@ -968,10 +975,14 @@ Item {
       island.destroy(); svc.destroy()
     }
 
-    function test_29_a_change_that_does_not_fit_shows_no_change_and_only_opens_claude() {
+    function test_29_a_change_that_is_too_long_can_be_allowed_and_one_that_cannot_be_shown_not() {
       var svc = loadRealService()
-      var j = shown(svc, editJob(editPerm({ fits: false, why: "long", rows: [], diff: [], long: "Ovo otvori u Claudeu" })))
-      verify(!j.to)
+      var j = shown(svc, editJob(editPerm({ fits: false, why: "long", rows: [], diff: [], lines: "+40 · sadržaj nije prikazan" })))
+      verify(allows(svc, j))
+      compare(j.ask, "Želi urediti datoteku")
+      j = shown(svc, editJob(editPerm({ fits: false, why: "other", rows: [], diff: [], long: "Ovo otvori u Claudeu" })))
+      compare(j.options.join("|"), "Odbij")
+      verify(!allows(svc, j))
       compare(j.ask, "Ovo otvori u Claudeu")
       svc.destroy()
     }

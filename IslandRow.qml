@@ -6,7 +6,7 @@ import qs.Commons as Commons
 // Under the mouse nothing in it moves: its mark turns into what can be done to it, and what its job
 // said last comes at the bottom of the card (Island.qml).
 // A question first says what it is about; "Odgovori" brings its offered answers and a field for
-// a few words.
+// a few words. A permission of Claude has its buttons at once (Damir, 17.12.2026.).
 Item {
   id: row
   required property var otok
@@ -48,6 +48,10 @@ Item {
   readonly property string ask: group ? "" : String(job.ask || "")
   readonly property bool askShown: ask !== "" && (big || replying)  // the whole question is under the title
   readonly property var perm: kind === "need" && !many && job.perm ? job.perm : null  // a permission: what it wants, verbatim (ask.py)
+  readonly property bool whole: !!perm && answerable && perm.fits === true  // the card shows all of it, not only a start
+  readonly property bool decides: !!perm && answerable && (big || replying)  // its buttons are there
+  readonly property string decidesOn: decides && live ? job.key : ""
+  onDecidesOnChanged: if (decidesOn !== "") otok.permShown(decidesOn)
   readonly property bool replying: answerable && (otok.replyKey === to.key || busy)
   readonly property string picked: otok.picks[to.key] || ""
   readonly property bool own: went && options.indexOf(picked) < 0  // his own words
@@ -64,7 +68,7 @@ Item {
   // A big one's line already has three lines, so it does not widen the overview.
   readonly property real wanted: Math.max(
       inset + faces.width + Style.space(11) + Math.max(title.implicitWidth, line.visible && !big ? line.implicitWidth : 0) + Style.space(10) + end.width + Style.space(overview ? 5 : 12),
-      buttons.visible ? extra.anchors.leftMargin + buttons.implicitWidth + extra.anchors.rightMargin : 0)
+      buttons.visible || decision.visible ? extra.anchors.leftMargin + (decision.visible ? decision : buttons).implicitWidth + extra.anchors.rightMargin : 0)
   height: top.height + (showExtra ? extra.implicitHeight + Style.space(overview ? 8 : replying ? 9 : 12) : 0)
   Behavior on height { NumberAnimation { duration: Style.duration(220); easing.type: Easing.OutCubic } }
 
@@ -269,7 +273,7 @@ Item {
       HoverHandler { id: askHover }
     }
     // What Claude wants to run or write, verbatim: not through plain() or Markdown, so what is read is what is allowed.
-    // What cannot be answered here (Service.qml has taken its answers away) only shows its start, the last line faded.
+    // What is not whole only shows its start, the last line faded.
     Rectangle {
       id: code
       objectName: "permBlock"
@@ -284,14 +288,14 @@ Item {
         objectName: "permCode"
         x: code.pad; y: code.pad
         width: parent.width - 2 * code.pad
-        // What can be answered is drawn as the rows Python cut (permProbe checked that none wraps); the rest is only a start.
-        text: !row.perm ? "" : row.answerable ? (row.perm.rows || []).join("\n") : row.perm.text
-        maximumLineCount: row.answerable ? 1000 : 3
+        // What is whole is drawn as the rows Python cut (permProbe checked that none wraps); the rest is only a start.
+        text: !row.perm ? "" : row.whole ? (row.perm.rows || []).join("\n") : row.perm.text
+        maximumLineCount: row.whole ? 1000 : 3
       }
       // The line after the three, dim: there is more of it.
       Item {
         id: peek
-        visible: !row.answerable && words.truncated
+        visible: !row.whole && words.truncated
         x: code.pad; y: words.y + words.implicitHeight
         width: words.width
         height: words.implicitHeight / 3
@@ -303,17 +307,17 @@ Item {
         id: marks
         objectName: "permLines"
         visible: !!row.perm && row.perm.lines !== ""
-        x: code.pad; y: words.y + words.implicitHeight + Style.space(2)
+        x: code.pad; y: words.y + words.implicitHeight + (peek.visible ? peek.height : 0) + Style.space(2)
         font.pixelSize: Style.font.caption
         color: row.otok.dim(0.7)
         text: row.perm ? row.perm.lines : ""
       }
       // The change of a file: a row for each, what goes red and what comes green, as Python cut them (Service.permOk checked that none wraps again).
-      // Only what can be answered is drawn; the kind of a row is its data, never read from its text.
+      // Only what is whole is drawn; the kind of a row is its data, never read from its text.
       Column {
         id: changes
         objectName: "permDiff"
-        visible: row.answerable && !!row.perm && (row.perm.diff || []).length > 0
+        visible: row.whole && (row.perm.diff || []).length > 0
         x: 0; y: words.y + words.implicitHeight + (marks.visible ? marks.implicitHeight + Style.space(2) : 0) + Style.space(4)
         width: code.width
         Repeater {
@@ -363,9 +367,9 @@ Item {
     Column {
       width: parent.width
       spacing: Style.space(3)
-      visible: row.replying && !row.typing
+      visible: row.replying && !row.typing && !row.perm
       Repeater {
-        model: row.replying && !row.typing ? (row.own ? [row.picked] : row.options) : []
+        model: row.replying && !row.typing && !row.perm ? (row.own ? [row.picked] : row.options) : []
         Answer {
           required property var modelData
           required index
@@ -391,9 +395,23 @@ Item {
         width: parent.width
         spacing: Style.space(4)
         enabled: !row.busy
-        Chip { visible: !row.perm; width: (others.width - others.spacing) / 2; height: Style.space(26); number: row.otok.keys ? row.options.length + 1 : ""; text: "Drugo…"; onClicked: row.otok.startTyping(row.job) }
-        Chip { width: row.perm ? others.width : (others.width - others.spacing) / 2; height: Style.space(26); number: row.perm && row.otok.keys ? row.options.length + 1 : ""; text: row.openText; onClicked: row.otok.openJob(row.job) }
+        Chip { width: (others.width - others.spacing) / 2; height: Style.space(26); number: row.otok.keys ? row.options.length + 1 : ""; text: "Drugo…"; onClicked: row.otok.startTyping(row.job) }
+        Chip { width: (others.width - others.spacing) / 2; height: Style.space(26); text: row.openText; onClicked: row.otok.openJob(row.job) }
       }
+    }
+    // Allow, refuse, or see it in Claude. What cannot be shown as it is has no green one.
+    Row {
+      id: decision
+      objectName: "permButtons"
+      visible: row.decides
+      topPadding: Style.space(2)
+      spacing: Style.space(6)
+      enabled: !row.busy
+      PermAnswer { objectName: "permAllow"; visible: row.options.indexOf(text) >= 0; text: row.otok.permOptions[0]; glyph: "\u{F012C}"; tint: "#3FB950"; number: row.otok.keys ? "1" : ""; picked: row.busy && row.picked === text; onClicked: row.otok.click(row.job, text) }
+      PermAnswer { objectName: "permRefuse"; text: row.otok.permOptions[1]; glyph: "\u{F0156}"; tint: "#F85149"; number: row.otok.keys ? "2" : ""; picked: row.busy && row.picked === text; onClicked: row.otok.click(row.job, text) }
+      Chip { height: Style.space(30); pad: Style.space(13); number: row.otok.keys ? "3" : ""; text: row.openText; onClicked: row.otok.openJob(row.job) }
+      Chip { visible: row.overview; height: Style.space(30); glyph: "\u{F04B2}"; tip: "Za 10 min"; onClicked: row.otok.snooze(row.job) }
+      Chip { visible: row.overview; height: Style.space(30); glyph: "\u{F012C}"; tip: "Pročitano"; ink: row.otok.dim(0.7); onClicked: row.otok.settle(row.job, false) }
     }
     Field {
       visible: row.typing
@@ -429,7 +447,7 @@ Item {
     // The one thing to do here. For a question it turns into the answers.
     Row {
       id: buttons
-      visible: row.big && !row.group && !row.replying && !row.typing && !row.busy && !row.talked
+      visible: row.big && !row.group && !row.decides && !row.replying && !row.typing && !row.busy && !row.talked
       spacing: Style.space(6)
       Rectangle {
         id: main

@@ -149,19 +149,19 @@ SID2 = "99999999-2222-3333-4444-555555555555"
 
 
 class Permission(Base):
-    """Claude asks for permission (Bash, Edit; Write is only shown): only the exact words of the two buttons decide."""
+    """Claude asks for permission (Bash, Edit, Write): only the exact words of the two buttons decide."""
 
     def test_allow_and_deny_are_exact(self):
         p = self.bash()
         a = self.asked()
-        self.assertEqual((a["question"], a["options"]), ("Želi pokrenuti naredbu", ["Dopusti jednom", "Odbij"]))
+        self.assertEqual((a["question"], a["options"]), ("Želi pokrenuti naredbu", ["Dozvoli", "Odbij"]))
         self.assertEqual({k: a["perm"][k] for k in ("kind", "text", "fits")}, {"kind": "bash", "text": PUSH, "fits": True})
-        self.decided(p, a["id"], "Dopusti jednom", ALLOW)
+        self.decided(p, a["id"], "Dozvoli", ALLOW)
         p = self.bash()
         self.decided(p, self.asked()["id"], "Odbij", DENY)
 
     def test_anything_else_never_allows(self):
-        for text in ("dopusti jednom", "Dopusti jednom ", " Dopusti jednom", "Dopusti jednom\nx", "Dopusti", "Odbij!", "odbij", "Drugo", "da", "yes", "Dopusti jednom Dopusti jednom"):
+        for text in ("dozvoli", "Dozvoli ", " Dozvoli", "Dozvoli\nx", "Dopusti jednom", "Odbij!", "odbij", "Drugo", "da", "yes", "Dozvoli Dozvoli"):
             p = self.bash()
             a = self.asked()
             self.decided(p, a["id"], text, "")
@@ -174,7 +174,7 @@ class Permission(Base):
         p = self.hook(tool="Edit", given={"file_path": "/p/a.py", "old_string": "a\nb\nc", "new_string": "x\ny"})
         a = self.asked()
         self.assertEqual((a["question"], a["perm"]["kind"], a["perm"]["text"], a["perm"]["lines"]), ("Želi urediti datoteku", "edit", "/p/a.py", "+2 −3"))
-        self.decided(p, a["id"], "Dopusti jednom", ALLOW)
+        self.decided(p, a["id"], "Dozvoli", ALLOW)
         old = self.home + "/old.txt"
         with open(old, "w") as f:
             f.write("1\n2\n3\n4")
@@ -188,24 +188,54 @@ class Permission(Base):
         os.remove(self.file)
         self.silent(p)
 
-    def test_write_never_has_a_button_and_the_island_decides_nothing(self):
-        for content in ("x", "kratko\nobično\n", ""):
-            a = self.unfit("Write", {"file_path": "/p/nova.txt", "content": content}, "other", reply=True)
-            self.assertEqual((a["question"], a["perm"]["kind"], a["perm"]["long"], a["perm"]["rows"]), ("Želi zapisati datoteku", "write", "Ovo otvori u Claudeu", []))
-        v = w.perm_view("Write", {"file_path": "/p/nova.txt", "content": "x"})[1]
-        self.assertEqual((v["fits"], v["why"], v["lines"], v["text"]), (False, "other", "+1", "/p/nova.txt"))
+    def test_a_short_new_file_shows_its_content_and_can_be_allowed(self):
+        p = self.hook(tool="Write", given={"file_path": "/p/nova.txt", "content": "kratko\n\nobično\n"})
+        a = self.asked()
+        v = a["perm"]
+        self.assertEqual((a["question"], a["options"], v["fits"], v["rows"], v["lines"]), ("Želi zapisati datoteku", ["Dozvoli", "Odbij"], True, ["/p/nova.txt"], "+3"))
+        self.assertEqual(v["diff"], [{"k": "+", "t": "kratko"}, {"k": "+", "t": ""}, {"k": "+", "t": "obično"}])
+        self.decided(p, a["id"], "Dozvoli", ALLOW)
+        # An extra empty line at the end is a row of its own, so it is seen.
+        self.assertEqual([r["t"] for r in w.perm_view("Write", {"file_path": "/p/n", "content": "a\n\n"})[1]["diff"]], ["a", ""])
+
+    def test_a_file_that_came_while_the_card_waited_is_not_written_over(self):
+        path = self.home + "/nova.txt"
+        p = self.hook(tool="Write", given={"file_path": path, "content": "x\n"})
+        a = self.asked()
+        self.assertEqual(a["options"], ["Dozvoli", "Odbij"])
+        open(path, "w").close()
+        self.decided(p, a["id"], "Dozvoli", "")  # Claude's own question stays
+        p = self.hook(tool="Write", given={"file_path": self.home + "/druga.txt", "content": "x\n"})
+        a = self.asked(a["id"])
+        open(self.home + "/druga.txt", "w").close()
+        self.decided(p, a["id"], "Odbij", DENY)
+
+    def test_write_over_a_file_or_with_odd_content_can_only_be_refused(self):
+        old, link = self.home + "/old.txt", self.home + "/link"
+        open(old, "w").close()  # even an empty one is there already
+        os.symlink(self.home + "/nowhere", link)
+        for path in (old, link):
+            self.unfit("Write", {"file_path": path, "content": "x"}, "other", reply=True)
+        fit = w.PERM_LINES - 1  # the path takes a row
+        self.assertTrue(w.perm_view("Write", {"file_path": "/p/n", "content": "a\n" * fit})[1]["fits"])
+        self.unfit("Write", {"file_path": "/p/n", "content": "a\n" * (fit + 1)}, "long", reply=True)
+        for content in ("", "a\tb", "a \n", "a\u200bb", "a\r\n"):
+            self.unfit("Write", {"file_path": "/p/n", "content": content}, "other")
 
     def unfit(self, tool, given, why, reply=False):
         p = self.hook(tool=tool, given=given)
         a = self.asked()
-        self.assertEqual((a["options"], a["perm"]["fits"], a["perm"]["why"]), ([], False, why), given)
-        if reply:  # even the exact words are no answer, whoever sends them
-            self.assertIn("više ne čeka", self.reply("ask:" + a["id"], "Dopusti jednom"))
+        self.assertEqual((a["options"], a["perm"]["fits"], a["perm"]["why"]), (["Dozvoli", "Odbij"] if why == "long" else ["Odbij"], False, why), given)
+        if reply:  # only what is too long is allowed, the rest never, whoever sends the exact word; refusing is safe
+            self.decided(p, a["id"], "Dozvoli", ALLOW if why == "long" else "")
+            p = self.hook(tool=tool, given=given)
+            self.decided(p, self.asked(a["id"])["id"], "Odbij", DENY)
+            return a
         os.remove(self.file)
         self.silent(p)
         return a
 
-    def test_what_cannot_be_shown_whole_has_no_answer(self):
+    def test_too_long_can_be_allowed_and_what_cannot_be_shown_can_only_be_refused(self):
         a = self.unfit("Bash", {"command": "echo " + "x" * 400}, "long", reply=True)
         self.assertEqual(a["perm"]["text"][:5], "echo ")
         self.unfit("Bash", {"command": "\n".join("l%d" % i for i in range(w.PERM_LINES + 1))}, "long")
@@ -229,6 +259,26 @@ class Permission(Base):
         self.unfit("Write", {"file_path": "/" + "d/" * 300 + "f", "content": ""}, "long")
         self.unfit("Write", {"file_path": "/p/a"}, "other")
 
+    def test_too_long_says_that_it_is_not_all(self):
+        lines = lambda tool, **given: w.perm_view(tool, given)[1]["lines"]
+        self.assertEqual(lines("Bash", command="ls\n" * 13 + "ls"), "Samo početak, ukupno 14 redaka")
+        self.assertEqual(lines("Bash", command="ls\n" * 21 + "ls", run_in_background=True), "Radi u pozadini · Samo početak, ukupno 22 retka")
+        self.assertEqual(lines("Bash", command="echo " + "x" * 400), "Samo početak")
+        self.assertEqual(lines("Write", file_path="/p/n", content="a\n" * 40), "+40 · sadržaj nije prikazan")
+        self.assertEqual(lines("Edit", file_path="/p/n", old_string="b\nc", new_string="a\n" * 40), "+40 −2 · sadržaj nije prikazan")
+        # A long path to a file that is there: its path is the reason, but writing over it is still not allowed.
+        old = self.home + "/" + "./" * 300 + "old.txt"
+        open(old, "w").close()
+        self.assertEqual(w.perm_view("Write", {"file_path": old, "content": "x"})[1]["why"], "other")
+        far = "/" + "d/" * 300 + "f"
+        self.assertEqual(w.perm_view("Write", {"file_path": far, "content": "x"})[1]["why"], "long")
+        self.assertEqual(w.perm_view("Write", {"file_path": far, "content": "x\u200b"})[1]["why"], "other")
+        self.assertEqual(w.perm_view("Edit", {"file_path": far, "old_string": "a", "new_string": "x\u200b"})[1]["why"], "other")
+        # Long, but with something that cannot be seen: never allowed.
+        for odd in ("\u200b", "\x1b", "\u202e"):
+            self.assertEqual(w.perm_view("Bash", {"command": "ls\n" * 20 + "ls" + odd})[1]["why"], "other")
+            self.assertEqual(w.perm_view("Write", {"file_path": "/p/n", "content": "a\n" * 9000 + odd})[1]["why"], "other")
+
     def test_the_sandbox_switch_off_may_be_false(self):
         p = self.bash(dangerouslyDisableSandbox=False)
         a = self.asked()
@@ -251,10 +301,10 @@ class Permission(Base):
         b = self.asked(a["id"])
         self.silent(a_hook)  # the older one gave way
         # An answer meant for the old card goes nowhere, and it does not touch the new one.
-        self.assertIn("više ne čeka", self.reply("ask:" + a["id"], "Dopusti jednom"))
+        self.assertIn("više ne čeka", self.reply("ask:" + a["id"], "Dozvoli"))
         self.assertEqual(os.listdir(self.asks), [SID + ".json"])
         self.assertIsNone(b_hook.poll())
-        self.decided(b_hook, b["id"], "Dopusti jednom", ALLOW)
+        self.decided(b_hook, b["id"], "Dozvoli", ALLOW)
 
     def test_other_sessions_do_not_mix(self):
         a_hook = self.bash("rm -rf x")
@@ -266,7 +316,7 @@ class Permission(Base):
             time.sleep(0.02)
         with open(self.asks + SID2 + ".json") as f:
             b = json.load(f)
-        self.decided(b_hook, b["id"], "Dopusti jednom", ALLOW, [SID + ".json"])
+        self.decided(b_hook, b["id"], "Dozvoli", ALLOW, [SID + ".json"])
         self.assertIsNone(a_hook.poll())
         os.remove(self.file)
         self.silent(a_hook)
@@ -275,32 +325,35 @@ class Permission(Base):
         p = self.bash()
         a = self.asked()
         got = w.read_ask(SID, True, a["at"] + 300, a["at"] + 400)
-        self.assertEqual((got["to"], got["options"], got["ask"], got["perm"]["text"]), ("ask:" + a["id"], ["Dopusti jednom", "Odbij"], "Želi pokrenuti naredbu", PUSH))
+        self.assertEqual((got["to"], got["options"], got["ask"], got["perm"]["text"]), ("ask:" + a["id"], ["Dozvoli", "Odbij"], "Želi pokrenuti naredbu", PUSH))
         os.remove(self.file)
         self.silent(p)
 
-    def test_watch_offers_no_answer_for_what_does_not_fit(self):
+    def test_watch_offers_all_for_too_long_and_only_to_refuse_the_rest(self):
         p = self.bash("echo " + "x" * 400)
         a = self.asked()
         got = w.read_ask(SID, True, a["at"] + 300, a["at"] + 400)
-        self.assertEqual((got.get("to"), got.get("options"), got["ask"]), (None, None, "Naredba je preduga za otok"))
+        self.assertEqual((got.get("to"), got.get("options"), got["ask"]), ("ask:" + a["id"], ["Dozvoli", "Odbij"], "Želi pokrenuti naredbu"))
         self.assertEqual(got["perm"]["fits"], False)
         os.remove(self.file)
         self.silent(p)
         p = self.bash("ls\x1b")
         a = self.asked()
         got = w.read_ask(SID, True, a["at"] + 300, a["at"] + 400)
-        self.assertEqual((got.get("to"), got["ask"], got["perm"]["text"]), (None, "Ovo otvori u Claudeu", ""))
+        self.assertEqual((got.get("to"), got["ask"], got["perm"]["text"]), ("ask:" + a["id"], "Ovo otvori u Claudeu", ""))
         os.remove(self.file)
         self.silent(p)
 
     def test_watch_does_not_trust_a_file_that_offers_odd_answers(self):
         os.makedirs(self.asks)
         base = {"id": "a" * 32, "at": 1000, "question": "Želi pokrenuti naredbu", "perm": {"kind": "bash", "text": "ls", "fits": True, "why": "", "lines": "", "limit": w.PERM_LINES}}
-        for odd in (["Dopusti jednom", "Odbij", "Drugo"], ["Dopusti jednom"], ["Crvena", "Odbij"]):
+        for odd in (["Dozvoli", "Odbij", "Drugo"], ["Dozvoli"], ["Odbij"], ["Dopusti jednom", "Odbij"], ["Crvena", "Odbij"]):
             with open(self.file, "w") as f:
                 json.dump(dict(base, options=odd), f)
             self.assertEqual(w.read_ask(SID, True, 1100, 1200).get("to"), None, odd)
+        with open(self.file, "w") as f:  # says itself that it does not fit, yet offers to allow
+            json.dump(dict(base, options=["Dozvoli", "Odbij"], perm=dict(base["perm"], fits=False)), f)
+        self.assertEqual(w.read_ask(SID, True, 1100, 1200).get("to"), None)
 
     def test_a_new_request_is_a_new_card(self):
         """The card's key has the request in it, so what was open for the old one is not open for the new."""
@@ -383,7 +436,7 @@ class Waiting(Base):
         a = self.asked()
         path = self.session(a["at"])
         (ka, _), = self.needs(path, a["at"] + 50).items()
-        self.decided(p, a["id"], "Dopusti jednom", ALLOW)  # answered: the hook took the file away
+        self.decided(p, a["id"], "Dozvoli", ALLOW)  # answered: the hook took the file away
         (kb, jb), = self.needs(path, a["at"] + 900).items()
         self.assertEqual(kb, ka, "no new alert for the same request")
         self.assertEqual((jb.get("to"), jb.get("options"), jb["perm"]["text"]), (None, None, "ls"), "only to open")
@@ -400,7 +453,7 @@ class Waiting(Base):
         b = self.asked(a["id"])
         (kb, jb), = self.needs(path, a["at"] + 100).items()
         self.assertEqual((jb["perm"]["text"], jb["to"]), ("ls B", "ask:" + b["id"]))
-        self.decided(pb, b["id"], "Dopusti jednom", ALLOW)  # Damir allows B; A is still waiting
+        self.decided(pb, b["id"], "Dozvoli", ALLOW)  # Damir allows B; A is still waiting
         self.assertEqual(len(self.needs(path, a["at"] + 900)), 1)
         (k2, j2), = self.needs(path, a["at"] + 8000).items()
         self.assertEqual(("perm" in j2, k2), (False, "cc:%s:%s" % (SID, a["at"])), "A is not left out of sight")
