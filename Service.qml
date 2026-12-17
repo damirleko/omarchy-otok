@@ -370,13 +370,13 @@ Item {
 
   property var limits: []
   property var prs: []  // failed ones not looked at, then those whose checks run
-  property var openPrs: []  // every open one, for the overview
+  property var openPrs: []  // every open one, Karlo's too, for the overview
   property var lastNews: ({})
   function takeNews(n) {
     queue(n.events)
     limits = (n.limits || []).slice(0, 24)
     prs = (n.prs || []).slice(0, 20)
-    openPrs = (n.open || []).slice(0, 20)
+    openPrs = (n.open || []).slice(0, 40)
     closeEmpty()
   }
   function limitTint(left) { return left <= 5 ? Commons.Color.urgent : left <= 20 ? Commons.Color.warning : Commons.Color.accent }
@@ -780,7 +780,7 @@ Item {
   }
   function open(k, jobs, screenName) {
     if (k !== "list") { looking = false; lookJob = null }
-    if (k === "all") { tell("poke"); noteBox.prune() }
+    if (k === "all") { tell("poke"); if (!demo && news.running) news.write("poke\n"); noteBox.prune() }
     if (!shown) at = screenName || (Hyprland.focusedMonitor || Quickshell.screens[0] || { name: "" }).name
     since = Date.now()
     soft = byHand.indexOf(k) < 0
