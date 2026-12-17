@@ -652,8 +652,10 @@ class Blind(unittest.TestCase):
         patch.start()
         self.addCleanup(patch.stop)
 
-    def systemctl(self, out, code=0):
-        return mock.patch.object(n.subprocess, "run", return_value=mock.Mock(stdout=out, returncode=code))
+    def systemctl(self, out, code=0, journal=""):
+        # systemctl says `out`; journalctl says `journal` (the log of the renewal)
+        run = lambda cmd, **kw: mock.Mock(stdout=journal if cmd[0] == "journalctl" else out, returncode=0 if cmd[0] == "journalctl" else code)
+        return mock.patch.object(n.subprocess, "run", side_effect=run)
 
     def test_a_renewal_that_failed_is_blind_since_it_ended(self):
         with self.systemctl("Result=exit-code\nExecMainExitTimestamp=@1797533000\n") as run:
@@ -663,6 +665,24 @@ class Blind(unittest.TestCase):
     def test_a_renewal_that_worked_is_not(self):
         with self.systemctl("Result=success\nExecMainExitTimestamp=@1797533000\n"):
             self.assertIsNone(n.renew_blind(NOW))
+
+    def test_a_renewal_that_failed_for_the_spent_limit_is_not_blind(self):
+        old = "Starting Osvježi...\nclaude-drugi: obnova nije uspjela (izlaz 1): result=x api_error_status=500\nclaude-osvjezi-racune.service: Failed with result 'exit-code'.\n"
+        now = "Starting Osvježi...\nclaude-drugi: obnova nije uspjela (izlaz 1): result=You've hit your weekly limit api_error_status=429\nclaude-osvjezi-racune.service: Failed with result 'exit-code'.\n"
+        with self.systemctl("Result=exit-code\nExecMainExitTimestamp=@1797533000\n", journal=old + now):
+            self.assertIsNone(n.renew_blind(NOW))
+        with self.systemctl("Result=exit-code\nExecMainExitTimestamp=@1797533000\n", journal=now + old):
+            self.assertEqual(n.renew_blind(NOW)["since"], 1797533000000)  # the last run counts, and it was another error
+        ok = "Starting Osvježi...\n"
+        hit = "a: obnova nije uspjela (izlaz 1): result=You've hit your weekly limit api_error_status=429\n"
+        for other in ("b: obnova nije uspjela (izlaz 1): api_error_status=500\n", "b: prijava je istekla, treba `claude auth login`\n",
+                      "b: nema prijave\n", "Traceback (most recent call last):\n  File \"x\", line 1\nKeyError: 'a'\n"):
+            for journal in (ok + hit + other, ok + other + hit):
+                with self.systemctl("Result=exit-code\nExecMainExitTimestamp=@1797533000\n", journal=journal):
+                    self.assertEqual(n.renew_blind(NOW), {"since": 1797533000000, "after": 120}, journal)  # one account hit the limit, another failed otherwise
+        fine = ok + hit + "b: token vrijedi još 4.0 h, preskačem\nc: token obnovljen, vrijedi 2.0 h\nclaude-osvjezi-racune.service: Failed with result 'exit-code'.\n"
+        with self.systemctl("Result=exit-code\nExecMainExitTimestamp=@1797533000\n", journal=fine):
+            self.assertIsNone(n.renew_blind(NOW))  # the good accounts do not make it a fault
 
     def test_a_failure_without_a_time_counts_from_the_first_time_it_was_seen(self):
         with self.systemctl("Result=timeout\nExecMainExitTimestamp=\n"):
@@ -697,6 +717,35 @@ class Blind(unittest.TestCase):
             out = p.stdout.read()
             p.wait(5)
         return [json.loads(l) for l in out.splitlines() if l.strip()]
+
+    def test_a_locked_screen_asks_systemd_nothing_until_it_wakes(self):
+        with tempfile.TemporaryDirectory() as d:
+            log = os.path.join(d, "systemctl-calls")
+            for name, body in (("gh", "exit 1\n"), ("systemctl", 'echo x >> "%s"\necho Result=success\n' % log)):
+                with open(os.path.join(d, name), "w") as f:
+                    f.write("#!/bin/sh\n" + body)
+                os.chmod(os.path.join(d, name), 0o755)
+            calls = lambda: os.path.getsize(log) // 2 if os.path.exists(log) else 0
+            # RENEW_EVERY is 30 s; here 0.2 s, so that "no call while it sleeps" is seen in seconds, not minutes (the loop ticks every 2 s)
+            code = "import runpy,sys; m=runpy.run_path(sys.argv[1]); m['main'].__globals__['RENEW_EVERY']=0.2; m['main']()"
+            p = subprocess.Popen([sys.executable, "-B", "-c", code, n.__file__], stdin=subprocess.PIPE, stdout=subprocess.DEVNULL,
+                                 env=dict(os.environ, HOME=d, PATH=d + ":" + os.environ["PATH"]))
+            try:
+                time.sleep(5)
+                self.assertGreaterEqual(calls(), 2)  # awake, it asks again and again
+                p.stdin.write(b"sleep\n")
+                p.stdin.flush()
+                time.sleep(0.5)
+                asked = calls()
+                time.sleep(5)
+                self.assertEqual(calls(), asked)
+                p.stdin.write(b"wake\n")
+                p.stdin.flush()
+                time.sleep(1)
+                self.assertGreater(calls(), asked)  # and at once when the screen is open
+            finally:
+                p.stdin.close()
+                p.wait(5)
 
     def test_github_that_does_not_answer_is_told_with_the_time_it_began(self):
         before = time.time() * 1000

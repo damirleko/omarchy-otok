@@ -9,7 +9,7 @@ Rectangle {
   objectName: "blindTip"
   required property var otok
   property string screenName
-  readonly property var rows: otok.blind.map(otok.blindLine)
+  readonly property var rows: otok.blind.slice().sort(function(a, b) { return b.since - a.since }).map(otok.blindLine)  // the newest first, as in the sketch
   readonly property bool open: !otok.shown && otok.blindTipAt === screenName && rows.length > 0
   visible: opacity > 0
   opacity: open ? 1 : 0

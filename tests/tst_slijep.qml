@@ -133,6 +133,34 @@ Item {
       svc.destroy()
     }
 
+    function process(svc, script) {
+      return svc.data.find(function(o) { return o && o.command && String(o.command[o.command.length - 1]).endsWith(script) })
+    }
+
+    function test_08c_news_py_is_told_when_the_screen_locks_and_opens() {
+      var svc = loadRealService(), news = process(svc, "news.py")
+      verify(news)
+      news.running = true
+      svc.demo = false
+      svc.shell = { sessionLocked: true }
+      compare(news.writes.filter(function(w) { return w === "sleep\n" }).length, 1)
+      svc.shell = { sessionLocked: false }
+      compare(news.writes.filter(function(w) { return w === "wake\n" }).length, 1)
+      svc.shell = { sessionLocked: true }
+      news.started()
+      compare(news.writes.filter(function(w) { return w === "sleep\n" }).length, 3, "novi news.py na zaključanom ekranu odmah spava")
+      svc.destroy()
+    }
+
+    function test_08d_a_restart_asked_for_does_not_outlive_the_watcher_that_was_not_running() {
+      var svc = loadRealService(), watcher = process(svc, "watch.py")
+      verify(watcher)
+      svc.deliberate = true  // demo '' while watch.py is waiting to start again
+      watcher.started()
+      verify(!svc.deliberate, "idući pad nije namjeran")
+      svc.destroy()
+    }
+
     function test_09_the_property_follows_the_clock_and_a_locked_screen_shows_nothing() {
       var svc = loadRealService(), now = Date.now()
       svc.orcaUp = true
@@ -212,7 +240,7 @@ Item {
       svc.blindTip("T", true, Qt.rect(900, 0, 200, 20))
       compare(svc.blindTipAt, "T")
       tryVerify(function() { return tip.open }, 1000)
-      compare(findAll(tip, "blindRow").map(function(t) { return t.text }), want)
+      compare(findAll(tip, "blindRow").map(function(t) { return t.text }), want.slice().reverse(), "najnoviji redak je prvi, kao na skici")
       var signs = findAll(tip, "blindSign")
       compare(signs.length, 2)
       signs.forEach(function(g) { compare(g.text, "\u{F0026}"); compare(String(g.color), String(Commons.Color.urgent)) })

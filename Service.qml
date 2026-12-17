@@ -394,7 +394,7 @@ Item {
     // Restarted often, and the last time not yet blindAfter ago: a process that runs that long is back.
     var restarted = function(times) { var recent = times.filter(function(t) { return now - t < blindWindow }); return recent.length >= blindRestarts && now - recent[recent.length - 1] < blindAfter ? recent[0] : 0 }
     var watchSince = late(watchDownAt, blindAfter) ? watchDownAt : restarted(watchExits)
-    if (watchSince) add("watch", "Agenti: watch.py stao", watchSince)
+    if (watchSince) add("watch", "Ne vidim Orcu: watch.py stao", watchSince)
     if (orcaUp && late(watchHealth.orca || 0, blindAfter)) add("orca", "Orca: ne odgovara", watchHealth.orca)
     if (late(watchHealth.amp || 0, blindAfter)) add("amp", "Amp: CLI pada", watchHealth.amp)
     var newsSince = late(newsDownAt, blindAfter) ? newsDownAt : restarted(newsExits)
@@ -465,7 +465,7 @@ Item {
       }
     }
     stderr: SplitParser { onRead: function(line) { console.warn("damir.otok:", line) } }
-    onStarted: { root.sendSeenPrs(); root.sendLimitsMode() }
+    onStarted: { root.sendSeenPrs(); root.sendLimitsMode(); if (root.locked) news.write("sleep\n") }
     onExited: { root.newsExited(); newsAgain.restart() }
   }
   Timer { id: newsAgain; interval: 30000; onTriggered: news.running = true }
@@ -1320,7 +1320,7 @@ Item {
   property var unsent: []
   // While the screen is locked watch.py asks nobody; it goes on at once when the screen is open, and when the overview is.
   function tell(what) { if (!demo && watcher.running) watcher.write(what + "\n") }
-  onLockedChanged: tell(locked ? "sleep" : "wake")
+  onLockedChanged: { tell(locked ? "sleep" : "wake"); if (!demo && news.running) news.write(locked ? "sleep\n" : "wake\n") }
   function sendSeen() {
     if (!watcher.running) return
     unsent.forEach(function(k) { watcher.write("seen " + k + "\n") })
@@ -1779,7 +1779,7 @@ Item {
     command: ["python3", "-I", root.script("watch.py")]
     running: true
     stdinEnabled: true
-    onStarted: { root.sendSeen(); if (root.locked) root.tell("sleep") }
+    onStarted: { root.deliberate = false; root.sendSeen(); if (root.locked) root.tell("sleep") }
     stdout: SplitParser {
       onRead: function(line) {
         beat.restart()

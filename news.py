@@ -6,7 +6,8 @@ of the providers. From them a Claude limit that will run out before it is renewe
 Pull requests are read with gh (when installed): every 2 minutes, every 30 s
 while checks run, and when the overview opens.
 Lines on stdin: "seen <pull request URL>" for a failed one looked at; "mode left" / "mode used"
-for the limits display mode; "poke" when the overview opened. Ends when stdin closes.
+for the limits display mode; "poke" when the overview opened; "sleep" / "wake" when the screen locks and opens
+(while it sleeps systemd is not asked). Ends when stdin closes.
 """
 import json, os, re, select, shutil, subprocess, sys, time
 from concurrent.futures import ThreadPoolExecutor
@@ -252,6 +253,21 @@ def limits_blind(files, now):
     return {"since": int(fetched), "after": LIMITS_BLIND}
 
 
+def spent_limit():
+    """The last run of the renewal failed only because the weekly limit of Claude Pro is spent (api_error_status=429): a limit, not a fault (Damir, 17.12.2026.)"""
+    try:
+        p = subprocess.run(["journalctl", "--user", "-u", RENEW, "-n", "40", "--no-pager", "-o", "cat"],
+                           capture_output=True, text=True, timeout=5, cwd="/tmp", stdin=subprocess.DEVNULL)
+    except (OSError, ValueError, subprocess.SubprocessError):
+        return False
+    lines = p.stdout.splitlines() if not p.returncode else []
+    last = max([i for i, l in enumerate(lines) if l.startswith("Starting ")] or [0])
+    # What the script itself printed in that run (not systemd's lines); all but its two good outcomes are failures, whatever the words
+    mine = [l for l in lines[last:] if l.strip() and not l.startswith(("Starting ", "Finished ", "Failed to start ", RENEW + ":"))]
+    failed = [l for l in mine if "preskačem" not in l and "token obnovljen" not in l]
+    return bool(failed) and all("api_error_status=429" in l for l in failed)
+
+
 def renew_blind(now):
     """The last run of the renewal of Claude's tokens ended badly: {"since": ms, "after": s}, else None (also when systemd does not say)"""
     try:
@@ -262,7 +278,7 @@ def renew_blind(now):
         got = dict(l.split("=", 1) for l in p.stdout.splitlines() if "=" in l)
     except (OSError, ValueError, subprocess.SubprocessError):
         return None
-    if got.get("Result", "success") == "success":
+    if got.get("Result", "success") == "success" or spent_limit():
         RENEW_SINCE[0] = 0
         return None
     at = re.fullmatch(r"@(\d+)", got.get("ExecMainExitTimestamp", ""))
@@ -589,6 +605,7 @@ def main():
     checks, files, stamps = Checks(prs_told), {}, {}
     rows, opened, shown, saved, buf = [], [], None, None, b""
     pool, asked, asked_at, next_at, offline = ThreadPoolExecutor(max_workers=1), None, 0, 0, 0
+    asleep = False  # the screen is locked: systemd is not asked
     gh_since, renew, renew_at = 0, None, 0  # when GitHub began not to answer (s); what the renewal said, and when it was asked (monotonic)
     while True:
         if select.select([0], [], [], 2)[0]:
@@ -601,6 +618,10 @@ def main():
                 if cmd == "seen" and checks.told and arg in checks.told:
                     checks.told[arg]["seen"] = True
                     rows = [r for r in rows if r["url"] != arg or r["kind"] != "prfail"]
+                elif cmd == "sleep":
+                    asleep = True
+                elif cmd == "wake" and asleep:
+                    asleep, renew_at = False, 0  # asked at once
                 elif cmd == "poke" and asked is None:
                     next_at = sooner(next_at, asked_at, time.monotonic())
                 elif cmd == "mode" and arg in ("left", "used"):
@@ -634,7 +655,7 @@ def main():
         if state != saved:
             save(told, checks.told, forecast.state())
             saved = state
-        if time.monotonic() - renew_at >= RENEW_EVERY:
+        if not asleep and time.monotonic() - renew_at >= RENEW_EVERY:
             renew, renew_at = renew_blind(now), time.monotonic()
         health = {k: v for k, v in (("prs", {"since": int(gh_since * 1000), "after": GH_BLIND} if gh_since else None),
                                     ("limits", limits_blind(files, now)), ("renew", renew)) if v}
