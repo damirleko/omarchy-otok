@@ -14,6 +14,8 @@ Rectangle {
   property string note: ""
   property bool best: false
   property bool picked: false
+  property bool checkable: false  // one of several answers: a box instead of the number
+  property bool checked: false
   property color tint
   property color filledInk: Qt.rgba(Commons.Color.popups.background.r, Commons.Color.popups.background.g, Commons.Color.popups.background.b, 1)  // words on it when it is lit (Service.filledInk)
   property real from: width  // how wide the button was
@@ -42,7 +44,7 @@ Rectangle {
     color: Qt.tint(Util.alpha(Commons.Color.popups.text, mouse.containsMouse ? 0.16 : 0.03), Util.alpha(answer.tint, answer.glow))
     Behavior on color { ColorAnimation { duration: Style.duration(140) } }  // like Chip
     border.width: 1
-    border.color: Util.alpha(Commons.Color.popups.text, 0.11)
+    border.color: answer.checked ? Util.alpha(answer.tint, 0.8) : Util.alpha(Commons.Color.popups.text, 0.11)
   }
   Rectangle {
     x: Style.space(5)
@@ -50,15 +52,16 @@ Rectangle {
     y: words.y + (head.height - height) / 2
     width: Style.space(16)
     height: width
-    radius: width / 2
-    color: Util.alpha(words.ink, 0.12)
+    radius: answer.checkable ? Style.space(4) : width / 2
+    color: answer.checked ? answer.tint : Util.alpha(words.ink, 0.12)
     opacity: answer.come
     Plain {
       anchors.centerIn: parent
       font.pixelSize: Style.font.caption
       font.bold: true
-      color: words.ink
-      text: answer.number !== "" ? answer.number : String(answer.index + 1)  // the key that picks it, also when the keyboard is off
+      color: answer.checked ? answer.filledInk : words.ink
+      // The key that picks it, also when the keyboard is off; one of several shows a check when it is ticked, and its number only with the keyboard.
+      text: answer.checkable ? (answer.checked ? "\u2713" : answer.number) : answer.number !== "" ? answer.number : String(answer.index + 1)
     }
   }
   Column {

@@ -796,7 +796,7 @@ Item {
   // (Damir, 7.12.2026.). Once for each; what he closes does not come back expanded.
   property string poppedKey: ""
   readonly property int popMs: 30000
-  onWaitChanged: popAnswers()
+  onWaitChanged: { popAnswers(); pruneDrafts() }
   function popAnswers() {
     if (!shown || shown.k !== "alert" || typingKey !== "" || replyKey !== "") return
     var mine = shown.jobs.map(function(j) { return j.key })
@@ -996,7 +996,10 @@ Item {
   // A card that came or moved by itself: a click meant for what was there before does not answer.
   property double movedAt: 0
   function moved() { movedAt = Date.now() }
-  function click(job, text) { if (Date.now() - movedAt > 1200 && (!job.perm || permReady(job))) answer(job, text) }
+  function click(job, text) {
+    if (Date.now() - movedAt <= 1200 || (job.perm && !permReady(job))) return
+    if (qsOf(job)) choose(job, text); else answer(job, text)
+  }
   function startReply(job) {
     if (!job.to) { openJob(job); return }
     if (typingKey !== job.key) stopTyping()  // the field of another question
@@ -1026,11 +1029,12 @@ Item {
     hold = Math.max(looking || (shown && shown.k === "all") ? 0 : hold, Date.now() - since + 1500)
     later(0)
   }
-  function answer(job, text) {
+  function answer(job, text, shown) {
+    if (qsOf(job) && shown === undefined) return  // the answers of several questions go only through send()
     if (job.perm && (permOptions.indexOf(text) < 0 || (job.options || []).indexOf(text) < 0 || (text === permOptions[0] && !permAllowed(job)))) return
     text = String(text || "").trim()
     if (!job.to || !text || ["sending", "sent"].indexOf(replies[job.key]) >= 0) return
-    var p = Object.assign({}, picks); p[job.key] = text; picks = p
+    var p = Object.assign({}, picks); p[job.key] = shown === undefined ? text : shown; picks = p
     setReply(job.key, "sending")
     if (demo) { demoSend.job = job; demoSend.restart(); return }
     var msg = job.about ? "Odgovor na " + job.about + "\n\n" + text : text
@@ -1129,6 +1133,97 @@ Item {
   function ofDone(key) { return key.indexOf("done:") === 0 }
   property string talked: ""  // its message went
 
+
+  // ---- several questions, or several answers to one (otok 1.65.0): what is ticked lives here, per question, until it is sent or its question goes;
+  // never in a file, so it neither goes to Claude by itself nor survives a restart of the shell.
+
+  readonly property int ownMax: 2000  // characters of his own words to one question (ask.py takes no more)
+  property var drafts: ({})  // key -> { id: where it goes, step, sel: [[answers] for each question], own: [his words for each question], review }
+  function qsOf(job) { var s = job && job.to && job.qs; return s && s.length > 0 ? s : null }
+  function blank(job) { return { id: job.to, step: 0, sel: job.qs.map(function() { return [] }), own: job.qs.map(function() { return "" }), review: false } }
+  function draftOf(job) { var d = drafts[job.key]; return d && d.id === job.to ? d : blank(job) }
+  function setDraft(job, d) { var n = Object.assign({}, drafts); n[job.key] = d; drafts = n }
+  function pruneDrafts() {
+    var gone = Object.keys(drafts).filter(function(k) { return !wait.some(function(j) { return j.key === k && j.to === drafts[k].id }) })
+    if (!gone.length) return
+    var n = Object.assign({}, drafts); gone.forEach(function(k) { delete n[k] }); drafts = n
+  }
+  // What the card of a question with several answers or questions shows now; null for an ordinary one.
+  // The answers to question i: what is ticked, then his own words when they are not one of the offered ones.
+  function answersOf(job, i) {
+    var d = draftOf(job), own = d.own[i], l = d.sel[i].slice()
+    if (own !== "" && l.indexOf(own) < 0) l.push(own)
+    return l
+  }
+  function view(job) {
+    var s = qsOf(job)
+    if (!s) return null
+    var d = draftOf(job), n = s.length, last = d.step >= n - 1
+    var l = d.review ? [] : answersOf(job, d.step)
+    return { step: d.step, count: n, review: d.review, q: s[d.step], own: d.own[d.step] || "", can: d.review || l.length > 0, last: last,
+             back: d.review || d.step > 0, label: d.review || (last && n === 1) ? "Pošalji" : "Dalje",
+             rows: d.review ? s.map(function(q, i) { return { ask: q.ask, text: answersOf(job, i).join(", ") } }) : [] }
+  }
+  // A click or key meant for the question before does not answer the one that comes now (the answers under it moved).
+  function stepped() { moved(); replyAt = Date.now() }
+  // Enter on the keyboard: "Dalje" or "Pošalji" of the question that has the keys (not right after it came, like the numbers).
+  function enterKey() { if (asked && typingKey === "" && Date.now() - replyAt >= 400) forward(asked) }
+  function ticked(job, label) { var d = draftOf(job); return (d.sel[d.step] || []).indexOf(label) >= 0 }
+  // A click or a number on an offered answer: it ticks (several answers), or it is the answer and goes on (one).
+  function choose(job, label) {
+    var v = view(job)
+    if (!v || v.review || ["sending", "sent"].indexOf(replies[job.key]) >= 0) return
+    var d = JSON.parse(JSON.stringify(draftOf(job)))
+    if (v.own !== "" && label === v.own) { d.own[d.step] = ""; setDraft(job, d); return }  // his own words, taken back
+    if (v.q.options.indexOf(label) < 0) return
+    var i = d.step, at = d.sel[i].indexOf(label)
+    if (v.q.multi) { if (at >= 0) d.sel[i].splice(at, 1); else d.sel[i].push(label); setDraft(job, d); return }
+    d.sel[i] = [label]; d.own[i] = ""
+    setDraft(job, d)
+    forward(job)
+  }
+  // "Dalje" or "Pošalji" (and Enter): the next question, the review, or off it goes.
+  function forward(job) {
+    var v = view(job)
+    if (!v || !v.can || ["sending", "sent"].indexOf(replies[job.key]) >= 0) return
+    if (v.review || (v.last && v.count === 1)) { send(job); return }
+    var d = JSON.parse(JSON.stringify(draftOf(job)))
+    if (v.last) d.review = true; else d.step++
+    setDraft(job, d)
+    stepped()
+  }
+  function backward(job) {
+    var v = view(job)
+    if (!v || !v.back || ["sending", "sent"].indexOf(replies[job.key]) >= 0) return
+    var d = JSON.parse(JSON.stringify(draftOf(job)))
+    if (d.review) d.review = false; else d.step--
+    setDraft(job, d)
+    stepped()
+  }
+  // His own words for this question (Enter in the field): with several answers they join the ticked ones, with one they are the answer.
+  function ownWords(job, text) {
+    var v = view(job), t = String(text || "").trim()
+    if (!v || v.review || t === "" || t.length > ownMax || ["sending", "sent"].indexOf(replies[job.key]) >= 0) return
+    var d = JSON.parse(JSON.stringify(draftOf(job)))
+    var at = v.q.options.indexOf(t)  // the same as an offered one is that one
+    if (at >= 0) { if (!v.q.multi) d.sel[d.step] = []; if (d.sel[d.step].indexOf(t) < 0) d.sel[d.step].push(t); d.own[d.step] = "" }
+    else { if (!v.q.multi) d.sel[d.step] = []; d.own[d.step] = t }
+    setDraft(job, d)
+    if (typingKey === job.key) stopTyping()
+    if (!(v.last && v.count === 1)) forward(job)  // a lone question stays: more can be ticked, "Pošalji" sends
+  }
+  // What goes to ask.py: the answers of each question in a JSON ("" while one has none).
+  function payload(job) {
+    var s = qsOf(job)
+    if (!s) return ""
+    var all = s.map(function(q, i) { return answersOf(job, i) })
+    return all.some(function(l) { return !l.length }) ? "" : JSON.stringify({ a: all })
+  }
+  function send(job) {
+    var t = payload(job)
+    if (t !== "") answer(job, t, JSON.parse(t).a.map(function(l) { return l.join(", ") }).join(" · "))
+  }
+
   // ---- by keyboard: SUPER + P (Damir, 7.12.2026.)
 
   // It opens the overview with the keyboard on it: on the offered answers (1, 2, 3) of who asks, or else in the
@@ -1154,6 +1249,8 @@ Item {
     if (keys && isNote) { noteKey(n); return }
     if (!asked || ["sending", "sent"].indexOf(replies[asked.key]) >= 0 || typingKey !== "" || Date.now() - replyAt < (asked.perm ? 700 : 400)) return  // not a key meant for the one before
     // A permission keeps its numbers, also when it can only be refused: 1 allows, 2 refuses, 3 opens Claude.
+    var v = view(asked)
+    if (v) { if (!v.review) { if (n <= v.q.options.length) choose(asked, v.q.options[n - 1]); else if (n === v.q.options.length + 1) startTyping(asked) } return }
     var o = asked.perm ? permOptions : asked.options || []
     if (n <= o.length) answer(asked, o[n - 1])
     else if (n === o.length + 1) { if (asked.perm) openJob(asked); else startTyping(asked) }
@@ -1647,7 +1744,7 @@ Item {
   Timer { id: again; onTriggered: watcher.running = true }
 
   // By IPC: never a permission, that is answered only on its card.
-  function answerBy(key, text) { var j = waiting(key); if (j && !j.perm) answer(j, text); return replies[key] || "" }
+  function answerBy(key, text) { var j = waiting(key); if (j && !j.perm && !qsOf(j)) answer(j, text); return replies[key] || "" }
   function waiting(key) { return wait.find(function(j) { return j.key === key }) }
   // omarchy-shell otok demo '<snapshot JSON>' shows made-up events; demo '' goes back to Orca.
   ShellIpc {

@@ -305,6 +305,8 @@ PanelWindow {
       if (!mine || e.isAutoRepeat) return
       var n = "123456".indexOf(e.text)
       if (e.text !== "" && n >= 0) win.otok.pick(n + 1)
+      // Several questions or answers: Enter is "Dalje" or "Pošalji".
+      else if (win.otok.asked && !win.otok.isNote && (e.key === Qt.Key_Return || e.key === Qt.Key_Enter)) win.otok.enterKey()
       // A notification's card by keyboard (SUPER + CTRL + comma): Enter opens it, Delete closes it.
       else if (win.otok.isNote && (e.key === Qt.Key_Return || e.key === Qt.Key_Enter)) win.otok.noteKey("open")
       else if (win.otok.isNote && e.key === Qt.Key_Delete) win.otok.noteKey("close")
@@ -510,6 +512,7 @@ PanelWindow {
       id: stuck
       readonly property var first: list.count ? list.itemAt(0) : null
       readonly property var job: win.rows.length ? win.rows[0].jobs[0] : null
+      readonly property var view: job ? win.otok.view(job) : null
       visible: scroll.over && !win.all && !!first && !!job && win.otok.replyKey === job.key && win.otok.typingKey === ""
           && scroll.contentY + scroll.height < first.y + first.height - Style.space(8)
       anchors { left: parent.left; right: parent.right; bottom: parent.bottom; margins: 1 }
@@ -517,9 +520,11 @@ PanelWindow {
         width: parent.width; height: Style.space(40)
         Row {
           x: Style.space(16); y: Style.space(4); spacing: Style.space(4)
-          readonly property real half: (parent.width - 2 * x - spacing) / 2
-          Chip { visible: !(stuck.job && stuck.job.perm); width: parent.half; height: Style.space(26); number: win.otok.keys && stuck.job ? (stuck.job.options || []).length + 1 : ""; text: "Drugo…"; onClicked: { win.otok.startTyping(stuck.job); toEnd.restart() } }
+          readonly property real half: (parent.width - 2 * x - spacing * (kids - 1)) / kids
+          readonly property int kids: stuck.view ? (stuck.view.review ? 2 : 3) : 2
+          Chip { visible: !(stuck.job && stuck.job.perm) && !(stuck.view && stuck.view.review); width: parent.half; height: Style.space(26); number: win.otok.keys && stuck.job ? (stuck.job.options || []).length + 1 : ""; text: "Drugo…"; onClicked: { win.otok.startTyping(stuck.job); toEnd.restart() } }
           Chip { width: stuck.job && stuck.job.perm ? parent.half * 2 + parent.spacing : parent.half; height: Style.space(26); number: stuck.job && stuck.job.perm && win.otok.keys ? win.otok.permOptions.length + 1 : ""; text: stuck.job ? win.otok.openLabel(stuck.job, false) : ""; onClicked: win.otok.openJob(stuck.job) }
+          Chip { visible: !!stuck.view; enabled: !!stuck.view && stuck.view.can; width: parent.half; height: Style.space(26); tint: "#3FB950"; glow: 1; ink: win.otok.filledInk; number: win.otok.keys ? "\u21B5" : ""; text: stuck.view ? stuck.view.label : ""; onClicked: win.otok.forward(stuck.job) }
         }
       }
     }

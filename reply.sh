@@ -3,7 +3,8 @@
 # chat as if typed there; to ask:<id>, to the hook (ask.py) of a question Claude asks.
 # Prints "ok", or "error: <why>".
 to="$1"; text="$2"
-text="${text:0:2000}"
+# The JSON answers of up to four questions (ask.py) may be longer; anything else, also to a question, is cut at 2000.
+if [[ "$to" =~ ^ask: && "$text" == '{"a":'* ]]; then text="${text:0:20000}"; else text="${text:0:2000}"; fi
 [[ "$text" =~ [^[:space:]] ]] || { echo "error: prazna poruka"; exit 0; }
 if [[ "$to" =~ ^ask:([0-9a-f]{32})$ ]]; then
   umask 077

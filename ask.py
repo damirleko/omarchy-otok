@@ -37,6 +37,56 @@ def deliver(out, raw, mine, asked):
     return False
 
 
+MOST, FEWEST, OPTIONS = 4, 1, (2, 4)  # questions Claude asks at once (it asks up to 4), and the answers it offers to each
+OWN = 2000  # characters of Damir's own words to one question
+
+
+def questions(asks, many):
+    """The questions as the island shows them, or [] when something cannot be shown as it is (that is for Claude's window)."""
+    qs = []
+    try:
+        if not FEWEST <= len(asks) <= MOST:
+            return []
+        for a in asks:
+            question, options = a["question"], a["options"]
+            if not isinstance(question, str) or not question or not isinstance(options, list) or any(not isinstance(o, dict) for o in options):
+                return []
+            shown = [short(o.get("label")) for o in options]
+            if many and not OPTIONS[0] <= len(shown) <= OPTIONS[1]:
+                return []
+            if not all(shown) or len(set(shown)) < len(shown):
+                return []  # nothing to show, or two that look the same
+            qs.append({"question": question, "options": shown, "multi": bool(a.get("multiSelect")), **extras(options)})
+    except (KeyError, TypeError, AttributeError):
+        return []
+    if len({q["question"] for q in qs}) < len(qs):
+        return []  # the answers come by the text of the question
+    return qs
+
+
+def answers(qs, asks, tool, text):
+    """What Damir's JSON answer ({"a": [[answer, ...], ...]}, one list for each question) decides, or None when it is not whole and right:
+    the right number of answers to each, an offered one as shown or words of his own (one), nothing empty or twice."""
+    try:
+        given = json.loads(text)["a"]
+        if not isinstance(given, list) or len(given) != len(qs):
+            return None
+        out = {}
+        for q, ask, items in zip(qs, asks, given):
+            if not isinstance(items, list) or not items or len(items) > (len(q["options"]) + 1 if q["multi"] else 1):
+                return None
+            if any(not isinstance(i, str) or not i.strip() or len(i) > OWN for i in items):
+                return None
+            items = [i.strip() for i in items]
+            labels = dict(zip(q["options"], [o["label"] for o in ask["options"]]))
+            if len(set(items)) < len(items) or sum(i not in labels for i in items) > 1:
+                return None
+            out[q["question"]] = ", ".join(labels.get(i, i) for i in items)
+    except (ValueError, KeyError, TypeError):
+        return None
+    return {"hookSpecificOutput": {"hookEventName": "PermissionRequest", "decision": {"behavior": "allow", "updatedInput": dict(tool, answers=out)}}}
+
+
 def main():
     d = json.load(sys.stdin)
     sid, tool = str(d.get("session_id")), d.get("tool_input") or {}
@@ -53,16 +103,20 @@ def main():
         raw = True
     else:
         asks = tool.get("questions") or []
-        # Several questions, or several answers to one, are for Claude's window.
-        if d.get("tool_name") != "AskUserQuestion" or len(asks) != 1 or asks[0].get("multiSelect"):
+        if d.get("tool_name") != "AskUserQuestion" or not asks:
             return
-        question, labels = asks[0]["question"], [o["label"] for o in asks[0]["options"]]
-        shown = [short(l) for l in labels]
-        if not question or not all(shown) or len(set(shown)) < len(shown):
-            return  # nothing to show, or two that look the same
-        decide = lambda text: {"hookSpecificOutput": {"hookEventName": "PermissionRequest", "decision": {
-            "behavior": "allow", "updatedInput": dict(tool, answers={question: dict(zip(shown, labels)).get(text, text)})}}}
-        fields = {"question": question, "options": shown, **extras(asks[0]["options"])}
+        many = len(asks) != 1 or bool(asks[0].get("multiSelect"))
+        qs = questions(asks, many)
+        if not qs:
+            return  # nothing to show, or two that look the same: for Claude's window
+        if many:
+            decide = lambda text: answers(qs, asks, tool, text)
+            fields = {"question": qs[0]["question"], "options": qs[0]["options"], "notes": qs[0]["notes"], "best": qs[0]["best"], "qs": qs}
+        else:
+            question, labels = asks[0]["question"], [o["label"] for o in asks[0]["options"]]
+            decide = lambda text: {"hookSpecificOutput": {"hookEventName": "PermissionRequest", "decision": {
+                "behavior": "allow", "updatedInput": dict(tool, answers={question: dict(zip(qs[0]["options"], labels)).get(text, text)})}}}
+            fields = {"question": question, "options": qs[0]["options"], "notes": qs[0]["notes"], "best": qs[0]["best"]}
         raw = False
     os.umask(0o077)
     os.makedirs(ASKS, exist_ok=True)

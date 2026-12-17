@@ -81,7 +81,6 @@ class Ask(Base):
         self.silent(self.hook(tool="Bash", given={"command": "ls"}, CLAUDE_CODE_ENTRYPOINT="orca"))
         self.silent(self.hook(tool="Bash", given={"command": "ls"}, ORCA_PANE_KEY="x"))
         self.silent(self.hook(Q, Q))
-        self.silent(self.hook(dict(Q, multiSelect=True)))
         self.silent(self.hook(dict(Q, options=[{"label": "Da"}, {"label": "(Recommended)"}])))
         self.silent(self.hook(dict(Q, options=[{"label": "Da"}, {"label": "Da (Recommended)"}])))
         self.assertFalse(os.path.exists(self.asks))
@@ -140,6 +139,105 @@ class Ask(Base):
         self.assertTrue(os.path.exists(self.file))
         self.assertEqual(w.read_ask(SID, False, a["at"] + 900, a["at"] + 1000), {})
         self.assertFalse(os.path.exists(self.file))
+
+
+Q2 = {"question": "Kada ide na traku?", "header": "Kada", "multiSelect": False, "options": [{"label": "Odmah (Recommended)", "description": "Restart"}, {"label": "Navečer"}]}
+QM = {"question": "Što ide u verziju?", "header": "Što", "multiSelect": True, "options": [{"label": "Limiti"}, {"label": "Bilješke, sve"}, {"label": "Podsjetnik"}]}
+
+
+class Many(Base):
+    """Several questions, or several answers to one (1.65.0): one JSON answer from the island, checked here, one answer for each question to Claude."""
+
+    def many(self, answer, *questions):
+        p = self.hook(*questions)
+        a = self.asked()
+        self.assertEqual(self.reply("ask:" + a["id"], answer if isinstance(answer, str) else json.dumps({"a": answer}, ensure_ascii=False)), "ok")
+        out = p.communicate(timeout=5)[0]
+        return a, (json.loads(out)["hookSpecificOutput"]["decision"] if out else None)
+
+    def test_file_has_all_questions(self):
+        self.hook(QM, Q2)
+        a = self.asked()
+        self.assertEqual([(q["question"], q["multi"], q["options"], q["best"]) for q in a["qs"]],
+                         [(QM["question"], True, ["Limiti", "Bilješke, sve", "Podsjetnik"], -1), (Q2["question"], False, ["Odmah", "Navečer"], 0)])
+        self.assertEqual(a["qs"][1]["notes"], ["Restart", ""])
+        self.assertEqual((a["question"], a["options"]), (QM["question"], ["Limiti", "Bilješke, sve", "Podsjetnik"]))
+
+    def test_one_question_with_one_answer_stays_as_it_was(self):
+        self.hook()
+        self.assertNotIn("qs", self.asked())
+
+    def test_one_question_with_several_answers_is_asked(self):
+        a, d = self.many([["Limiti", "Podsjetnik"]], QM)
+        self.assertEqual(a["qs"][0]["multi"], True)
+        self.assertEqual(d["behavior"], "allow")
+        self.assertEqual(d["updatedInput"]["answers"], {QM["question"]: "Limiti, Podsjetnik"})
+        self.assertEqual(d["updatedInput"]["questions"], [QM])
+
+    def test_each_question_gets_its_answer(self):
+        a, d = self.many([["Limiti", "Bilješke, sve"], ["Odmah"]], QM, Q2)
+        self.assertEqual(d["updatedInput"]["answers"], {QM["question"]: "Limiti, Bilješke, sve", Q2["question"]: "Odmah (Recommended)"})
+        self.assertEqual(os.listdir(self.asks), [])
+
+    def test_own_words_for_any_question(self):
+        a, d = self.many([["Limiti", "-nešto $(id)"], ["Možda sutra"]], QM, Q2)
+        self.assertEqual(d["updatedInput"]["answers"], {QM["question"]: "Limiti, -nešto $(id)", Q2["question"]: "Možda sutra"})
+
+    def test_the_answer_is_long_and_is_not_cut(self):
+        words = "č" * 2000
+        a, d = self.many([["Limiti", "Podsjetnik", words], [words]], QM, Q2)
+        self.assertEqual(d["updatedInput"]["answers"], {QM["question"]: "Limiti, Podsjetnik, " + words, Q2["question"]: words})
+
+    def test_a_wrong_answer_decides_nothing_and_leaves_the_question_to_claude(self):
+        bad = ["{", "[]", "null", '{"a": 1}', '{"a": []}', '{"a": [["Odmah"]]}',
+               '{"a": [["Limiti"], ["Odmah"], ["x"]]}',  # one answer too many
+               '{"a": [[], ["Odmah"]]}', '{"a": [["Limiti"], []]}',  # nothing is answered
+               '{"a": [["Limiti"], ["Odmah", "Navečer"]]}',  # two answers to one that takes one
+               '{"a": [["Limiti"], [""]]}', '{"a": [["Limiti"], ["  "]]}', '{"a": [["Limiti"], [1]]}', '{"a": [["Limiti", "Limiti"], ["Odmah"]]}',
+               '{"a": [["a", "b", "c", "d", "e"], ["Odmah"]]}',
+               '{"a": [["Limiti", "svoje", "još svoje"], ["Odmah"]]}']  # words of his own only once
+        for text in bad:
+            p = self.hook(QM, Q2)
+            a = self.asked()
+            self.assertEqual(self.reply("ask:" + a["id"], text), "ok", text)
+            time.sleep(0.4)
+            self.assertIsNone(p.poll(), text)  # still waits: it never decided
+            os.remove(self.file)
+            self.silent(p)
+
+    def test_a_question_Damir_cannot_see_whole_is_for_claude(self):
+        self.silent(self.hook(QM, dict(Q2, question=QM["question"])))  # the same question twice
+        self.silent(self.hook(QM, dict(Q2, options=[{"label": "Da"}, {"label": "Da (Recommended)"}])))  # two that look the same
+        self.silent(self.hook(QM, dict(Q2, question="")))
+        self.silent(self.hook(QM, Q2, Q2, Q2, Q2, Q2))  # more than Claude itself asks
+        self.silent(self.hook(dict(QM, options=[{"label": "Da"}, {"label": "(Recommended)"}])))
+        self.assertFalse(os.path.exists(self.asks))
+
+    def test_a_number_of_options_that_is_odd_is_for_claude(self):
+        self.silent(self.hook(QM, dict(Q2, options=[{"label": "Samo jedna"}])))
+        self.silent(self.hook(QM, dict(Q2, options=[{"label": str(i)} for i in range(7)])))
+
+    def test_a_plain_answer_to_a_plain_question_is_still_cut_at_2000(self):
+        self.assertEqual(self.answered("x" * 5000), {"Koja boja?": "x" * 2000})
+
+    def test_island_reads_all_the_questions(self):
+        self.hook(QM, Q2)
+        a = self.asked()
+        got = w.read_ask(SID, True, a["at"] + 300, a["at"] + 400)
+        self.assertEqual(got["to"], "ask:" + a["id"])
+        self.assertEqual([(q["multi"], q["options"], q["best"], q["notes"]) for q in got["qs"]],
+                         [(True, ["Limiti", "Bilješke, sve", "Podsjetnik"], -1, ["", "", ""]), (False, ["Odmah", "Navečer"], 0, ["Restart", ""])])
+        self.assertEqual([q["ask"] for q in got["qs"]], [QM["question"], Q2["question"]])
+
+    def test_island_does_not_trust_an_odd_file(self):
+        self.hook(QM, Q2)
+        a = self.asked()
+        for qs in ("x", [], [1], [{"question": "a"}], [{"question": "a", "options": "ab", "multi": False}], [{"question": 1, "options": ["a", "b"], "multi": False}]):
+            with open(self.file, "w") as f:
+                json.dump(dict(a, qs=qs), f)
+            got = w.read_ask(SID, True, a["at"] + 300, a["at"] + 400)
+            self.assertNotIn("qs", got, qs)
+            self.assertEqual(got.get("options"), a["options"])
 
 
 ALLOW = {"hookSpecificOutput": {"hookEventName": "PermissionRequest", "decision": {"behavior": "allow"}}}
