@@ -92,6 +92,7 @@ Item {
       function limitLeft(l) { return Math.max(0, 100 - l.pct) }
       function limitShown(l) { return limitsUsed ? Math.max(0, Math.min(100, l.pct)) : limitLeft(l) }
       function toggleLimitsMode() { limitsMode = limitsUsed ? "left" : "used"; return limitsMode }
+      function runsOut(l) { return !!l && !!l.forecast && String(l.forecast.text || "") !== "" }
       function limitTint(left) { return left <= 5 ? Commons.Color.urgent : left <= 20 ? Commons.Color.warning : Commons.Color.accent }
       function renewsIn(l) { return l.resets || "2 h" }
       function duration(ms) { return Math.max(1, Math.round(ms / 60000)) + " min" }
