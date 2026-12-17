@@ -229,6 +229,10 @@ class Watching(unittest.TestCase):
         self.pidfile(self.spawn("sleep", "30").pid)
         self.assertFalse(w.watching())
 
+    def test_another_python_process_is_not_watching(self):
+        self.pidfile(self.spawn("python3", "-c", "import time; time.sleep(30)").pid)
+        self.assertFalse(w.watching())
+
     def test_a_process_that_ended_is_not_watching(self):
         with open(self.dir + "/watch.py", "w") as f:
             f.write("pass\n")
