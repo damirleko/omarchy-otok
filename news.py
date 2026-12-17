@@ -239,7 +239,7 @@ def read_limits(files, now, mode="left"):
 
 
 def limits_blind(files, now):
-    """The limits of the active Claude account not refreshed for LIMITS_BLIND seconds: {"since": ms, "after": s}, else None"""
+    """The limits of the active Claude account not refreshed for LIMITS_BLIND seconds: {"since": ms, "after": s, "why": usageStatusText of that account or ""}, else None"""
     data = (files or {}).get("claude")
     if not isinstance(data, dict):
         return None
@@ -250,7 +250,8 @@ def limits_blind(files, now):
         fetched = data.get("limitsFetchedAt")
     if not isinstance(fetched, (int, float)) or isinstance(fetched, bool) or fetched <= 0 or now - fetched / 1000 < LIMITS_BLIND:
         return None
-    return {"since": int(fetched), "after": LIMITS_BLIND}
+    why = (acc or data).get("usageStatusText")
+    return {"since": int(fetched), "after": LIMITS_BLIND, "why": why if isinstance(why, str) else ""}
 
 
 def spent_limit():
