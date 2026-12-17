@@ -647,6 +647,11 @@ class Blind(unittest.TestCase):
         files = {"claude": {"limits": [{"label": "Weekly (7-day)", "percent": 0.5}], "limitsFetchedAt": (NOW - 3600) * 1000}}
         self.assertEqual(n.limits_blind(files, NOW)["since"], (NOW - 3600) * 1000)
 
+    def setUp(self):
+        patch = mock.patch.object(n, "RENEW_SINCE", [0], create=True)
+        patch.start()
+        self.addCleanup(patch.stop)
+
     def systemctl(self, out, code=0):
         return mock.patch.object(n.subprocess, "run", return_value=mock.Mock(stdout=out, returncode=code))
 
@@ -659,9 +664,16 @@ class Blind(unittest.TestCase):
         with self.systemctl("Result=success\nExecMainExitTimestamp=@1797533000\n"):
             self.assertIsNone(n.renew_blind(NOW))
 
-    def test_a_failure_without_a_time_counts_from_now(self):
+    def test_a_failure_without_a_time_counts_from_the_first_time_it_was_seen(self):
         with self.systemctl("Result=timeout\nExecMainExitTimestamp=\n"):
-            self.assertEqual(n.renew_blind(NOW)["since"], int(NOW * 1000))
+            first = n.renew_blind(NOW)
+            self.assertEqual(first["since"], int(NOW * 1000))
+            # asked again every 30 s: still the same start, or it would never be 120 s old
+            self.assertEqual(n.renew_blind(NOW + 150)["since"], first["since"])
+        with self.systemctl("Result=success\nExecMainExitTimestamp=@1797533000\n"):
+            self.assertIsNone(n.renew_blind(NOW + 200))
+        with self.systemctl("Result=timeout\nExecMainExitTimestamp=\n"):
+            self.assertEqual(n.renew_blind(NOW + 400)["since"], int((NOW + 400) * 1000))  # a new failure begins anew
 
     def test_systemctl_that_does_not_work_says_nothing(self):
         with self.systemctl("", 1):

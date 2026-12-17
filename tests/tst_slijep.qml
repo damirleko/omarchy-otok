@@ -1,6 +1,7 @@
 import QtQuick
 import QtTest
 import Quickshell
+import qs.Commons as Commons
 import ".."
 
 // Otok 1.67.0: otok zna kad je slijep. Pravi Service: popis `blind` iz onoga što javljaju watch.py i news.py, prag, nestajanje i točka u PillEnd.
@@ -62,7 +63,7 @@ Item {
       svc.orcaUp = true
       svc.watchHealth = { orca: since }
       var hm = Qt.formatDateTime(new Date(since), "HH:mm")
-      compare(svc.blindLine(svc.blindList(now)[0]), "Ne vidim Orcu od " + hm)
+      compare(svc.blindLine(svc.blindList(now)[0]), "Orca: ne odgovara u " + hm)
       compare(svc.blindList(now)[0].since, since)
       svc.destroy()
     }
@@ -90,8 +91,10 @@ Item {
       svc.watchDownAt = 0
       svc.watchExits = [ago(now, 9), ago(now, 8)]
       compare(keys(svc, now), [], "dva puta je normalno")
-      svc.watchExits = [ago(now, 9), ago(now, 8), ago(now, 7)]
+      svc.watchExits = [ago(now, 9), ago(now, 8), ago(now, 1)]
       compare(keys(svc, now), ["watch"])
+      svc.watchExits = [ago(now, 9), ago(now, 8), ago(now, 2)]
+      compare(keys(svc, now), [], "radi 2 min bez izlaza: točka nestaje iako su izlazi još u prozoru od 10 min")
       svc.watchExits = [ago(now, 12), ago(now, 11), ago(now, 5)]
       compare(keys(svc, now), [], "starije od 10 min se ne broji")
       svc.destroy()
@@ -102,7 +105,7 @@ Item {
       svc.newsDownAt = ago(now, 3)
       compare(keys(svc, now), ["news"])
       svc.newsDownAt = 0
-      svc.newsExits = [ago(now, 4), ago(now, 3), ago(now, 2)]
+      svc.newsExits = [ago(now, 4), ago(now, 3), ago(now, 1)]
       compare(keys(svc, now), ["news"])
       svc.destroy()
     }
@@ -116,6 +119,17 @@ Item {
       verify(svc.newsDownAt > 0)
       svc.watchDownAt = 0
       verify(svc.blindList(Date.now()).length === 0)
+      svc.destroy()
+    }
+
+    function test_08b_a_deliberate_restart_is_not_an_exit() {
+      var svc = loadRealService(), now = Date.now()
+      svc.watchExited(true); svc.watchExited(true); svc.watchExited(true)
+      compare(svc.watchExits.length, 0)
+      svc.watchDownAt = 0
+      compare(keys(svc, now), [])
+      svc.watchExited(false); svc.watchExited(false); svc.watchExited(false)
+      compare(svc.watchExits.length, 3)
       svc.destroy()
     }
 
@@ -174,13 +188,23 @@ Item {
       pill.destroy()
     }
 
-    function test_12_the_tip_says_what_and_since_when_one_line_each() {
+    function findAll(item, name, out) {
+      out = out || []
+      if (!item) return out
+      if (item.objectName === name) out.push(item)
+      var kids = item.children || []
+      for (var i = 0; i < kids.length; i++) findAll(kids[i], name, out)
+      return out
+    }
+
+    function test_12_the_tip_has_a_red_triangle_and_the_source_with_the_reason_and_the_time() {
       var svc = loadRealService(), now = Date.now()
       svc.orcaUp = true
       svc.watchHealth = { orca: now - 7 * root.min, amp: now - 3 * root.min }
       svc.blindNow = now
       var hm = function(ms) { return Qt.formatDateTime(new Date(ms), "HH:mm") }
-      compare(svc.blind.map(svc.blindLine), ["Ne vidim Orcu od " + hm(now - 7 * root.min), "Ne vidim Amp od " + hm(now - 3 * root.min)])
+      var want = ["Orca: ne odgovara u " + hm(now - 7 * root.min), "Amp: CLI pada u " + hm(now - 3 * root.min)]
+      compare(svc.blind.map(svc.blindLine), want)
       var island = loadIsland(svc)
       var tip = find(island, "blindTip")
       verify(tip)
@@ -188,9 +212,12 @@ Item {
       svc.blindTip("T", true, Qt.rect(900, 0, 200, 20))
       compare(svc.blindTipAt, "T")
       tryVerify(function() { return tip.open }, 1000)
-      compare(tip.text, svc.blind.map(svc.blindLine).join("\n"))
-      compare(tip.lines, 2)
-      verify(tip.x >= 0 && tip.x + tip.width <= island.width, "oblačić je na zaslonu")
+      compare(findAll(tip, "blindRow").map(function(t) { return t.text }), want)
+      var signs = findAll(tip, "blindSign")
+      compare(signs.length, 2)
+      signs.forEach(function(g) { compare(g.text, "\u{F0026}"); compare(String(g.color), String(Commons.Color.urgent)) })
+      compare(tip.x, 900, "poravnat s lijevim rubom kapsule")
+      verify(tip.x + tip.width <= island.width, "oblačić je na zaslonu")
       svc.watchHealth = {}
       compare(svc.blindTipAt, "", "kad proradi, oblačić nestaje")
       tryVerify(function() { return !tip.open }, 1000)

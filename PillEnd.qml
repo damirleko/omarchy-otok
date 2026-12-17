@@ -34,13 +34,16 @@ Item {
     // Who else works or asks: a circle of its own.
     MiniFace { cut: root.cut; compact: true; visible: root.shown && !!root.face.second; d: root.face ? root.face.second : null; anchors.verticalCenter: parent.verticalCenter }
     Glyph { visible: root.shown && text !== ""; font.pixelSize: Style.font.bodySmall; text: root.face && root.face.more > 0 ? "+" + root.face.more : "" }
-    Rectangle {
+    // With a soft glow (sketch widgeti/slijep.png).
+    Item {
       id: dot
       objectName: "blindDot"
       visible: root.blind
       anchors.verticalCenter: parent.verticalCenter
-      width: Style.space(7); height: width; radius: width / 2
-      color: Commons.Color.urgent
+      width: Style.space(7); height: width
+      Rectangle { anchors.centerIn: parent; width: Style.space(15); height: width; radius: width / 2; color: Util.alpha(Commons.Color.urgent, 0.14) }
+      Rectangle { anchors.centerIn: parent; width: Style.space(11); height: width; radius: width / 2; color: Util.alpha(Commons.Color.urgent, 0.26) }
+      Rectangle { anchors.fill: parent; radius: width / 2; color: Commons.Color.urgent }
     }
   }
 }

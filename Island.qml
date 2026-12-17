@@ -294,17 +294,8 @@ PanelWindow {
     edge: win.otok.capsule
   }
   UseTip { otok: win.otok; screenName: win.modelData.name }
-  // A source of the island's data does not answer (otok 1.67.0): what, and since when, under the red dot at the end of the capsule.
-  Tip {
-    id: blindTip
-    objectName: "blindTip"
-    open: !win.otok.shown && win.otok.blindTipAt === win.modelData.name && win.otok.blind.length > 0
-    maxWidth: Style.space(420)
-    lines: Math.max(1, win.otok.blind.length)
-    text: win.otok.blind.map(win.otok.blindLine).join("\n")
-    x: Math.max(Style.space(4), Math.min(win.width - width - Style.space(4), win.otok.blindTipSpot.x - width + Style.space(8)))
-    y: win.otok.blindTipSpot.y + Style.space(5)
-  }
+  // A source of the island's data does not answer (otok 1.67.0): what, and since when, under the capsule.
+  BlindTip { otok: win.otok; screenName: win.modelData.name }
 
   // The keyboard while no field has it (Service.qml, "by keyboard").
   Item {

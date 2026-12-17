@@ -38,6 +38,7 @@ GONE = 86400  # s; a plain provider limit not refreshed for a day is not shown
 GH_BLIND, LIMITS_BLIND, RENEW_BLIND = 600, 1800, 120
 RENEW = "claude-osvjezi-racune.service"  # renews the tokens of Claude's other accounts, every 2 hours
 RENEW_EVERY = 30  # s between two questions to systemd
+RENEW_SINCE = [0]  # s: when a failure without a time of its own was first seen; forgotten when the renewal works
 URL = r"https://github\.com/[A-Za-z0-9-]+/(?!\.\.?/)[A-Za-z0-9._-]+/pull/[0-9]+"
 # Damir's own everywhere, and Karlo's in the repository they share (Damir, 17.12.2026.): those are only listed.
 OTHERS = "is:pr is:open author:karlocicko repo:karlocicko/horvind-admin"
@@ -262,9 +263,13 @@ def renew_blind(now):
     except (OSError, ValueError, subprocess.SubprocessError):
         return None
     if got.get("Result", "success") == "success":
+        RENEW_SINCE[0] = 0
         return None
     at = re.fullmatch(r"@(\d+)", got.get("ExecMainExitTimestamp", ""))
-    return {"since": int(at.group(1)) * 1000 if at else int(now * 1000), "after": RENEW_BLIND}
+    if at:
+        return {"since": int(at.group(1)) * 1000, "after": RENEW_BLIND}
+    RENEW_SINCE[0] = RENEW_SINCE[0] or now  # asked every RENEW_EVERY: the start must stay, or the failure would never be old enough
+    return {"since": int(RENEW_SINCE[0] * 1000), "after": RENEW_BLIND}
 
 
 def level(pct):

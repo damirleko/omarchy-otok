@@ -370,7 +370,7 @@ Item {
 
   // ---- what the island cannot see (otok 1.67.0)
 
-  // A source that does not answer shows a small red dot beside the clock; the mouse on it says what and since when (a Tip in Island.qml).
+  // A source that does not answer shows a small red dot beside the clock; the mouse on it says what and since when (BlindTip.qml).
   // watch.py and news.py tell since when each of theirs fails (health); how long counts is decided here.
   readonly property int blindAfter: 120000  // ms: what is blind for this long is shown; GitHub, the limits and the renewal say their own time
   readonly property int blindRestarts: 3  // watch.py or news.py started again this many times in blindWindow
@@ -383,33 +383,35 @@ Item {
   property var newsExits: []
   property double blindNow: Date.now()
   function exited(times) { var n = Date.now(); return times.filter(function(t) { return n - t < blindWindow }).concat([n]) }
-  function watchExited() { watchDownAt = Date.now(); watchExits = exited(watchExits) }
+  // A restart on purpose (demo) is not a failure: it does not count among the exits.
+  function watchExited(deliberate) { watchDownAt = Date.now(); if (!deliberate) watchExits = exited(watchExits) }
   function newsExited() { newsDownAt = Date.now(); newsExits = exited(newsExits) }
   // What is blind at `now`: [{key, text, since}], the oldest first. A closed Orca is not blind (Damir, 6.12.2026.).
   function blindList(now) {
     var out = []
     var add = function(key, text, since) { out.push({ key: key, text: text, since: since }) }
     var late = function(since, after) { return since > 0 && now - since >= after }
-    var restarted = function(times) { var recent = times.filter(function(t) { return now - t < blindWindow }); return recent.length >= blindRestarts ? recent[0] : 0 }
+    // Restarted often, and the last time not yet blindAfter ago: a process that runs that long is back.
+    var restarted = function(times) { var recent = times.filter(function(t) { return now - t < blindWindow }); return recent.length >= blindRestarts && now - recent[recent.length - 1] < blindAfter ? recent[0] : 0 }
     var watchSince = late(watchDownAt, blindAfter) ? watchDownAt : restarted(watchExits)
-    if (watchSince) add("watch", "Praćenje agenata ne radi", watchSince)
-    if (orcaUp && late(watchHealth.orca || 0, blindAfter)) add("orca", "Ne vidim Orcu", watchHealth.orca)
-    if (late(watchHealth.amp || 0, blindAfter)) add("amp", "Ne vidim Amp", watchHealth.amp)
+    if (watchSince) add("watch", "Agenti: watch.py stao", watchSince)
+    if (orcaUp && late(watchHealth.orca || 0, blindAfter)) add("orca", "Orca: ne odgovara", watchHealth.orca)
+    if (late(watchHealth.amp || 0, blindAfter)) add("amp", "Amp: CLI pada", watchHealth.amp)
     var newsSince = late(newsDownAt, blindAfter) ? newsDownAt : restarted(newsExits)
-    if (newsSince) add("news", "Limiti i PR-ovi: provjera ne radi", newsSince)
+    if (newsSince) add("news", "Limiti i PR-ovi: news.py stao", newsSince)
     var h = newsHealth || ({})
-    var told = { prs: "GitHub ne odgovara", limits: "Limiti Claudea su stari", renew: "Obnova tokena Claude Pro nije uspjela" }
+    var told = { prs: "GitHub: ne odgovara", limits: "Limiti Claudea: nisu osvježeni", renew: "Claude Pro: obnova tokena pala" }
     Object.keys(told).forEach(function(k) { if (h[k] && late(h[k].since || 0, (h[k].after || 0) * 1000)) add(k, told[k], h[k].since) })
     return out.sort(function(a, b) { return a.since - b.since })
   }
-  function blindLine(b) { return b.text + " od " + Qt.formatDateTime(new Date(b.since), "HH:mm") }
+  function blindLine(b) { return b.text + " u " + Qt.formatDateTime(new Date(b.since), "HH:mm") }
   // A locked screen shows nothing (and watch.py asks nobody then).
   readonly property var blind: locked ? [] : blindList(blindNow)
   Timer { interval: 30000; repeat: true; triggeredOnStart: true; running: !root.locked; onTriggered: root.blindNow = Date.now() }
   property string blindTipAt: ""
-  property point blindTipSpot: Qt.point(0, 0)  // the right end of the capsule, under it
+  property point blindTipSpot: Qt.point(0, 0)  // the left end of the capsule, under it
   function blindTip(name, on, box) {
-    if (on && blind.length) { blindTipSpot = Qt.point(box.x + box.width, box.y + box.height); blindTipAt = name }
+    if (on && blind.length) { blindTipSpot = Qt.point(box.x, box.y + box.height); blindTipAt = name }
     else if (blindTipAt === name) blindTipAt = ""
   }
   onBlindChanged: if (!blind.length) blindTipAt = ""
@@ -1787,9 +1789,10 @@ Item {
       }
     }
     stderr: SplitParser { onRead: function(line) { console.warn("damir.otok:", line) } }
-    onExited: { root.watchExited(); root.snapped = false; root.active = []; root.rawWait = []; root.orcaUp = false; root.watchHealth = ({}); root.applyWait(); again.interval = root.restarting ? 300 : 10000; root.restarting = false; again.restart() }
+    onExited: { root.watchExited(root.deliberate); root.deliberate = false; root.snapped = false; root.active = []; root.rawWait = []; root.orcaUp = false; root.watchHealth = ({}); root.applyWait(); again.interval = root.restarting ? 300 : 10000; root.restarting = false; again.restart() }
   }
   property bool restarting: false
+  property bool deliberate: false  // the restart was asked for (demo), not a failure
   // It says something every 30 s at least; silent for longer, it hangs.
   Timer { id: beat; interval: 120000; running: watcher.running; onTriggered: { console.warn("damir.otok: watch.py ne odgovara, pokrećem ga ponovno"); root.restarting = true; watcher.signal(9) } }
   Timer { id: again; onTriggered: watcher.running = true }
@@ -1811,6 +1814,7 @@ Item {
       root.notesMissed = []; root.notes.history = root.notes.history.filter(function(n) { return !n.demo })
       root.takeNews(root.lastNews)
       root.restarting = true
+      root.deliberate = true
       watcher.running = false
       return "ok"
     }
