@@ -292,6 +292,21 @@ class Runout(unittest.TestCase):
         _, ev = self.read(self.T0 + 1800, 0.50, self.T0 + 3 * 3600)
         self.assertEqual(len(ev), 1)  # the second reading, not the sixth loop
 
+    def test_one_refresh_written_twice_is_one_reading(self):
+        # Omarchy writes the file twice for one refresh, the second time 2 ms younger.
+        reset = self.T0 + 3 * 3600
+        self.read(self.T0, 0.30, reset)
+        self.assertEqual(self.read(self.T0 + 900, 0.40, reset, fetched=self.T0 + 900)[1], [])
+        limits, ev = self.read(self.T0 + 902, 0.40, reset, fetched=self.T0 + 900.002)
+        self.assertEqual(ev, [])
+        self.assertTrue(all("forecast" not in l for l in limits))
+        self.assertEqual(len(self.read(self.T0 + 1800, 0.50, reset)[1]), 1)
+
+    def test_a_renewal_right_after_a_reading_is_not_missed(self):
+        self.assertEqual(len(self.series(3 * 3600)), 1)
+        limits, _ = self.read(self.T0 + 1830, 0.01, self.T0 + 1830 + 5 * 3600)
+        self.assertTrue(all("forecast" not in l for l in limits))
+
     def test_five_hour_threshold_is_ten_minutes_before_the_renewal(self):
         out = 1800 + 4500  # these readings run out 6300 s after the first
         self.assertEqual(self.series(out + 540), [])

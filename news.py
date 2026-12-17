@@ -265,6 +265,7 @@ WEEK, DAY, HOUR = 7 * 86400, 86400, 3600
 SPAN, RECENT, SOON_5H, SOON_WEEK, NEEDED = 600, HOUR, 600, 12 * HOUR, 2  # s; readings in a row that must agree
 RENEWED = 600  # s; the renewal time moves by hours, a wobble is smaller
 KEEP = 40  # readings kept per limit
+SAME = 60000  # ms; Omarchy writes one refresh twice, milliseconds apart: that is one reading
 
 
 def forecastable(l):
@@ -326,10 +327,11 @@ class Forecast:
             e = self.h.get(self.slot(l))
             if e is None:
                 e = self.h[self.slot(l)] = {"acc": l["accountId"], "reset": l["resetsAt"], "fetched": 0, "samples": [], "streak": 0, "told": False, "out": 0}
-            if l["fetched"] > e["fetched"]:
+            renewed = abs(l["resetsAt"] - e["reset"]) > RENEWED
+            if l["fetched"] - e["fetched"] >= SAME or (renewed and l["fetched"] > e["fetched"]):
                 last = e["samples"][-1][1] if e["samples"] else 0
-                if abs(l["resetsAt"] - e["reset"]) > RENEWED:
-                    e.update(samples=[], streak=0, told=False, out=0)  # renewed
+                if renewed:
+                    e.update(samples=[], streak=0, told=False, out=0)
                 elif p < last - 0.005:
                     e.update(samples=[], streak=0, out=0)  # a different use; the renewal is only the time moving
                 e.update(reset=l["resetsAt"], fetched=l["fetched"])
