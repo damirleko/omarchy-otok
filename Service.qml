@@ -810,19 +810,20 @@ Item {
     later(hold - (Date.now() - since))
   }
 
-  // ---- permissions of Claude (ask.py; otok 1.61.0): the island answers only what its card shows whole, as it is
+  // ---- permissions of Claude (ask.py; otok 1.61.0): the island allows what its card shows whole, as it is, or what is only too long for it; the rest it can refuse
 
-  readonly property var permOptions: ["Dopusti jednom", "Odbij"]
+  readonly property var permOptions: ["Dozvoli", "Odbij"]
   Code { id: permProbe; visible: false; width: Style.space(300) }  // as wide as the card's code block at its narrowest
-  // Whether the card can offer the two answers: ask.py said it fits, and here it takes no more lines than it may.
+  // Whether the card shows all of it: ask.py said it fits, and here it takes no more lines than it may.
   function permOk(j) {
     if (!j.perm) return true
     if (!j.to || j.perm.fits !== true || (j.options || []).join("|") !== permOptions.join("|")) return false
     // Python cut the rows; here none may wrap again, at the narrowest, or what is seen is not what is allowed.
     var rows = j.perm.rows, diff = j.perm.diff === undefined ? [] : j.perm.diff
     if (!Array.isArray(rows) || rows.length < 1 || !Array.isArray(diff)) return false
-    // A change of a file is its path and the rows of the change together, and nothing else carries a change.
-    if ((j.perm.kind === "edit") !== (diff.length > 0) || rows.length + diff.length > j.perm.limit) return false
+    // A change of a file is its path and the rows of the change together, and nothing else carries a change; a new file only has rows that come.
+    if (j.perm.kind === "write" && diff.some(function(r) { return !r || r.k !== "+" })) return false
+    if ((j.perm.kind === "edit" || j.perm.kind === "write") !== (diff.length > 0) || rows.length + diff.length > j.perm.limit) return false
     var drawn = diff.map(permRow)
     if (drawn.indexOf(null) >= 0) return false
     permProbe.text = rows.concat(drawn).join("\n")
@@ -836,11 +837,22 @@ Item {
     if (!r || typeof r !== "object" || Object.keys(r).sort().join() !== "k,t" || typeof r.k !== "string" || typeof r.t !== "string") return null
     return !permSigns.hasOwnProperty(r.k) || permHidden.test(r.t) ? null : permSigns[r.k] + " " + r.t
   }
-  // What does not fit is only opened in Claude: no answer is left on it, for the buttons, keys or IPC.
-  function vetPerm(j) {
-    if (!j.perm || !j.to || permOk(j)) return j
-    return Object.assign({}, j, { to: "", options: [], notes: [], best: -1, ask: j.perm.long })
+  // Too long for the card, and nothing else is wrong with it: it can be allowed too, the card says it is only a start (Damir, 17.12.2026.).
+  function permLong(j) {
+    return !!j.perm && !!j.to && j.perm.fits === false && j.perm.why === "long" && (j.options || []).join("|") === permOptions.join("|")
+        && String(j.perm.text || "").trim() !== "" && String(j.perm.lines || "") !== ""
   }
+  function permAllowed(j) { return permOk(j) || permLong(j) }
+  // What cannot be shown as it is can only be refused here, or opened in Claude.
+  function vetPerm(j) {
+    if (!j.perm || !j.to || permAllowed(j) || (j.perm.fits === false && (j.options || []).join("|") === permOptions[1])) return j
+    return Object.assign({}, j, { perm: Object.assign({}, j.perm, { fits: false }), options: [permOptions[1]], notes: [], best: -1, ask: j.perm.long })
+  }
+  // Its buttons are on the card at once, so they wait a moment after they come: a click on its way to something else
+  // (or the second of two) does not answer. Not shown, no click.
+  property var permSeen: ({})  // key -> since when its buttons are on screen
+  function permShown(key) { permSeen[key] = Date.now() }
+  function permReady(job) { return !!permSeen[job.key] && Date.now() - Math.max(permSeen[job.key], replyAt) >= 700 }
 
   // ---- beside the clock (otok 1.61.0): enabling the plugin again puts it behind the weather, away from the clock
 
@@ -877,6 +889,7 @@ Item {
     if (olderOpen && !grouped(t).length) olderOpen = false
     if (typingKey !== "" && typingKey !== "jot" && !ofDone(typingKey) && !root.wait.some(function(j) { return j.key === root.typingKey })) stopTyping()
     if (replyKey !== "" && !root.wait.some(function(j) { return j.key === root.replyKey })) replyKey = ""
+    for (var seen in permSeen) if (!root.wait.some(function(j) { return j.key === seen })) delete permSeen[seen]
     closeEmpty()
     var next = 0
     for (var k in s) if (s[k] > t && (!next || s[k] < next)) next = s[k]
@@ -983,8 +996,7 @@ Item {
   // A card that came or moved by itself: a click meant for what was there before does not answer.
   property double movedAt: 0
   function moved() { movedAt = Date.now() }
-  // A permission waits a moment after "Odgovori": a double click must not land on "Dopusti jednom".
-  function click(job, text) { if (Date.now() - movedAt > 1200 && !(job.perm && Date.now() - replyAt < 700)) answer(job, text) }
+  function click(job, text) { if (Date.now() - movedAt > 1200 && (!job.perm || permReady(job))) answer(job, text) }
   function startReply(job) {
     if (!job.to) { openJob(job); return }
     if (typingKey !== job.key) stopTyping()  // the field of another question
@@ -1015,7 +1027,7 @@ Item {
     later(0)
   }
   function answer(job, text) {
-    if (job.perm && (permOptions.indexOf(text) < 0 || !permOk(job))) return
+    if (job.perm && (permOptions.indexOf(text) < 0 || (job.options || []).indexOf(text) < 0 || (text === permOptions[0] && !permAllowed(job)))) return
     text = String(text || "").trim()
     if (!job.to || !text || ["sending", "sent"].indexOf(replies[job.key]) >= 0) return
     var p = Object.assign({}, picks); p[job.key] = text; picks = p
@@ -1141,7 +1153,8 @@ Item {
   function pick(n) {
     if (keys && isNote) { noteKey(n); return }
     if (!asked || ["sending", "sent"].indexOf(replies[asked.key]) >= 0 || typingKey !== "" || Date.now() - replyAt < (asked.perm ? 700 : 400)) return  // not a key meant for the one before
-    var o = asked.options || []
+    // A permission keeps its numbers, also when it can only be refused: 1 allows, 2 refuses, 3 opens Claude.
+    var o = asked.perm ? permOptions : asked.options || []
     if (n <= o.length) answer(asked, o[n - 1])
     else if (n === o.length + 1) { if (asked.perm) openJob(asked); else startTyping(asked) }
   }

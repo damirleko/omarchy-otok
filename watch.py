@@ -158,14 +158,15 @@ def paras(text, n):
     return t if len(t) <= n else t[: n - 1] + "…"
 
 
-# Permission requests of Claude (ask.py): what the card shows whole and verbatim can be answered on the island, the rest opens Claude.
+# Permission requests of Claude (ask.py): what the card shows whole and verbatim can be allowed on the island, and so can what is only too long for it (Damir, 17.12.2026.: the card does not grow, it says that this is not all). The rest is only refused there or opened in Claude.
 PERM_LINES, PERM_COLS = 8, 36  # most rows of a command on the card; columns in a row at its narrowest (Service.qml checks that none wraps again)
 PERM_MORE = "↩"  # ends a row that goes on in the next one
-PERM_OPTIONS = ["Dopusti jednom", "Odbij"]
+PERM_OPTIONS = ["Dozvoli", "Odbij"]
+PERM_REFUSE = PERM_OPTIONS[1:]  # for what cannot be shown as it is
 PERM_TOOLS = {"Bash": ("bash", "Želi pokrenuti naredbu", {"command", "description", "timeout", "run_in_background", "dangerouslyDisableSandbox"}),
               "Edit": ("edit", "Želi urediti datoteku", {"file_path", "old_string", "new_string", "replace_all"}),
               "Write": ("write", "Želi zapisati datoteku", {"file_path", "content"})}
-PERM_OTHER, PERM_LONG = "Ovo otvori u Claudeu", "Naredba je preduga za otok"
+PERM_OTHER = "Ovo otvori u Claudeu"
 PERM_SHOWN = 2000  # characters kept of what is too long: only a start of it is shown
 PERM_BIG, PERM_MIDDLE = 8000, 400  # a change of a file is measured only up to this many characters, and (past what both texts share at the ends) this many lines
 PERM_SIGN = 2  # columns of the row of a change that its kind takes (Service.qml draws the sign there)
@@ -220,8 +221,9 @@ def perm_rows(text, cols=PERM_COLS):
     return rows
 
 
-def rows_word(n):
-    return "%d %s" % (n, "nepromijenjen redak" if n % 10 == 1 and n % 100 != 11 else "nepromijenjena retka" if 2 <= n % 10 <= 4 and not 12 <= n % 100 <= 14 else "nepromijenjenih redaka")
+def rows_word(n, *words):
+    one, few, many = words or ("nepromijenjen redak", "nepromijenjena retka", "nepromijenjenih redaka")
+    return "%d %s" % (n, one if n % 10 == 1 and n % 100 != 11 else few if 2 <= n % 10 <= 4 and not 12 <= n % 100 <= 14 else many)
 
 
 def perm_diff(old, new):
@@ -289,7 +291,7 @@ def file_lines(path):
 
 def perm_view(tool, given):
     """(the question, what the card shows) of a request for permission, or None for a tool the island does not answer.
-    fits: the whole of it, as it is, can be seen on the card. Otherwise there is no answer from the island, only Claude."""
+    fits: the whole of it, as it is, can be seen on the card. Otherwise `why`: "long" can still be allowed, "other" only refused."""
     if tool not in PERM_TOOLS:
         return None
     kind, question, known = PERM_TOOLS[tool]
@@ -305,12 +307,15 @@ def perm_view(tool, given):
         ok = text.startswith("/")
         if kind == "edit":
             old, new = given.get("old_string"), given.get("new_string")
-            ok = ok and isinstance(old, str) and isinstance(new, str) and not given.get("replace_all")
+            ok = ok and isinstance(old, str) and isinstance(new, str) and not given.get("replace_all") and not perm_hidden(old + new, True)
         else:
             content, was = given.get("content"), file_lines(text)
             ok = ok and isinstance(content, str) and was is not None
             if ok:
+                old, new = "", content
                 lines = "+%d" % count_lines(content) + (" −%d" % was if was else "")
+                # Only a new file: of one that is there the card would not show what is lost.
+                ok = not os.path.lexists(text) and not perm_hidden(content, True)
     if not isinstance(text, str) or perm_hidden(text, kind == "bash"):
         text, ok = "", False  # it cannot be shown as it is
     why, rows, diff = "" if ok else "other", [], []
@@ -321,21 +326,23 @@ def perm_view(tool, given):
         elif len(rows) > PERM_LINES:
             ok, why, rows = False, "long", []
     if ok and kind == "write":
-        ok, why, rows = False, "other", []  # the content is not on the card, so it is Claude who is answered: path and "+N" only
-    if ok and kind == "edit":
-        if perm_hidden(old, True) or perm_hidden(new, True):
-            shown = "other"
-        else:
-            shown = perm_diff(old, new)
+        new = content[:-1] if content.endswith("\n") else content  # the end of its last line is no row of its own
+    if ok and kind != "bash":
+        shown = perm_diff(old, new)
         if isinstance(shown, str):
             ok, why, rows = False, shown, []
         elif len(rows) + len(shown[0]) > PERM_LINES:
             ok, why, rows = False, "long", []  # the path and the change share the rows of the card
         else:
             diff, lines = shown[0], " ".join(x for x in ("+%d" % shown[1] if shown[1] else "", "−%d" % shown[2] if shown[2] else "") if x)
+    if why == "long" and kind == "bash":
+        n = count_lines(text)
+        lines = " · ".join(x for x in (lines, "Samo početak" + (", ukupno " + rows_word(n, "redak", "retka", "redaka") if n > 1 else "")) if x)
+    elif why == "long":
+        lines = "+%d" % count_lines(content if kind == "write" else new) + (" −%d" % count_lines(old) if old else "") + " · sadržaj nije prikazan"
     if len(text) > PERM_SHOWN:
         text = text[:PERM_SHOWN]
-    return question, {"kind": kind, "text": text, "rows": rows, "diff": diff, "lines": lines, "fits": ok, "why": why, "limit": PERM_LINES, "long": PERM_LONG if kind == "bash" else PERM_OTHER}
+    return question, {"kind": kind, "text": text, "rows": rows, "diff": diff, "lines": lines, "fits": ok, "why": why, "limit": PERM_LINES, "long": PERM_OTHER}
 
 
 def chat_said(chat):
@@ -648,11 +655,12 @@ def read_ask(sid, waiting, since, now):
         if waiting and near and bound.setdefault(a["id"], since) == since:
             if isinstance(a.get("perm"), dict):
                 perm = a["perm"]
-                # Answers only to what ask.py offered whole; a file that says otherwise is not trusted.
-                fits = perm.get("fits") is True and a.get("options") == PERM_OPTIONS
-                ask = a["question"] if fits else perm.get("long") if perm.get("why") == "long" else PERM_OTHER
+                # To allow only what ask.py offered whole, or as too long; a file that says otherwise is not trusted.
+                allow = (perm.get("fits") is True or (perm.get("fits") is False and perm.get("why") == "long")) and a.get("options") == PERM_OPTIONS
+                refuse = perm.get("fits") is False and a.get("options") == PERM_REFUSE
+                ask = a["question"] if allow else PERM_OTHER
                 got = {"perm": dict(perm, id=a["id"]), "text": plain(ask, 90), "ask": ask, "said": ""}
-                return dict(got, to="ask:" + a["id"], options=PERM_OPTIONS, notes=[], best=-1) if fits else got
+                return dict(got, to="ask:" + a["id"], options=a["options"], notes=[], best=-1) if allow or refuse else got
             return {"to": "ask:" + a["id"], "options": a["options"], "notes": a.get("notes") or [], "best": a.get("best", -1), "text": plain(a["question"], 90), "ask": paras(a["question"], ASK), "said": ""}
         if a["id"] in bound or now - a["at"] > ASK_NEAR or (not waiting and since > a["at"]):
             bound.pop(a["id"], None)

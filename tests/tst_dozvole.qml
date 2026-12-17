@@ -5,8 +5,8 @@ import qs.Commons
 import qs.Commons as Commons
 import ".."
 
-// Dozvole Claudea na otoku (1.61.0): kartica pokazuje naredbu ili putanju doslovno, odgovor ima samo "Dopusti jednom"
-// i "Odbij", a što se ne može pokazati cijelo ostaje bez odgovora (ostaje samo otvaranje Claudea). Pravi Service, Island i Overview.
+// Dozvole Claudea na otoku (1.61.0): kartica pokazuje naredbu ili putanju doslovno, odgovor ima samo "Dozvoli"
+// i "Odbij" (gumbi su odmah na kartici, 1.64.0), i za predugo, uz oznaku da je to samo početak; što se ne može vjerno pokazati može se samo odbiti ili otvoriti u Claudeu. Pravi Service, Island i Overview.
 Item {
   id: root
   width: 960
@@ -49,11 +49,18 @@ Item {
 
   readonly property string cmd: "git push -u origin damir/h-102"
   function perm(text, over) {
-    return Object.assign({ kind: "bash", text: text, rows: String(text).split("\n"), lines: "", fits: true, why: "", limit: 8, long: "Naredba je preduga za otok", id: "i1" }, over || {})
+    return Object.assign({ kind: "bash", text: text, rows: String(text).split("\n"), lines: "", fits: true, why: "", limit: 8, long: "Ovo otvori u Claudeu", id: "i1" }, over || {})
+  }
+  // Može li se dopustiti: nudi li se "Dozvoli" ili bi točna riječ ipak prošla.
+  function allows(svc, j) {
+    svc.answer(j, "Dozvoli")
+    var went = svc.replies[j.key] === "sending"
+    svc.setReply(j.key, "")
+    return went || (j.options || []).indexOf("Dozvoli") >= 0
   }
   function job(p, over) {
     return Object.assign({ key: "cc:s1:100:" + p.id, kind: "need", app: "terminal", name: "Claude", avatar: "", text: "h-102 ostatak palete",
-      where: "h-102 ostatak palete", ask: "Želi pokrenuti naredbu", perm: p, to: "ask:" + p.id, options: ["Dopusti jednom", "Odbij"], notes: [], best: -1,
+      where: "h-102 ostatak palete", ask: "Želi pokrenuti naredbu", perm: p, to: "ask:" + p.id, options: ["Dozvoli", "Odbij"], notes: [], best: -1,
       said: "", since: Date.now(), pids: [], tx: "" }, over || {})
   }
   function show(svc, j) {
@@ -92,13 +99,13 @@ Item {
       var got = show(svc, j)
       verify(got === j, "nepromijenjen posao ostaje isti objekt")
       compare(got.to, "ask:i1")
-      compare(got.options.join("|"), "Dopusti jednom|Odbij")
+      compare(got.options.join("|"), "Dozvoli|Odbij")
       // Osam redaka stane, devet ne (Python to ne bi rekao, ali ovdje se ne vjeruje).
       compare(show(svc, job(perm(many(8), { id: "i2" }))).to, "ask:i2")
       var nine = show(svc, job(perm(many(9), { id: "i3" })))
-      compare(nine.to, "")
-      compare(nine.options.length, 0)
-      compare(nine.ask, "Naredba je preduga za otok")
+      compare(nine.options.join("|"), "Odbij")
+      verify(!allows(svc, nine))
+      compare(nine.ask, "Ovo otvori u Claudeu")
       svc.destroy()
     }
 
@@ -106,32 +113,31 @@ Item {
       var svc = loadRealService()
       // Python je rekao da stane, a redak se u kartici ipak lomi još jednom: nema odgovora.
       var got = show(svc, job(perm("x".repeat(900), { id: "i4", rows: ["x".repeat(900)] })))
-      compare(got.to, "")
-      compare(got.ask, "Naredba je preduga za otok")
+      verify(!allows(svc, got))
+      compare(got.ask, "Ovo otvori u Claudeu")
       var path = show(svc, job(perm("/" + "d/".repeat(400), { id: "i5", kind: "write", long: "Ovo otvori u Claudeu", rows: ["/" + "d/".repeat(400)] }), { ask: "Želi zapisati datoteku" }))
-      compare(path.to, "")
+      verify(!allows(svc, path))
       compare(path.ask, "Ovo otvori u Claudeu")
       // Brojka redaka mora biti jednaka broju nacrtanih, i kad se ne lomi.
-      compare(show(svc, job(perm("a", { id: "i6", rows: ["a\nb"] }))).to, "", "redak koji se crta u dva retka")
-      compare(show(svc, job(perm("a", { id: "i7", rows: [] }))).to, "", "bez redaka nema odgovora")
-      compare(show(svc, job(perm("a", { id: "i9", rows: undefined }))).to, "", "bez rows nema odgovora")
-      compare(path.to, "")
+      verify(!allows(svc, show(svc, job(perm("a", { id: "i6", rows: ["a\nb"] })))), "redak koji se crta u dva retka")
+      verify(!allows(svc, show(svc, job(perm("a", { id: "i7", rows: [] })))), "bez redaka nema odgovora")
+      verify(!allows(svc, show(svc, job(perm("a", { id: "i9", rows: undefined })))), "bez rows nema odgovora")
       svc.destroy()
     }
 
-    function test_04_what_ask_py_did_not_offer_whole_gets_no_answer() {
+    function test_04_what_ask_py_did_not_offer_whole_is_never_allowed() {
       var svc = loadRealService()
-      verify(!show(svc, job(perm(cmd, { fits: false, why: "other" }))).to, "fits nije istina: ni slučajno")
-      compare(show(svc, job(perm(cmd), { options: ["Dopusti jednom", "Odbij", "Drugo"] })).to, "")
-      compare(show(svc, job(perm(cmd), { options: ["Da", "Ne"] })).to, "")
-      compare(show(svc, job(perm(""), { options: ["Dopusti jednom", "Odbij"] })).to, "", "prazan tekst se ne odobrava")
+      verify(!allows(svc, show(svc, job(perm(cmd, { fits: false, why: "other" })))), "fits nije istina: ni slučajno")
+      verify(!allows(svc, show(svc, job(perm(cmd), { options: ["Dozvoli", "Odbij", "Drugo"] }))))
+      verify(!allows(svc, show(svc, job(perm(cmd), { options: ["Da", "Ne"] }))))
+      verify(!allows(svc, show(svc, job(perm(""), { options: ["Dozvoli", "Odbij"] }))), "prazan tekst se ne odobrava")
       svc.destroy()
     }
 
     function test_05_only_the_exact_words_go_and_never_own_words() {
       var svc = loadRealService()
       var j = show(svc, job(perm(cmd)))
-      ;["dopusti jednom", "Dopusti jednom ", "Drugo", "da", "", "Dopusti", "Uvijek dopusti"].forEach(function(t) {
+      ;["dozvoli", "Dozvoli ", "Drugo", "da", "", "Dopusti", "Uvijek dopusti"].forEach(function(t) {
         svc.answer(j, t)
         compare(svc.replies[j.key] || "", "", "ne ide: '" + t + "'")
       })
@@ -141,20 +147,20 @@ Item {
       compare(svc.replies[j.key], "sending")
       // Preko IPC-a (otok answer) dozvola se ne odgovara nikad, a pitanje i dalje.
       svc.setReply(j.key, "")
-      compare(svc.answerBy(j.key, "Dopusti jednom"), "")
+      compare(svc.answerBy(j.key, "Dozvoli"), "")
       var q = { key: "bot:q", kind: "need", name: "Doktor", app: "orca", text: "P", ask: "Što?", to: "x", options: ["A", "B"] }
       svc.rawWait = [q]; svc.applyWait()
       compare(svc.answerBy("bot:q", "A"), "sending")
       svc.destroy()
     }
 
-    function test_06_a_stripped_job_cannot_be_answered_even_when_asked_directly() {
+    function test_06_a_stripped_job_cannot_be_allowed_even_when_asked_directly() {
       var svc = loadRealService()
       var j = job(perm(many(9)))
-      svc.answer(j, "Dopusti jednom")  // posao s `to`, ali previše redaka
+      svc.answer(j, "Dozvoli")  // posao s `to`, ali previše redaka
       compare(svc.replies[j.key] || "", "")
       var shown = show(svc, j)
-      svc.answer(shown, "Dopusti jednom")
+      svc.answer(shown, "Dozvoli")
       compare(svc.replies[j.key] || "", "")
       svc.destroy()
     }
@@ -183,11 +189,17 @@ Item {
     function test_08_a_click_right_after_odgovori_does_not_answer() {
       var svc = loadRealService()
       var j = show(svc, job(perm(cmd)))
+      svc.click(j, "Dozvoli")
+      compare(svc.replies[j.key] || "", "", "gumbi nisu na zaslonu: klik ne vrijedi")
+      svc.permShown(j.key)
       svc.startReply(j)
-      svc.click(j, "Dopusti jednom")
+      svc.click(j, "Dozvoli")
       compare(svc.replies[j.key] || "", "", "dvoklik na Odgovori ne dopušta")
+      svc.permSeen[j.key] = Date.now() - 800
+      svc.click(j, "Dozvoli")
+      compare(svc.replies[j.key] || "", "", "odmah iza Odgovori ne vrijedi ni kad su gumbi već dulje tu")
       svc.replyAt = Date.now() - 800
-      svc.click(j, "Dopusti jednom")
+      svc.click(j, "Dozvoli")
       compare(svc.replies[j.key], "sending")
       svc.destroy()
     }
@@ -197,7 +209,7 @@ Item {
       var j = show(svc, job(perm(cmd)))
       svc.shown = { k: "alert", jobs: [j] }
       svc.popAnswers()
-      compare(svc.replyKey, "", "dozvola se otvara samo klikom na Odgovori")
+      compare(svc.replyKey, "", "dozvola ima svoje gumbe, ne otvara se sama")
       var q = { key: "bot:q", kind: "need", name: "Doktor", app: "orca", text: "P", ask: "Što?", to: "x", options: ["A", "B"] }
       svc.rawWait = [q]; svc.applyWait()
       svc.shown = { k: "alert", jobs: [q] }
@@ -244,7 +256,7 @@ Item {
 
     function test_12_too_long_shows_its_start_and_only_opens_claude() {
       var svc = loadRealService()
-      var j = job(perm(many(30), { fits: false, why: "long" }), { ask: "Naredba je preduga za otok", to: undefined, options: undefined })
+      var j = job(perm(many(30), { fits: false, why: "long" }), { ask: "Ovo otvori u Claudeu", to: undefined, options: undefined })  // odgovoren ili istekao zahtjev: samo za otvoriti
       var island = openCard(svc, j)
       var code = findByName(island, "permCode")
       verify(code.truncated, "samo početak")
@@ -263,7 +275,7 @@ Item {
       var texts = []
       function walk(it) { if (it.text !== undefined && it.visible) texts.push(String(it.text)); (it.children || []).forEach(walk) }
       walk(island)
-      verify(texts.indexOf("Dopusti jednom") >= 0, "gumb Dopusti jednom: " + texts.join("|"))
+      verify(texts.indexOf("Dozvoli") >= 0, "gumb Dozvoli: " + texts.join("|"))
       verify(texts.indexOf("Odbij") >= 0)
       verify(texts.indexOf("Drugo…") < 0, "nema Drugo…")
       island.destroy(); svc.destroy()
@@ -278,6 +290,108 @@ Item {
       verify(b.key !== a.key)
       compare(svc.replyKey, "", "Odgovori otvoren za staru dozvolu ne ostaje otvoren za novu")
       svc.destroy()
+    }
+
+    // ---- gumbi odmah na kartici (1.64.0)
+
+    function test_15_the_buttons_are_on_the_card_at_once_and_a_quick_click_does_not_answer() {
+      var svc = loadRealService()
+      var island = openCard(svc, job(perm(cmd)))
+      var j = svc.wait[0]
+      var allow = findByName(island, "permAllow"), refuse = findByName(island, "permRefuse")
+      verify(allow.visible && refuse.visible, "bez klika na Odgovori")
+      compare(svc.replyKey, "")
+      verify(allow.color.g > allow.color.r && refuse.color.r > refuse.color.g, "zeleno dopušta, crveno odbija")
+      var buttons = findByName(island, "permButtons")
+      verify(buttons.implicitWidth <= buttons.parent.width, "stane u karticu: " + buttons.implicitWidth + " / " + buttons.parent.width)
+      svc.movedAt = 0
+      verify(svc.permSeen[j.key] > 0, "redak je sam javio da su gumbi na zaslonu")
+      svc.permSeen[j.key] = Date.now()
+      allow.clicked()
+      compare(svc.replies[j.key] || "", "", "klik odmah nakon pojave ne dopušta")
+      wait(750)
+      allow.clicked()
+      compare(svc.replies[j.key], "sending")
+      compare(svc.picks[j.key], "Dozvoli")
+      verify(!buttons.enabled && allow.picked && !refuse.picked)
+      island.destroy(); svc.destroy()
+    }
+
+    function test_15b_too_long_can_be_allowed_and_the_card_says_it_is_only_a_start() {
+      var svc = loadRealService()
+      var long = function(over) { return job(perm(many(30), Object.assign({ fits: false, why: "long", rows: [], lines: "Samo početak, ukupno 30 redaka" }, over || {}))) }
+      verify(allows(svc, show(svc, long())))
+      verify(!allows(svc, show(svc, long({ lines: "" }))), "bez oznake da nije sve nema zelenog")
+      verify(!allows(svc, show(svc, long({ why: "other" }))))
+      verify(!allows(svc, show(svc, long({ text: "" }))))
+      var island = openCard(svc, long())
+      verify(findByName(island, "permAllow").visible && findByName(island, "permRefuse").visible)
+      var code = findByName(island, "permCode"), marks = findByName(island, "permLines"), block = findByName(island, "permBlock")
+      compare(code.lineCount, 3)
+      verify(marks.visible && marks.y >= code.y + code.implicitHeight + code.implicitHeight / 3, "oznaka je ispod zadnjeg, blijedog retka")
+      verify(marks.y + marks.height <= block.height, "i unutar bloka")
+      verify(block.height < 120, "kartica ne raste s tekstom: " + block.height)
+      island.destroy(); svc.destroy()
+    }
+
+    function test_16_what_cannot_be_shown_can_only_be_refused_and_keeps_the_numbers() {
+      var svc = loadRealService()
+      var p = perm(many(30), { fits: false, why: "other", rows: [] })
+      var island = openCard(svc, job(p, { ask: "Ovo otvori u Claudeu", options: ["Odbij"] }))
+      var j = svc.wait[0]
+      verify(!findByName(island, "permAllow").visible, "nema zelenog gumba")
+      verify(findByName(island, "permRefuse").visible)
+      compare(findByName(island, "permCode").lineCount, 3, "samo početak")
+      svc.startReply(j)
+      svc.replyAt = Date.now() - 5000
+      svc.pick(1)
+      compare(svc.replies[j.key] || "", "", "tipka 1 ne radi ništa")
+      svc.pick(2)
+      compare(svc.replies[j.key], "sending")
+      compare(svc.picks[j.key], "Odbij")
+      island.destroy(); svc.destroy()
+    }
+
+    function test_17_a_new_file_shows_its_rows_and_anything_but_new_rows_is_not_allowed() {
+      var svc = loadRealService()
+      var p = function(diff) { return perm("/p/nova.txt", { kind: "write", lines: "+2", diff: diff, long: "Ovo otvori u Claudeu" }) }
+      verify(!allows(svc, show(svc, job(p([])))), "bez sadržaja")
+      verify(!allows(svc, show(svc, job(p([{ k: "+", t: "a" }, { k: "-", t: "b" }])))), "nova datoteka nema što obrisati")
+      verify(!allows(svc, show(svc, job(p([{ k: "+", t: "a" }, { k: "…", t: "9 redaka" }])))), "izostavljeno nije viđeno")
+      var island = openCard(svc, job(p([{ k: "+", t: "a" }, { k: "+", t: "b" }])))
+      verify(findByName(island, "permDiff").visible)
+      verify(findByName(island, "permAllow").visible)
+      island.destroy(); svc.destroy()
+    }
+
+    function test_18_a_permission_that_changes_its_place_takes_no_click_at_once() {
+      var svc = loadRealService()
+      var mk = function(id) { return job(perm("ls " + id, { id: id })) }
+      var a = mk("a"), b = mk("b"), c = mk("c")
+      svc.rawWait = [a, b, c]; svc.applyWait(); svc.queue([{ k: "alert", job: c }])
+      tryVerify(function() { return !!svc.shown }, 2000)
+      svc.at = "T"
+      var island = loadIsland(svc)
+      tryCompare(island.rows, "length", 3, 2000)
+      wait(60)
+      svc.movedAt = 0
+      svc.rawWait = [a, c]; svc.applyWait()  // the middle one goes; the first stays, the last comes up under the mouse
+      tryVerify(function() { return island.rows.length === 2 }, 2000)
+      verify(Date.now() - svc.movedAt < 1200, "pomaknuta dozvola ne prima klik odmah")
+      island.destroy(); svc.destroy()
+    }
+
+    function test_19_the_overview_has_the_same_buttons_and_stays_wide_enough() {
+      var svc = loadRealService()
+      show(svc, job(perm(cmd)))
+      var view = overviewComp.createObject(root, { otok: svc, rows: [{ id: "need!x", kind: "need", jobs: [svc.wait[0]], big: true }], fresh: ({}) })
+      wait(60)
+      var buttons = findByName(view, "permButtons")
+      verify(buttons.visible && findByName(view, "permAllow").visible)
+      view.width = view.wanted
+      wait(60)
+      verify(buttons.implicitWidth <= buttons.parent.width, "stane u pregled: " + buttons.implicitWidth + " / " + buttons.parent.width)
+      view.destroy(); svc.destroy()
     }
   }
 }
