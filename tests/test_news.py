@@ -624,7 +624,23 @@ class Blind(unittest.TestCase):
 
     def test_the_active_account_not_refreshed_for_half_an_hour_is_blind(self):
         files = self.claude({"active": True, "fetchedAt": (NOW - 31 * 60) * 1000})
-        self.assertEqual(n.limits_blind(files, NOW), {"since": (NOW - 31 * 60) * 1000, "after": 30 * 60})
+        self.assertEqual(n.limits_blind(files, NOW), {"since": (NOW - 31 * 60) * 1000, "after": 30 * 60, "why": ""})
+
+    def test_the_reason_is_the_status_text_of_the_active_account(self):
+        old = (NOW - 31 * 60) * 1000
+        files = self.claude({"active": False, "fetchedAt": old, "usageStatusText": "Sign-in expired"},
+                            {"active": True, "fetchedAt": old, "usageStatusText": "Limits paused"})
+        self.assertEqual(n.limits_blind(files, NOW)["why"], "Limits paused")
+        files = self.claude({"active": True, "fetchedAt": old, "usageStatusText": "Sign-in expired"})
+        self.assertEqual(n.limits_blind(files, NOW)["why"], "Sign-in expired")
+
+    def test_a_fresh_account_with_a_status_text_is_not_blind(self):
+        files = self.claude({"active": True, "fetchedAt": (NOW - 60) * 1000, "usageStatusText": "Limits paused"})
+        self.assertIsNone(n.limits_blind(files, NOW))
+
+    def test_one_account_file_without_a_list_takes_the_top_status_text(self):
+        files = {"claude": {"limitsFetchedAt": (NOW - 3600) * 1000, "usageStatusText": "Sign-in expired"}}
+        self.assertEqual(n.limits_blind(files, NOW)["why"], "Sign-in expired")
 
     def test_a_fresh_one_is_not(self):
         self.assertIsNone(n.limits_blind(self.claude({"active": True, "fetchedAt": (NOW - 29 * 60) * 1000}), NOW))
@@ -646,6 +662,7 @@ class Blind(unittest.TestCase):
     def test_one_account_file_without_a_list_uses_the_time_of_the_file(self):
         files = {"claude": {"limits": [{"label": "Weekly (7-day)", "percent": 0.5}], "limitsFetchedAt": (NOW - 3600) * 1000}}
         self.assertEqual(n.limits_blind(files, NOW)["since"], (NOW - 3600) * 1000)
+        self.assertEqual(n.limits_blind(files, NOW)["why"], "")
 
     def setUp(self):
         patch = mock.patch.object(n, "RENEW_SINCE", [0], create=True)

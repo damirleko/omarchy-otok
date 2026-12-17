@@ -82,6 +82,17 @@ Item {
       svc.destroy()
     }
 
+    function test_05b_limits_say_why_they_are_blind() {
+      var svc = loadRealService(), now = Date.now()
+      var text = function(why) { svc.newsHealth = { limits: { since: ago(now, 31), after: 1800, why: why } }; return svc.blindList(now)[0].text }
+      compare(text("Limits paused"), "Limiti Claudea: token istekao, pokreni Claude Code")
+      compare(text("Sign-in expired"), "Limiti Claudea: prijava istekla")
+      compare(text(""), "Limiti Claudea: nisu osvježeni")
+      compare(text(undefined), "Limiti Claudea: nisu osvježeni")
+      compare(text("Something else"), "Limiti Claudea: nisu osvježeni")
+      svc.destroy()
+    }
+
     function test_06_watch_py_down_for_two_minutes_or_restarted_three_times_in_ten() {
       var svc = loadRealService(), now = Date.now()
       svc.watchDownAt = ago(now, 1)

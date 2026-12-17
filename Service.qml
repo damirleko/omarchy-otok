@@ -401,6 +401,9 @@ Item {
     if (newsSince) add("news", "Limiti i PR-ovi: news.py stao", newsSince)
     var h = newsHealth || ({})
     var told = { prs: "GitHub: ne odgovara", limits: "Limiti Claudea: nisu osvježeni", renew: "Claude Pro: obnova tokena pala" }
+    // Why the limits are blind, as Omarchy words it in usageStatusText.
+    var limitsWhy = { "Limits paused": "Limiti Claudea: token istekao, pokreni Claude Code", "Sign-in expired": "Limiti Claudea: prijava istekla" }
+    if (h.limits && limitsWhy[h.limits.why]) told.limits = limitsWhy[h.limits.why]
     Object.keys(told).forEach(function(k) { if (h[k] && late(h[k].since || 0, (h[k].after || 0) * 1000)) add(k, told[k], h[k].since) })
     return out.sort(function(a, b) { return a.since - b.since })
   }
