@@ -117,6 +117,11 @@ class Items(unittest.TestCase):
 
 
 class Turns(unittest.TestCase):
+    def setUp(self):
+        p = mock.patch.object(w, "workers", set())  # sessions once given an Orca task would not count as Damir's own
+        p.start()
+        self.addCleanup(p.stop)
+
     def test_each_chat_of_a_bot_is_its_own_job(self):
         active, blocked = w.read_turns(ps(bot_home("Doktor", agent(U1, "working"), agent(U2, "working"))), NOW)
         self.assertEqual(len(active), 2)
@@ -136,6 +141,172 @@ class Turns(unittest.TestCase):
         wt = {"displayName": "x", "worktreeId": "r::/p", "agents": [agent(U1, "working", prompt="You are working inside Orca ...")]}
         active, _ = w.read_turns(ps(wt), NOW)
         self.assertEqual(active, {})
+
+
+    def test_own_claude_waiting_or_blocked_is_active_and_needs_an_answer(self):
+        for state in ("waiting", "blocked"):
+            wt = {"displayName": "x", "worktreeId": "r::/p", "agents": [agent(U1, state, started=NOW - 5000)]}
+            active, blocked = w.read_turns(ps(wt), NOW)
+            self.assertEqual(list(active), ["own:" + U1], state)
+            (k, j), = blocked.items()
+            self.assertEqual(k, "own:%s:%d" % (U1, NOW - 5000), state)
+            self.assertEqual((j["kind"], j["text"]), ("need", "Čeka tvoj odgovor u chatu"), state)
+
+    def test_own_claude_working_is_active_only(self):
+        wt = {"displayName": "x", "worktreeId": "r::/p", "agents": [agent(U1, "working")]}
+        active, blocked = w.read_turns(ps(wt), NOW)
+        self.assertEqual(list(active), ["own:" + U1])
+        self.assertEqual(blocked, {})
+
+    def test_own_claude_idle_is_neither(self):
+        wt = {"displayName": "x", "worktreeId": "r::/p", "agents": [agent(U1, "idle")]}
+        self.assertEqual(w.read_turns(ps(wt), NOW), ({}, {}))
+
+
+class Seen(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        p = mock.patch.object(w, "SEEN", tmp.name + "/otok/seen.json")
+        p.start()
+        self.addCleanup(p.stop)
+
+    def test_keys_come_back_after_a_restart(self):
+        seen = []
+        t = w.Tracker(seen)
+        t.mark("a")
+        t.mark("b")
+        w.save(w.SEEN, seen)
+        self.assertEqual(w.load_seen(), ["a", "b"])
+
+    def test_only_the_last_300_are_kept(self):
+        seen = []
+        t = w.Tracker(seen)
+        for i in range(305):
+            t.mark("k%d" % i)
+        self.assertEqual(seen, ["k%d" % i for i in range(5, 305)])
+        w.save(w.SEEN, seen)
+        self.assertEqual(w.load_seen(), seen)
+        w.save(w.SEEN, ["x%d" % i for i in range(301)])  # a longer file is cut on loading too
+        self.assertEqual(w.load_seen(), ["x%d" % i for i in range(1, 301)])
+
+    def test_missing_file_is_empty(self):
+        self.assertEqual(w.load_seen(), [])
+
+    def test_broken_file_is_empty(self):
+        os.makedirs(os.path.dirname(w.SEEN))
+        for text in ("{nije json", "", "null", "5"):
+            with open(w.SEEN, "w") as f:
+                f.write(text)
+            self.assertEqual(w.load_seen(), [], text)
+
+
+class Watching(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.dir = tmp.name
+        p = mock.patch.object(w, "ASKS", tmp.name + "/")
+        p.start()
+        self.addCleanup(p.stop)
+
+    def spawn(self, *argv):
+        p = subprocess.Popen(argv, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        self.addCleanup(lambda: (p.kill(), p.wait()))
+        return p
+
+    def pidfile(self, text):
+        with open(self.dir + "/pid", "w") as f:
+            f.write(str(text))
+
+    def test_true_only_for_a_running_watch_py(self):
+        with open(self.dir + "/watch.py", "w") as f:
+            f.write("import time\ntime.sleep(30)\n")
+        self.pidfile(self.spawn("python3", self.dir + "/watch.py").pid)
+        self.assertTrue(w.watching())
+
+    def test_another_process_is_not_watching(self):
+        self.pidfile(self.spawn("sleep", "30").pid)
+        self.assertFalse(w.watching())
+
+    def test_another_python_process_is_not_watching(self):
+        self.pidfile(self.spawn("python3", "-c", "import time; time.sleep(30)").pid)
+        self.assertFalse(w.watching())
+
+    def test_a_process_that_ended_is_not_watching(self):
+        with open(self.dir + "/watch.py", "w") as f:
+            f.write("pass\n")
+        p = subprocess.Popen(["python3", self.dir + "/watch.py"])
+        p.wait()
+        self.pidfile(p.pid)
+        self.assertFalse(w.watching())
+
+    def test_no_file_or_rubbish_in_it(self):
+        self.assertFalse(w.watching())
+        for text in ("", "abc", "12 34", "-1", "99999999999"):
+            self.pidfile(text)
+            self.assertFalse(w.watching(), text)
+
+
+class AskQuestions(unittest.TestCase):
+    def q(self, **kw):
+        return dict({"question": "Koja boja?", "options": ["Plava", "Siva"], "multi": False}, **kw)
+
+    def test_one_to_four_questions_pass(self):
+        for n in (1, 4):
+            got = w.ask_questions([self.q(question="P%d?" % i) for i in range(n)])
+            self.assertEqual([g["options"] for g in got], [["Plava", "Siva"]] * n)
+            self.assertEqual(got[-1]["ask"], w.paras("P%d?" % (n - 1), w.ASK))
+
+    def test_no_or_too_many_questions_give_nothing(self):
+        self.assertEqual(w.ask_questions([]), [])
+        self.assertEqual(w.ask_questions([self.q()] * 5), [])
+
+    def test_not_a_list_gives_nothing(self):
+        for x in (None, {}, "x", 3, self.q()):
+            self.assertEqual(w.ask_questions(x), [])
+
+    def test_two_to_four_answers_pass(self):
+        for n in (2, 4):
+            (got,) = w.ask_questions([self.q(options=[str(i + 1) for i in range(n)])])
+            self.assertEqual(len(got["options"]), n)
+
+    def test_one_or_five_answers_give_nothing(self):
+        for n in (0, 1, 5):
+            self.assertEqual(w.ask_questions([self.q(options=[str(i + 1) for i in range(n)])]), [], n)
+
+    def test_bad_answers_give_nothing(self):
+        for o in (["a", ""], ["a", 1], ["a", None], "ab", None, ("a", "b")):
+            self.assertEqual(w.ask_questions([self.q(options=o)]), [], repr(o))
+
+    def test_bad_question_or_multi_gives_nothing(self):
+        for kw in ({"question": ""}, {"question": 5}, {"question": None}, {"multi": 1}, {"multi": "true"}, {"multi": None}):
+            self.assertEqual(w.ask_questions([self.q(**kw)]), [], repr(kw))
+        bad = self.q()
+        del bad["multi"]
+        self.assertEqual(w.ask_questions([bad]), [])
+        bad = self.q()
+        del bad["question"]
+        self.assertEqual(w.ask_questions([bad]), [])
+
+    def test_one_bad_question_spoils_the_whole_list(self):
+        self.assertEqual(w.ask_questions([self.q(), self.q(options=["a"]), self.q()]), [])
+        self.assertEqual(w.ask_questions([self.q(), "nije pitanje"]), [])
+
+    def test_best_must_be_a_number(self):
+        for best, want in ((1, 1), (0, 0), (True, -1), (False, -1), ("1", -1), (None, -1), (1.5, -1)):
+            (got,) = w.ask_questions([self.q(best=best)])
+            self.assertEqual(got["best"], want, repr(best))
+        (got,) = w.ask_questions([self.q()])
+        self.assertEqual(got["best"], -1)
+
+    def test_notes_are_cut_to_the_number_of_answers(self):
+        (got,) = w.ask_questions([self.q(notes=["a", "b", "c", "d"])])
+        self.assertEqual(got["notes"], ["a", "b"])
+        (got,) = w.ask_questions([self.q(notes=["a"])])
+        self.assertEqual(got["notes"], ["a"])
+        (got,) = w.ask_questions([self.q(notes="a")])
+        self.assertEqual(got["notes"], [])
 
 
 class Track(unittest.TestCase):
