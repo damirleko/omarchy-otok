@@ -641,6 +641,23 @@ def watching():
         return False
 
 
+def ask_questions(qs):
+    """The questions of a file of several (ask.py), each ready for the card; [] when the file is not whole and right (then only the first one is shown)."""
+    if not isinstance(qs, list) or not 1 <= len(qs) <= 4:
+        return []
+    out = []
+    for q in qs:
+        if not isinstance(q, dict) or not isinstance(q.get("question"), str) or not q["question"] or not isinstance(q.get("multi"), bool):
+            return []
+        o = q.get("options")
+        if not isinstance(o, list) or not 2 <= len(o) <= 4 or not all(isinstance(x, str) and x for x in o):
+            return []
+        notes = q.get("notes") if isinstance(q.get("notes"), list) else []
+        best = q.get("best") if isinstance(q.get("best"), int) and not isinstance(q.get("best"), bool) else -1
+        out.append({"ask": paras(q["question"], ASK), "options": o, "notes": [str(n) for n in notes][:len(o)], "best": best, "multi": q["multi"]})
+    return out
+
+
 bound = {}  # question id -> since when its session waits for it
 perms = {}  # session -> [since when it waits, the card of the permission it showed, when its file was found gone]
 
@@ -661,7 +678,9 @@ def read_ask(sid, waiting, since, now):
                 ask = a["question"] if allow else PERM_OTHER
                 got = {"perm": dict(perm, id=a["id"]), "text": plain(ask, 90), "ask": ask, "said": ""}
                 return dict(got, to="ask:" + a["id"], options=a["options"], notes=[], best=-1) if allow or refuse else got
-            return {"to": "ask:" + a["id"], "options": a["options"], "notes": a.get("notes") or [], "best": a.get("best", -1), "text": plain(a["question"], 90), "ask": paras(a["question"], ASK), "said": ""}
+            got = {"to": "ask:" + a["id"], "options": a["options"], "notes": a.get("notes") or [], "best": a.get("best", -1), "text": plain(a["question"], 90), "ask": paras(a["question"], ASK), "said": ""}
+            qs = ask_questions(a.get("qs"))
+            return dict(got, qs=qs) if qs else got
         if a["id"] in bound or now - a["at"] > ASK_NEAR or (not waiting and since > a["at"]):
             bound.pop(a["id"], None)
             with open(ASKS + sid + ".json") as f:

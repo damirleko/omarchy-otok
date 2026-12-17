@@ -44,8 +44,12 @@ Item {
   readonly property var to: talks ? otok.talk(job) : job
   readonly property bool talked: talks && otok.talked === to.key
   readonly property bool answerable: talks || (kind === "need" && !many && !!job.to)
-  readonly property var options: answerable ? (job.options || []) : []
-  readonly property string ask: group ? "" : String(job.ask || "")
+  // Several questions, or several answers to one (1.65.0): the card shows one question at a time, then a review (Service.view).
+  readonly property var v: answerable && !group ? otok.view(job) : null
+  readonly property var options: !answerable ? [] : v ? (v.review ? [] : v.q.options) : (job.options || [])
+  readonly property var notes: v ? (v.review ? [] : v.q.notes) : (job.notes || [])
+  readonly property int best: v ? (v.review ? -1 : v.q.best) : job.best
+  readonly property string ask: group ? "" : v ? (v.review ? "Tvoji odgovori" : String(v.q.ask)) : String(job.ask || "")
   readonly property bool askShown: ask !== "" && (big || replying)  // the whole question is under the title
   readonly property var perm: kind === "need" && !many && job.perm ? job.perm : null  // a permission: what it wants, verbatim (ask.py)
   readonly property bool whole: !!perm && answerable && perm.fits === true  // the card shows all of it, not only a start
@@ -260,10 +264,35 @@ Item {
     transform: Enter { n: 2 }
     anchors { top: top.bottom; left: parent.left; leftMargin: row.overview ? Style.space(50) : row.inset; right: parent.right; rightMargin: row.overview ? Style.space(9) : row.inset }
     spacing: Style.space(row.replying ? 4 : 6)
+    // Which question it is and the way back, in the corner of the question (it has no height of its own).
+    Item {
+      id: stepper
+      objectName: "stepper"
+      z: 1
+      width: parent.width
+      height: 1
+      visible: !!row.v && row.replying && !row.busy && !row.typing && (row.v.count > 1 || row.v.back)
+      Row {
+        id: steps
+        anchors.right: parent.right
+        spacing: Style.space(4)
+        Chip { objectName: "back"; visible: !!row.v && row.v.back; glyph: "\u{F0141}"; tip: "Natrag"; tipRight: true; height: Style.space(20); onClicked: row.otok.backward(row.job) }
+        Plain {
+          objectName: "count"
+          visible: !!row.v && !row.v.review && row.v.count > 1
+          anchors.verticalCenter: parent.verticalCenter
+          elide: Text.ElideNone
+          font.pixelSize: Style.font.caption
+          color: row.otok.dim(0.65)
+          text: row.v ? (row.v.step + 1) + " / " + row.v.count : ""
+        }
+      }
+    }
     Plain {
       id: askText
       objectName: "rowAsk"
       visible: row.askShown
+      rightPadding: stepper.visible ? steps.width + Style.space(8) : 0
       width: parent.width
       font.pixelSize: Style.font.subtitle
       wrapMode: Text.Wrap
@@ -369,15 +398,18 @@ Item {
       spacing: Style.space(3)
       visible: row.replying && !row.typing && !row.perm
       Repeater {
-        model: row.replying && !row.typing && !row.perm ? (row.own ? [row.picked] : row.options) : []
+        model: row.replying && !row.typing && !row.perm ? (row.own ? [row.picked] : row.v && row.v.own !== "" ? row.options.concat([row.v.own]) : row.options) : []
         Answer {
+          objectName: "answer"
           required property var modelData
           required index
           width: parent.width
           text: modelData
-          note: row.own ? "" : (row.job.notes || [])[index] || ""
-          best: !row.own && row.job.best === index
-          number: row.otok.keys && !row.own ? index + 1 : ""
+          note: row.own ? "" : row.notes[index] || ""
+          best: !row.own && row.best === index
+          checkable: !row.own && !!row.v && (row.v.q.multi || index >= row.options.length)
+          checked: !row.own && !!row.v && (row.otok.ticked(row.job, modelData) || modelData === row.v.own)
+          number: index >= row.options.length ? "\u270E" : row.otok.keys && !row.own ? index + 1 : ""  // after the offered ones: his own words
           tint: row.tint
           filledInk: row.otok.filledInk
           from: main.width
@@ -387,7 +419,26 @@ Item {
           onClicked: row.otok.click(row.job, modelData)
         }
       }
-      // Not answers: as a pair of their own under them.
+      // Before sending, what he answered to each question: the question small, the answer under it.
+      Repeater {
+        model: row.v && row.v.review && !row.busy ? row.v.rows : []
+        Rectangle {
+          required property var modelData
+          objectName: "review"
+          width: parent.width
+          height: said.implicitHeight + Style.space(14)
+          radius: Style.space(10)
+          color: Util.alpha(Commons.Color.popups.text, 0.06)
+          Column {
+            id: said
+            x: Style.space(10); y: Style.space(7)
+            width: parent.width - 2 * x
+            Plain { width: parent.width; font.pixelSize: Style.font.caption; color: row.otok.dim(0.7); wrapMode: Text.Wrap; maximumLineCount: 3; text: modelData.ask }
+            Plain { objectName: "reviewAnswer"; width: parent.width; font.pixelSize: Style.font.bodySmall; wrapMode: Text.Wrap; maximumLineCount: 6; text: modelData.text }
+          }
+        }
+      }
+      // Not answers: as a row of their own under them; with several answers or questions the green one goes on.
       Row {
         id: others
         visible: !row.own
@@ -395,8 +446,20 @@ Item {
         width: parent.width
         spacing: Style.space(4)
         enabled: !row.busy
-        Chip { width: (others.width - others.spacing) / 2; height: Style.space(26); number: row.otok.keys ? row.options.length + 1 : ""; text: "Drugo…"; onClicked: row.otok.startTyping(row.job) }
-        Chip { width: (others.width - others.spacing) / 2; height: Style.space(26); text: row.openText; onClicked: row.otok.openJob(row.job) }
+        readonly property int kids: (row.v && row.v.review ? 0 : 1) + 1 + (row.v ? 1 : 0)
+        readonly property real each: (width - spacing * (kids - 1)) / kids
+        Chip { objectName: "ownWords"; visible: !(row.v && row.v.review); width: others.each; height: Style.space(26); number: row.otok.keys ? row.options.length + 1 : ""; text: "Drugo…"; onClicked: row.otok.startTyping(row.job) }
+        Chip { width: others.each; height: Style.space(26); text: row.openText; onClicked: row.otok.openJob(row.job) }
+        Chip {
+          objectName: "forward"
+          visible: !!row.v
+          enabled: !!row.v && row.v.can
+          width: others.each; height: Style.space(26)
+          tint: "#3FB950"; glow: 1; ink: row.otok.filledInk
+          number: row.otok.keys ? "\u21B5" : ""
+          text: row.v ? row.v.label : ""
+          onClicked: row.otok.forward(row.job)
+        }
       }
     }
     // Allow, refuse, or see it in Claude. What cannot be shown as it is has no green one.
@@ -432,15 +495,15 @@ Item {
         onVisibleChanged: { if (visible) { text = ""; forceActiveFocus() } }
         onActiveFocusChanged: row.otok.keyed = activeFocus
         onTextChanged: if (row.typing) row.otok.typed = text
-        Keys.onReturnPressed: row.otok.answer(row.to, text)
-        Keys.onEnterPressed: row.otok.answer(row.to, text)
+        Keys.onReturnPressed: if (row.v) row.otok.ownWords(row.job, text); else row.otok.answer(row.to, text)
+        Keys.onEnterPressed: if (row.v) row.otok.ownWords(row.job, text); else row.otok.answer(row.to, text)
         Keys.onEscapePressed: row.otok.leaveField(text)
         Plain {
           anchors.verticalCenter: parent.verticalCenter
           visible: field.text === ""
           font.pixelSize: Style.font.bodySmall
           color: row.otok.dim(0.65)
-          text: "Odgovor, Enter šalje, Esc odustaje"
+          text: row.v ? "Odgovor, Enter potvrđuje, Esc odustaje" : "Odgovor, Enter šalje, Esc odustaje"
         }
       }
     }
