@@ -1,7 +1,10 @@
 """news.py: limits from Omarchy's usage files, and the checks of open pull requests."""
 import json
 import os
+import subprocess
+import sys
 import tempfile
+import time
 import unittest
 from unittest import mock
 from datetime import datetime, timedelta, timezone
@@ -306,6 +309,59 @@ class Checks(unittest.TestCase):
         self.assertEqual([(p["draft"], p["check"]) for p in prs], [(True, ""), (False, "")])
         self.assertEqual([(r["draft"], r["kind"], r["repo"]) for r in n.open_rows(prs)],
                          [(True, "pr", "horvind-admin"), (False, "pr", "horvind-admin")])
+
+    def test_others_are_listed_but_tell_nothing(self):
+        node = lambda nr, at: {"number": nr, "title": "x", "url": URL[:-1] + str(nr), "updatedAt": iso(at), "isDraft": False,
+                               "commits": {"nodes": [{"commit": {"oid": "a", "statusCheckRollup": {"state": "FAILURE"}}}]}}
+        theirs = dict(node(8, NOW), author={"login": "karlocicko"})
+        answer = json.dumps({"data": {"search": {"nodes": [node(7, NOW - 60), node(6, NOW - 3600)]}, "others": {"nodes": [theirs]}}})
+        with mock.patch.object(n.shutil, "which", return_value="/usr/bin/gh"), \
+             mock.patch.object(n.subprocess, "run", return_value=mock.Mock(stdout=answer, returncode=0)):
+            prs = n.fetch_prs()
+        self.assertEqual([(r["url"][-1], r["author"]) for r in n.open_rows(prs)],
+                         [("8", "karlocicko"), ("7", ""), ("6", "")])  # the last changed first, whoever's it is
+        c = n.Checks(None)
+        c.update([], NOW)
+        rows, ev = c.update(prs, NOW)
+        self.assertEqual(sorted(r["url"][-1] for r in rows), ["6", "7"])
+        self.assertEqual(sorted(e["job"]["url"][-1] for e in ev), ["6", "7"])
+        self.assertNotIn(URL[:-1] + "8", c.told)
+
+
+class Poke(unittest.TestCase):
+    """The overview opened: GitHub is asked now, not up to two minutes later."""
+
+    def test_asked_at_once_but_not_again_right_after(self):
+        self.assertEqual(n.sooner(1120, 1000, 1060), 1060)
+        self.assertEqual(n.sooner(1120, 1000, 1001), 1000 + n.FRESH)
+        self.assertEqual(n.sooner(1005, 1000, 1001), 1005)  # what is due sooner stays
+
+    def test_poke_asks_github_again(self):
+        with tempfile.TemporaryDirectory() as d:
+            gh, log = os.path.join(d, "gh"), os.path.join(d, "calls")
+            with open(gh, "w") as f:
+                f.write('#!/bin/sh\necho x >> "%s"\necho \'{"data":{"search":{"nodes":[]}}}\'\n' % log)
+            os.chmod(gh, 0o755)
+            calls = lambda: os.path.getsize(log) // 2 if os.path.exists(log) else 0
+
+            def until(count):
+                end = time.monotonic() + 8
+                while calls() < count and time.monotonic() < end:
+                    time.sleep(0.05)
+                return calls()
+            code = "import runpy,sys; m=runpy.run_path(sys.argv[1]); m['main'].__globals__['FRESH']=0; m['main']()"
+            p = subprocess.Popen([sys.executable, "-B", "-c", code, n.__file__], stdin=subprocess.PIPE, stdout=subprocess.DEVNULL,
+                                 env=dict(os.environ, HOME=d, PATH=d + ":" + os.environ["PATH"]))
+            try:
+                self.assertEqual(until(1), 1)
+                time.sleep(2.5)  # the answer is taken
+                self.assertEqual(calls(), 1)
+                p.stdin.write(b"poke\n")
+                p.stdin.flush()
+                self.assertEqual(until(2), 2)
+            finally:
+                p.stdin.close()
+                p.wait(5)
 
 
 if __name__ == "__main__":

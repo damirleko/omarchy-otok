@@ -784,14 +784,16 @@ Item {
           required property var modelData
           head: "#" + modelData.url.split("/").pop()
           headWidth: Style.space(36)
-          tag: view.prRepo(modelData)
+          readonly property string author: modelData.author || ""  // empty for Damir's own
+          tag: author || view.prRepo(modelData)
           lines: 1
           text: modelData.text
           readonly property bool draft: modelData.draft === true && modelData.kind !== "prfail" && modelData.kind !== "prwait"
           readonly property string checks: ({ prfail: "Provjere su pale", prwait: "Provjere traju", prdone: "Provjere su prošle" })[modelData.kind] || "bez provjera"
           end: draft ? "\u{F4DD}" : ({ prfail: "\u{F015A}", prwait: "\u{F0150}", prdone: "\u{F05E1}" })[modelData.kind] || "\u{F09DE}"
-          tip: modelData.draft === true ? "Nacrt · " + checks.toLowerCase() : checks.charAt(0).toUpperCase() + checks.slice(1)
-          endColor: modelData.kind === "prfail" && !view.seenHere[modelData.url] ? view.otok.ink(Commons.Color.urgent) : !draft && modelData.kind === "prdone" ? view.otok.ink(Commons.Color.accent) : view.soft
+          readonly property string tipText: (author ? view.prRepo(modelData) + " · " : "") + (modelData.draft === true ? "nacrt · " : "") + checks.toLowerCase()
+          tip: author ? tipText : tipText.charAt(0).toUpperCase() + tipText.slice(1)
+          endColor: modelData.kind === "prfail" && !author && !view.seenHere[modelData.url] ? view.otok.ink(Commons.Color.urgent) : !draft && modelData.kind === "prdone" ? view.otok.ink(Commons.Color.accent) : view.soft
           onClicked: view.otok.openPr(modelData)
           onRightClicked: { view.otok.seenPr(modelData); var s = Object.assign({}, view.seenHere); s[modelData.url] = true; view.seenHere = s }
         }

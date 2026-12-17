@@ -1367,9 +1367,34 @@ Item {
       verify(prsList.contentHeight > prsList.height)
       verify(findAllByName(prsList, "listTrack")[0].visible)
 
+      // Someone else's: the tag is who wrote it, the repo is in the bubble, and its failed check is not Damir's to fix.
+      otok.openPrs = [
+        { url: "https://github.com/org/r/pull/8", repo: "r", text: "Tuđi", kind: "prfail", author: "karlocicko" },
+        { url: "https://github.com/org/r/pull/9", repo: "r", text: "Moj", kind: "prfail", author: "" }
+      ]
+      wait(20)
+      var mixed = findAllByName(prsList, "entryTag").map(function(t) { return t.parent })
+      compare(mixed.map(function(e) { return e.tag }), ["karlocicko", "r"])
+      compare(mixed.map(function(e) { return e.tip }), ["r · provjere su pale", "Provjere su pale"])
+      compare(mixed[0].endColor, view.soft)
+      verify(!Qt.colorEqual(mixed[1].endColor, view.soft))
+
       view.destroy()
       wait(0)
       otok.destroy()
+    }
+
+    function test_17b_opening_the_overview_asks_github_now() {
+      var svc = loadRealService(), news = null
+      for (var i = 0; i < svc.data.length; i++) if (svc.data[i] && svc.data[i].command && String(svc.data[i].command).indexOf("news.py") >= 0) news = svc.data[i]
+      verify(news !== null)
+      news.writes = []
+      svc.toggleAll("")
+      compare(svc.shown.k, "all")
+      compare(news.writes, ["poke\n"])
+      svc.toggleAll("")  // closing it asks nothing
+      compare(news.writes, ["poke\n"])
+      svc.destroy()
     }
 
     function test_18_island_row_limit_gauge_and_limits_row_muted_alpha_and_prefs_race() {

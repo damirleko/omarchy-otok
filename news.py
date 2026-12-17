@@ -3,9 +3,9 @@
 
 Limits come from the files Omarchy's agents panel keeps up to date, so nothing more is asked
 of the providers. Pull requests are read with gh (when installed): every 2 minutes, every 30 s
-while checks run.
+while checks run, and when the overview opens.
 Lines on stdin: "seen <pull request URL>" for a failed one looked at; "mode left" / "mode used"
-for the limits display mode. Ends when stdin closes.
+for the limits display mode; "poke" when the overview opened. Ends when stdin closes.
 """
 import json, os, re, select, shutil, subprocess, sys, time
 from concurrent.futures import ThreadPoolExecutor
@@ -30,11 +30,16 @@ KNOWN = {
 }
 DAYS = ("pon", "uto", "sri", "čet", "pet", "sub", "ned")
 SLOW, FAST, OFFLINE, STEADY, OLD = 120, 30, 300, 25, 14 * 86400
+FRESH = 15  # s; what GitHub said this recently is not asked again when the overview opens
 STALE = 600  # s; a refresh that failed once is not worth a mark
 GONE = 86400  # s; a plain provider limit not refreshed for a day is not shown
 URL = r"https://github\.com/[A-Za-z0-9-]+/(?!\.\.?/)[A-Za-z0-9._-]+/pull/[0-9]+"
-QUERY = """query{search(query:"is:pr is:open author:@me sort:updated-desc",type:ISSUE,first:20){nodes{... on PullRequest{
-number title url updatedAt isDraft commits(last:1){nodes{commit{oid statusCheckRollup{state}}}}}}}}"""
+# Damir's own everywhere, and Karlo's in the repository they share (Damir, 17.12.2026.): those are only listed.
+OTHERS = "is:pr is:open author:karlocicko repo:karlocicko/horvind-admin"
+QUERY = """query{search(query:"is:pr is:open author:@me sort:updated-desc",type:ISSUE,first:20){...prs}
+others:search(query:"%s sort:updated-desc",type:ISSUE,first:20){...prs}}
+fragment prs on SearchResultItemConnection{nodes{... on PullRequest{
+number title url updatedAt isDraft author{login} commits(last:1){nodes{commit{oid statusCheckRollup{state}}}}}}}""" % OTHERS
 KINDS = {"SUCCESS": "ok", "FAILURE": "fail", "ERROR": "fail", "PENDING": "wait", "EXPECTED": "wait"}
 
 
@@ -259,7 +264,8 @@ def repo_of(url):
 
 
 def fetch_prs():
-    """[pull requests], or None when GitHub did not answer or gh is not installed"""
+    """[pull requests], the last changed first, or None when GitHub did not answer or gh is not installed.
+    "author" is empty for Damir's own."""
     if shutil.which("gh") is None:
         return None
     try:
@@ -268,15 +274,16 @@ def fetch_prs():
         d = json.loads(p.stdout)
         if p.returncode or d.get("errors"):
             return None
-        nodes = d["data"]["search"]["nodes"]
+        mine, others = d["data"]["search"]["nodes"], (d["data"].get("others") or {}).get("nodes") or []
         out = []
-        for n in nodes:
+        for n, own in [(n, True) for n in mine] + [(n, False) for n in others]:
             commit = n["commits"]["nodes"][0]["commit"] if n.get("commits", {}).get("nodes") else {}
             kind = KINDS.get((commit.get("statusCheckRollup") or {}).get("state"), "")  # "" right after a push
             if re.fullmatch(URL, str(n.get("url"))):
                 out.append({"url": n["url"], "number": int(n["number"]), "text": clip(n.get("title")), "oid": str(commit.get("oid")),
-                            "check": kind, "draft": n.get("isDraft") is True, "updated": epoch(n.get("updatedAt"))})
-        return out
+                            "check": kind, "draft": n.get("isDraft") is True, "updated": epoch(n.get("updatedAt")),
+                            "author": "" if own else clip((n.get("author") or {}).get("login") or "?", 40)})
+        return sorted(out, key=lambda p: -p["updated"])
     except Exception:
         return None
 
@@ -289,6 +296,7 @@ class Checks:
         self.since, self.good = {}, {}  # url -> when its checks were first seen running; (oid, since when) passed
 
     def update(self, prs, now):
+        prs = [p for p in prs if not p.get("author")]  # how someone else's checks end is not Damir's news
         first, old, listed = self.told is None, self.told or {}, {p["url"] for p in prs}
         # One missing from this answer keeps what is known of it.
         told, rows, events = {u: t for u, t in old.items() if u not in listed}, [], []
@@ -341,7 +349,13 @@ def open_rows(prs):
     """Every open pull request, the last changed first, for the overview"""
     kinds = {"ok": "prdone", "fail": "prfail", "wait": "prwait"}
     return [{"key": "pr:" + p["url"], "url": p["url"], "repo": repo_of(p["url"]), "text": p["text"],
-             "kind": kinds.get(p["check"], "pr"), "draft": p.get("draft", False)} for p in prs]
+             "kind": kinds.get(p["check"], "pr"), "draft": p.get("draft", False),
+             "author": p.get("author", "")} for p in prs]
+
+
+def sooner(next_at, last, now):
+    """When to ask GitHub after the overview opened: now, unless it was asked a moment ago"""
+    return min(next_at, max(now, last + FRESH))
 
 
 def load():
@@ -411,7 +425,7 @@ def main():
     has_gh = shutil.which("gh") is not None
     checks, files, stamps = Checks(prs_told), {}, {}
     rows, opened, shown, saved, buf = [], [], None, None, b""
-    pool, asked, next_at, offline = ThreadPoolExecutor(max_workers=1), None, 0, 0
+    pool, asked, asked_at, next_at, offline = ThreadPoolExecutor(max_workers=1), None, 0, 0, 0
     while True:
         if select.select([0], [], [], 2)[0]:
             chunk = os.read(0, 4096)
@@ -423,6 +437,8 @@ def main():
                 if cmd == "seen" and checks.told and arg in checks.told:
                     checks.told[arg]["seen"] = True
                     rows = [r for r in rows if r["url"] != arg or r["kind"] != "prfail"]
+                elif cmd == "poke" and asked is None:
+                    next_at = sooner(next_at, asked_at, time.monotonic())
                 elif cmd == "mode" and arg in ("left", "used"):
                     if arg != mode or not os.path.exists(PREFS):
                         mode = arg
@@ -432,7 +448,7 @@ def main():
         limits = read_limits(files, now, mode)
         events += limit_events(limits, told, mode)
         if has_gh and asked is None and time.monotonic() >= next_at:
-            asked = pool.submit(fetch_prs)
+            asked, asked_at = pool.submit(fetch_prs), time.monotonic()
         if asked is not None and asked.done():
             prs, asked = asked.result(), None
             if prs is not None:
