@@ -494,9 +494,11 @@ Item {
     readonly property bool locked: rest === 0 && !stale
     readonly property color tone: muted ? view.soft : view.otok.limitTint(rest)
     readonly property bool low: rest <= 20 && !muted
+    readonly property bool runs: !muted && view.otok.runsOut(modelData)  // it will not last until it is renewed (1.66.0)
     readonly property string hoverTip: {
       if (modelData.paused === true || stale) return "Pauzirano"
       if (blocked) return modelData.blockedUntil ? ("Čeka tjedni limit · " + modelData.blockedUntil) : "Čeka tjedni limit"
+      if (runs) return String(modelData.forecast.tip || "")
       var r = view.otok.renewsIn(modelData)
       return r ? ("\u{F0150} Obnova za " + r) : ""
     }
@@ -514,7 +516,7 @@ Item {
         anchors.verticalCenter: parent.verticalCenter
         font.bold: true
         elide: Text.ElideRight
-        width: Math.max(0, parent.width - (lockedPill.visible ? lockedPill.width : pctText.implicitWidth) - Style.space(6))
+        width: Math.max(0, parent.width - (lockedPill.visible ? lockedPill.width : pctText.implicitWidth) - (runsText.visible ? runsText.implicitWidth + Style.space(8) : 0) - Style.space(6))
         color: limit.muted ? view.soft : Commons.Color.popups.text
         text: limit.compact ? view.limitRowLabel(limit.modelData) : view.limitLabel(limit.modelData)
       }
@@ -536,6 +538,17 @@ Item {
           Small { anchors.verticalCenter: parent.verticalCenter; elide: Text.ElideNone; text: "\u{F033E}"; color: view.otok.ink(Commons.Color.urgent) }
           Small { objectName: "limitLockedPct"; anchors.verticalCenter: parent.verticalCenter; font.bold: true; elide: Text.ElideNone; text: view.otok.percent(limit.shown); color: view.otok.ink(Commons.Color.urgent) }
         }
+      }
+      // When it runs out, before the percent: the triangle says it, the time or the day when (F, 1.66.0).
+      Small {
+        id: runsText
+        objectName: "limitForecast"
+        visible: limit.runs && !limit.locked
+        anchors { right: pctText.left; rightMargin: Style.space(8); verticalCenter: parent.verticalCenter }
+        font.bold: true
+        elide: Text.ElideNone
+        text: limit.runs ? "\u25B2 " + modelData.forecast.text : ""
+        color: view.otok.ink(Commons.Color.urgent)
       }
       Small {
         id: pctText
@@ -831,7 +844,8 @@ Item {
   FontMetrics { id: plainFont; font.family: Style.font.family; font.pixelSize: Style.font.bodySmall }
   FontMetrics { id: boldFont; font.family: Style.font.family; font.pixelSize: Style.font.bodySmall; font.bold: true }
   function limitWidth(l) {
-    return boldFont.advanceWidth(limitLabel(l)) + Style.space(24) + boldFont.advanceWidth(otok.percent(100)) + Style.space(20)
+    var mark = otok.runsOut(l) ? boldFont.advanceWidth("\u25B2 " + l.forecast.text) + Style.space(8) : 0
+    return boldFont.advanceWidth(limitLabel(l)) + Style.space(24) + boldFont.advanceWidth(otok.percent(100)) + mark + Style.space(20)
   }
   readonly property real factsNeed: {
     var most = 0

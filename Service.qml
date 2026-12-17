@@ -156,6 +156,8 @@ Item {
   }
   // One way to name a limit and say how it stands, in the card and in the overview.
   function isMainLimit(l) { return l.provider === "claude" || l.group === "Claude" || l.group === "Claude Fable" }
+  // It will not last until it is renewed (news.py, Forecast): its row says when, and the card of the limit draws the way there.
+  function runsOut(l) { return !!l && !!l.forecast && String(l.forecast.text || "") !== "" }
   function percent(n) { return n + "\u202F%" }
   function limitLabel(l) {
     var g = String(l.group || "").replace("Claude Google", "Google").replace("Claude Fable", "Fable")

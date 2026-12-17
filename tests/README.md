@@ -27,6 +27,8 @@ QML_XHR_ALLOW_FILE_READ=1 QT_QPA_PLATFORM=offscreen \
   /usr/lib/qt6/bin/qmltestrunner -import tests/mock_qs -input tests/tst_162.qml
 QML_XHR_ALLOW_FILE_READ=1 QT_QPA_PLATFORM=offscreen \
   /usr/lib/qt6/bin/qmltestrunner -import tests/mock_qs -input tests/tst_vise.qml
+QML_XHR_ALLOW_FILE_READ=1 QT_QPA_PLATFORM=offscreen \
+  /usr/lib/qt6/bin/qmltestrunner -import tests/mock_qs -input tests/tst_166.qml
 ```
 
 Za žive snimke na traci (samo kad se testira na aktivnom Omarchy shellu):

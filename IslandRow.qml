@@ -66,7 +66,8 @@ Item {
   readonly property bool sending: reply === "sending"
   readonly property bool went: reply === "sent"
   readonly property bool busy: sending || went
-  readonly property bool showExtra: !group && (big || replying || typing || (reply !== "" && !busy))
+  readonly property bool runs: kind === "limit" && !many && !!job.forecast  // a limit that will not last until it is renewed
+  readonly property bool showExtra: !group && (big || replying || typing || runs || (reply !== "" && !busy))
   // As wide as it needs to say its title and its one line whole, and for its buttons side by side. Only the
   // overview asks (Overview.qml): the card of Island.qml is 400 wide and a longer title takes two lines (Damir 15.12.2026.).
   // A big one's line already has three lines, so it does not widen the overview.
@@ -158,7 +159,7 @@ Item {
         id: line
         objectName: "rowLine"
         // Not twice: a question of Claude is all it says.
-        visible: !row.askShown || !!row.job.where || row.ask.replace(/\s+/g, " ").indexOf(String(row.job.text || "").replace(/…$/, "")) !== 0
+        visible: !row.runs && (!row.askShown || !!row.job.where || row.ask.replace(/\s+/g, " ").indexOf(String(row.job.text || "").replace(/…$/, "")) !== 0)
         width: parent.width
         opacity: row.step(1)
         transform: Enter { n: 1 }
@@ -264,6 +265,7 @@ Item {
     transform: Enter { n: 2 }
     anchors { top: top.bottom; left: parent.left; leftMargin: row.overview ? Style.space(50) : row.inset; right: parent.right; rightMargin: row.overview ? Style.space(9) : row.inset }
     spacing: Style.space(row.replying ? 4 : 6)
+    Runout { visible: row.runs; otok: row.otok; forecast: row.job.forecast || ({}) }
     // Which question it is and the way back, in the corner of the question (it has no height of its own).
     Item {
       id: stepper

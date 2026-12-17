@@ -2,7 +2,8 @@
 """AI limits and the checks of open pull requests; one JSON line when something changed.
 
 Limits come from the files Omarchy's agents panel keeps up to date, so nothing more is asked
-of the providers. Pull requests are read with gh (when installed): every 2 minutes, every 30 s
+of the providers. From them a Claude limit that will run out before it is renewed is told once (Forecast).
+Pull requests are read with gh (when installed): every 2 minutes, every 30 s
 while checks run, and when the overview opens.
 Lines on stdin: "seen <pull request URL>" for a failed one looked at; "mode left" / "mode used"
 for the limits display mode; "poke" when the overview opened. Ends when stdin closes.
@@ -166,6 +167,8 @@ def emit_entry(provider, data, raw_limits, now, mode, acc=None, is_primary_key=T
             "resetsAt": int(reset) if at else 0,
             "resets": resets,
             "text": format_limit_text(pct, at, today, mode),
+            "exact": float(found["percent"]),  # what the file says, for the forecast; pct is rounded
+            "fetched": int(fetched) if isinstance(fetched, (int, float)) else 0,
         }
         if label == "Weekly (7-day)" and pct >= 100 and not stale:
             weekly_full = item
@@ -256,6 +259,114 @@ def limit_events(limits, told, mode="left"):
         # A few percent down is rounding or another account, not a renewal.
         told[l["key"]] = before if now < before <= l["pct"] + 5 else now
     return events
+
+
+WEEK, DAY, HOUR = 7 * 86400, 86400, 3600
+SPAN, RECENT, SOON_5H, SOON_WEEK, NEEDED = 600, HOUR, 600, 12 * HOUR, 2  # s; readings in a row that must agree
+RENEWED = 600  # s; the renewal time moves by hours, a wobble is smaller
+KEEP = 40  # readings kept per limit
+
+
+def forecastable(l):
+    """The 5 h and the weekly limit of the Claude account in use, with a number that is fresh."""
+    return (l.get("provider") == "claude" and l.get("group") == "Claude" and l.get("short") in ("5h", "tj")
+            and l.get("active") is True and not l.get("paused") and not l.get("stale") and not l.get("blocked")
+            and l.get("pct", 100) < 100 and l.get("resetsAt", 0) > 0 and l.get("fetched", 0) > 0
+            and isinstance(l.get("exact"), float))
+
+
+def clock(ts):
+    return datetime.fromtimestamp(ts).strftime("%H:%M")
+
+
+class Forecast:
+    """Says when a Claude limit runs out before it is renewed (1.66.0). The 5 h limit by the use of the last hour,
+    the weekly one by the average of the week. A reading is a new fetch of Omarchy, not a turn of the loop; the
+    forecast counts only when NEEDED readings in a row agree, and is told once until the limit is renewed."""
+
+    def __init__(self, saved=None):
+        self.h = {}
+        for key, e in (saved.items() if isinstance(saved, dict) else ()):
+            try:
+                self.h[str(key)] = {"acc": str(e["acc"]), "reset": int(e["reset"]), "fetched": int(e["fetched"]),
+                                    "samples": [[float(t), float(p)] for t, p in e["samples"]][-KEEP:],
+                                    "streak": int(e["streak"]), "told": e["told"] is True, "out": int(e["out"])}
+            except (TypeError, ValueError, KeyError, OverflowError):
+                pass
+
+    def state(self):
+        return self.h
+
+    @staticmethod
+    def runout(l, e, t, p):
+        """When the limit is gone by the use so far, or 0 when it does not run out before it is renewed."""
+        reset = l["resetsAt"]
+        if l["short"] == "5h":
+            old = [(s, q) for s, q in e["samples"] if s >= t - RECENT]
+            (t0, p0), soon = old[0], SOON_5H
+        else:
+            (t0, p0), soon = (reset - WEEK, 0.0), SOON_WEEK
+            if t - t0 < DAY:
+                return 0
+        if t - t0 < SPAN or p <= p0:
+            return 0
+        out = t + (1 - p) * (t - t0) / (p - p0)
+        return int(out) if out <= reset - soon else 0
+
+    def update(self, limits, now, told, mode="left"):
+        events = []
+        for l in limits:
+            if not forecastable(l):
+                # Another account in use: its use so far says nothing, but what was told stays told until the renewal.
+                e = self.h.get(self.slot(l))
+                if e and l.get("provider") == "claude" and l.get("active") is not True:
+                    e.update(samples=[], streak=0, out=0)
+                continue
+            key, t, p = l["key"], l["fetched"] / 1000, l["exact"]
+            e = self.h.get(self.slot(l))
+            if e is None:
+                e = self.h[self.slot(l)] = {"acc": l["accountId"], "reset": l["resetsAt"], "fetched": 0, "samples": [], "streak": 0, "told": False, "out": 0}
+            if l["fetched"] > e["fetched"]:
+                last = e["samples"][-1][1] if e["samples"] else 0
+                if abs(l["resetsAt"] - e["reset"]) > RENEWED:
+                    e.update(samples=[], streak=0, told=False, out=0)  # renewed
+                elif p < last - 0.005:
+                    e.update(samples=[], streak=0, out=0)  # a different use; the renewal is only the time moving
+                e.update(reset=l["resetsAt"], fetched=l["fetched"])
+                e["samples"] = [s for s in e["samples"] if s[0] >= t - RECENT][-KEEP:] + [[t, p]]
+                e["out"] = self.runout(l, e, t, p)
+                e["streak"] = e["streak"] + 1 if e["out"] else 0
+                if e["streak"] >= NEEDED and not e["told"] and told.get(key, 0) < WARN:
+                    e["told"] = True
+                    events.append({"k": "limit", "job": self.job(l, e["out"], now, mode)})
+            if e["streak"] >= NEEDED and e["out"]:
+                l["forecast"] = self.say(l, max(e["out"], int(now)))
+        self.h = {k: v for k, v in self.h.items() if v["reset"] > now - HOUR}  # renewed long ago
+        return events
+
+    @staticmethod
+    def slot(l):
+        """One account's history of one limit; the key without an id goes to whoever is in use."""
+        return "%s|%s" % (l["key"], l.get("accountId", ""))
+
+    @staticmethod
+    def say(l, out):
+        """How the row of the overview and the card name it."""
+        five, reset = l["short"] == "5h", l["resetsAt"]
+        at = clock(out) if five else DAYS[datetime.fromtimestamp(out).weekday()]
+        again = clock(reset) if five else DAYS[datetime.fromtimestamp(reset).weekday()] + " " + clock(reset)
+        return {"at": out, "text": at, "outText": at, "resetText": again, "tip": "Nestaje oko %s \u00b7 obnova %s" % (at, again)}
+
+    def job(self, l, out, now, mode):
+        five = l["short"] == "5h"
+        f = self.say(l, max(out, now))
+        f["nowText"] = clock(now) if five else DAYS[datetime.fromtimestamp(now).weekday()]
+        f["frac"] = round(max(0.0, min(1.0, (f["at"] - now) / max(1, l["resetsAt"] - now))), 4)
+        f["reset"] = l["resetsAt"]
+        left = 100 - l["pct"]
+        state_text = "potrošeno %d %%" % l["pct"] if mode == "used" else "ostalo %d %%" % left
+        return dict(l, kind="limit", app="news", critical=False, forecast=f, text="",
+                    title="%s: %s" % (l["name"].replace(" 5 sati", " 5 h"), state_text))
 
 
 def repo_of(url):
@@ -367,6 +478,15 @@ def load():
         return {}, None
 
 
+def load_forecast():
+    try:
+        with open(STATE) as f:
+            d = json.load(f)["forecast"]
+        return d if isinstance(d, dict) else {}
+    except Exception:
+        return {}
+
+
 def load_mode():
     try:
         with open(PREFS) as f:
@@ -390,8 +510,8 @@ def save_mode(mode):
     write_json(PREFS, {"limitsMode": mode})
 
 
-def save(limits, prs):
-    write_json(STATE, {"limits": limits, "prs": prs})
+def save(limits, prs, forecast=None):
+    write_json(STATE, {"limits": limits, "prs": prs, "forecast": forecast or {}})
 
 
 def scan_usage(files, stamps):
@@ -421,6 +541,7 @@ def main():
     os.umask(0o077)
     os.makedirs(os.path.dirname(STATE), mode=0o700, exist_ok=True)
     told, prs_told = load()
+    forecast = Forecast(load_forecast())
     mode = load_mode()
     has_gh = shutil.which("gh") is not None
     checks, files, stamps = Checks(prs_told), {}, {}
@@ -447,6 +568,7 @@ def main():
         scan_usage(files, stamps)
         limits = read_limits(files, now, mode)
         events += limit_events(limits, told, mode)
+        events += forecast.update(limits, now, told, mode)
         if has_gh and asked is None and time.monotonic() >= next_at:
             asked, asked_at = pool.submit(fetch_prs), time.monotonic()
         if asked is not None and asked.done():
@@ -464,9 +586,9 @@ def main():
                     rows = [r for r in rows if r["kind"] != "prwait"]
                     opened = [dict(r, kind="pr") if r["kind"] == "prwait" else r for r in opened]
             next_at = time.monotonic() + (FAST if prs is None and offline < 2 else OFFLINE if prs is None else FAST if checks.since or checks.unsure() else SLOW)
-        state = json.dumps([told, checks.told])
+        state = json.dumps([told, checks.told, forecast.state()])
         if state != saved:
-            save(told, checks.told)
+            save(told, checks.told, forecast.state())
             saved = state
         picture = json.dumps([limits, rows, opened])
         if events or picture != shown:

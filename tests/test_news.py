@@ -230,6 +230,243 @@ class LimitEvents(unittest.TestCase):
         self.assertEqual(len(n.limit_events(self.lim(81), told)), 1)
 
 
+class Runout(unittest.TestCase):
+    """1.66.0: a warning when a Claude limit will be gone before it is renewed."""
+    T0 = NOW
+
+    def setUp(self):
+        self.f, self.told = n.Forecast(), {}
+
+    def files(self, now, p5, r5, pw=0.05, rw=None, active=True, accounts=True, fetched=None, stale=False, lag=0, status="", acc_id="main", primary=True):
+        fetched = now - lag if fetched is None else fetched
+        lims = [{"label": "Session (5-hour)", "percent": p5, "resetsAt": iso(r5)},
+                {"label": "Weekly (7-day)", "percent": pw, "resetsAt": iso(rw or self.T0 + 6 * 86400)}]
+        if not accounts:
+            return {"claude": {"limits": lims, "limitsFetchedAt": fetched * 1000, "limitsStale": stale}}
+        acc = {"id": acc_id, "label": "Main", "plan": "Max 5x", "active": active, "primary": primary, "limits": lims,
+               "fetchedAt": fetched * 1000, "stale": stale, "usageStatusText": status}
+        return {"claude": {"name": "Claude", "accounts": [acc]}}
+
+    def read(self, now, p5, r5, mode="left", **kw):
+        limits = n.read_limits(self.files(now, p5, r5, **kw), now, mode)
+        events = n.limit_events(limits, self.told, mode) + self.f.update(limits, now, self.told, mode)
+        return limits, [e for e in events if e["job"].get("forecast")]
+
+    def series(self, reset_after, ps=(0.30, 0.40, 0.50), step=900, **kw):
+        """Readings every `step` s; the reset is `reset_after` s after the first. Returns every forecast event."""
+        out = []
+        for i, p in enumerate(ps):
+            _, ev = self.read(self.T0 + i * step, p, self.T0 + reset_after, **kw)
+            out += ev
+        return out
+
+    def test_second_reading_in_a_row_tells_once(self):
+        evs = []
+        for i, p in enumerate((0.30, 0.40, 0.50, 0.60)):
+            limits, ev = self.read(self.T0 + i * 900, p, self.T0 + 3 * 3600)
+            evs.append(ev)
+        self.assertEqual([len(e) for e in evs], [0, 0, 1, 0])  # told once until the renewal
+        (e,) = evs[2]
+        j = e["job"]
+        self.assertEqual(e["k"], "limit")
+        self.assertEqual(j["title"], "Claude Max 5 h: ostalo 50 %")
+        self.assertFalse(j["critical"])
+        # 10 % per 15 min and 50 % left: gone 75 min after the last reading
+        out = self.T0 + 1800 + 4500
+        self.assertEqual(j["forecast"]["at"], out)
+        clock = lambda t: datetime.fromtimestamp(t).strftime("%H:%M")
+        self.assertEqual(j["forecast"]["nowText"], clock(self.T0 + 1800))
+        self.assertEqual(j["forecast"]["outText"], clock(out))
+        self.assertEqual(j["forecast"]["resetText"], clock(self.T0 + 3 * 3600))
+        self.assertAlmostEqual(j["forecast"]["frac"], 4500 / (3 * 3600 - 1800), places=3)
+        # the row of the overview carries the mark while it holds
+        mark = next(l for l in limits if l["short"] == "5h")["forecast"]
+        self.assertEqual(mark["text"], clock(out))
+        self.assertEqual(mark["tip"], "Nestaje oko %s · obnova %s" % (clock(out), clock(self.T0 + 3 * 3600)))
+
+    def test_loops_without_a_new_reading_do_not_count(self):
+        self.read(self.T0, 0.30, self.T0 + 3 * 3600)
+        for k in range(5):
+            _, ev = self.read(self.T0 + 900 + 2 * k, 0.40, self.T0 + 3 * 3600, fetched=self.T0 + 900)
+            self.assertEqual(ev, [])
+        _, ev = self.read(self.T0 + 1800, 0.50, self.T0 + 3 * 3600)
+        self.assertEqual(len(ev), 1)  # the second reading, not the sixth loop
+
+    def test_five_hour_threshold_is_ten_minutes_before_the_renewal(self):
+        out = 1800 + 4500  # these readings run out 6300 s after the first
+        self.assertEqual(self.series(out + 540), [])
+        self.setUp()
+        self.assertEqual(len(self.series(out + 660)), 1)
+
+    def test_too_short_a_history_tells_nothing(self):
+        for i, p in enumerate((0.30, 0.45, 0.60)):  # 5 min apart: the history spans 10 min only at the last one
+            limits, ev = self.read(self.T0 + i * 300, p, self.T0 + 3 * 3600)
+            self.assertEqual(ev, [], i)
+            self.assertTrue(all("forecast" not in l for l in limits))
+
+    def test_only_the_last_hour_counts(self):
+        # An hour of nothing, then a burst: the old calm does not hide it.
+        evs = []
+        for t, p in ((0, 0.0), (3600, 0.0), (4500, 0.20), (5400, 0.40)):
+            evs += self.read(self.T0 + t, p, self.T0 + 12000)[1]
+        self.assertEqual(len(evs), 1)
+
+    def test_no_use_or_a_drop_gives_nothing(self):
+        for i in range(4):
+            limits, ev = self.read(self.T0 + i * 900, 0.4, self.T0 + 3 * 3600)
+            self.assertEqual(ev, [])
+            self.assertTrue(all("forecast" not in l for l in limits))
+        self.setUp()
+        self.assertEqual(self.series(3 * 3600, ps=(0.6, 0.5, 0.4, 0.3)), [])
+
+    def test_full_stale_paused_and_blocked_have_no_forecast(self):
+        for kw in ({}, {"stale": True, "lag": 700}, {"status": "Limits paused"}, {"pw": 1.0}):
+            self.setUp()
+            ps = (0.90, 1.0, 1.0, 1.0) if not kw else (0.30, 0.40, 0.50, 0.60)
+            self.assertEqual(self.series(3 * 3600, ps=ps, **kw), [], kw)
+
+    def test_renewal_clears_history_and_tells_again(self):
+        self.assertEqual(len(self.series(3 * 3600)), 1)
+        base = self.T0 + 3 * 3600 + 60
+        # renewed: the limit is near 0 and the reset is 5 h away
+        for i, p in enumerate((0.02, 0.12, 0.22, 0.32)):
+            _, ev = self.read(base + i * 900, p, base + 5 * 3600)
+            self.assertEqual(len(ev), 1 if i == 2 else 0, i)
+
+    def test_a_little_wobble_of_the_reset_is_not_a_renewal(self):
+        evs = []
+        for i, p in enumerate((0.30, 0.40, 0.50)):
+            _, ev = self.read(self.T0 + i * 900, p, self.T0 + 3 * 3600 + (60 if i == 1 else -40))
+            evs += ev
+        self.assertEqual(len(evs), 1)
+
+    def test_weekly_needs_a_day_and_twelve_hours_before_the_renewal(self):
+        reset = self.T0 + 5 * 86400
+        start = reset - 7 * 86400
+
+        def run(elapsed, p, bump=60):
+            self.setUp()
+            evs = []
+            for i in range(3):
+                now = start + elapsed + i * bump
+                limits = n.read_limits(self.files(now, 0.01, now + 3600, pw=p, rw=reset), now)
+                evs += [e for e in n.limit_events(limits, self.told) + self.f.update(limits, now, self.told, "left") if e["job"].get("forecast")]
+            return evs
+        self.assertEqual(run(0.5 * 86400, 0.5), [])  # a half day of the week is not enough to know
+        (e,) = run(2 * 86400, 0.5)
+        j = e["job"]
+        self.assertEqual(j["title"].split(":")[0], "Claude Max tjedni")
+        self.assertEqual(j["forecast"]["text"], j["forecast"]["outText"])
+        self.assertEqual(j["forecast"]["outText"], DAYS_OF(j["forecast"]["at"]))
+        self.assertEqual(j["forecast"]["resetText"], DAYS_OF(reset) + " " + datetime.fromtimestamp(reset).strftime("%H:%M"))
+        # run out 11 h before the renewal: not yet; 13 h before: yes
+        self.assertEqual(run(2 * 86400, 2 / (7 - 11 / 24)), [])
+        self.assertEqual(len(run(2 * 86400, 2 / (7 - 13 / 24))), 1)
+
+    def test_only_the_active_account(self):
+        for i, p in enumerate((0.30, 0.40, 0.50, 0.60)):
+            limits, ev = self.read(self.T0 + i * 900, p, self.T0 + 3 * 3600, active=False)
+            self.assertEqual(ev, [])
+            self.assertTrue(all("forecast" not in l for l in limits))
+
+    def test_another_account_active_starts_over(self):
+        self.read(self.T0, 0.30, self.T0 + 3 * 3600)
+        self.read(self.T0 + 900, 0.40, self.T0 + 3 * 3600)
+        self.read(self.T0 + 1800, 0.50, self.T0 + 3 * 3600, active=False)  # someone else is in use
+        _, ev = self.read(self.T0 + 2700, 0.20, self.T0 + 3 * 3600)
+        self.assertEqual(ev, [])  # one reading of history only
+        _, ev = self.read(self.T0 + 3600, 0.30, self.T0 + 3 * 3600)
+        self.assertEqual(ev, [])  # first to qualify
+        _, ev = self.read(self.T0 + 4500, 0.40, self.T0 + 3 * 3600)
+        self.assertEqual(len(ev), 1)
+
+    def test_a_blip_of_another_account_does_not_tell_twice(self):
+        counts = []
+        for i, (p, active) in enumerate(((0.10, True), (0.18, True), (0.26, True), (0.26, False), (0.34, True), (0.42, True), (0.50, True))):
+            counts.append(len(self.read(self.T0 + i * 900, p, self.T0 + 4 * 3600, active=active)[1]))
+        self.assertEqual(counts, [0, 0, 1, 0, 0, 0, 0])  # kept as told: it needs a new reset time to be told again
+
+    def test_a_small_dip_of_the_percent_is_not_a_renewal(self):
+        evs = 0
+        for i, p in enumerate((0.30, 0.35, 0.40, 0.39, 0.44, 0.49, 0.54, 0.59)):
+            evs += len(self.read(self.T0 + i * 900, p, self.T0 + 4 * 3600)[1])
+        self.assertEqual(evs, 1)
+
+    def test_back_to_the_first_account_remembers_what_it_was_told(self):
+        # Neither account is "primary": the key without an id goes to whoever is in use.
+        evs = []
+        for i, (p, acc) in enumerate(((0.30, "a"), (0.40, "a"), (0.50, "a"), (0.20, "b"), (0.60, "a"), (0.70, "a"), (0.75, "a"))):
+            evs.append(len(self.read(self.T0 + i * 900, p, self.T0 + 3 * 3600, acc_id=acc, primary=False)[1]))
+        self.assertEqual(evs, [0, 0, 1, 0, 0, 0, 0])
+
+    def test_a_ruined_saved_number_does_not_stop_the_news(self):
+        e = {"acc": "a", "reset": float("inf"), "fetched": 1, "samples": [], "streak": 0, "told": False, "out": 0}
+        self.assertEqual(n.Forecast({"k": e}).state(), {})
+
+    def test_after_the_twenty_percent_warning_there_is_no_card(self):
+        self.told["limit:claude:Session (5-hour)"] = n.WARN
+        self.assertEqual(self.series(3 * 3600, ps=(0.60, 0.70, 0.80)), [])
+
+    def test_the_words_follow_the_mode(self):
+        (e,) = self.series(3 * 3600, mode="used")
+        self.assertEqual(e["job"]["title"], "Claude Max 5 h: potrošeno 50 %")
+
+    def test_restart_keeps_the_history_and_does_not_tell_twice(self):
+        self.read(self.T0, 0.30, self.T0 + 3 * 3600)
+        self.read(self.T0 + 900, 0.40, self.T0 + 3 * 3600)
+        self.f = n.Forecast(json.loads(json.dumps(self.f.state())))  # the shell restarted
+        _, ev = self.read(self.T0 + 900 + 2, 0.40, self.T0 + 3 * 3600, fetched=self.T0 + 900)
+        self.assertEqual(ev, [])
+        _, ev = self.read(self.T0 + 1800, 0.50, self.T0 + 3 * 3600)
+        self.assertEqual(len(ev), 1)
+        self.f = n.Forecast(json.loads(json.dumps(self.f.state())))
+        limits, ev = self.read(self.T0 + 1802, 0.50, self.T0 + 3 * 3600, fetched=self.T0 + 1800)
+        self.assertEqual(ev, [])
+        _, ev = self.read(self.T0 + 2700, 0.60, self.T0 + 3 * 3600)
+        self.assertEqual(ev, [])
+
+    def test_old_or_broken_saved_state_loads(self):
+        for bad in (None, [], "x", {"k": 5}, {"k": {"samples": "no", "fetched": "x"}}, {"k": {"samples": [[1]]}}):
+            f = n.Forecast(bad)
+            limits = n.read_limits(self.files(self.T0, 0.3, self.T0 + 3 * 3600), self.T0)
+            self.assertEqual(f.update(limits, self.T0, {}, "left"), [])
+        with tempfile.TemporaryDirectory() as d:
+            path = d + "/news.json"
+            with mock.patch.object(n, "STATE", path):
+                self.assertEqual(n.load_forecast(), {})
+                with open(path, "w") as h:
+                    json.dump({"limits": {"a": 80}, "prs": {}}, h)  # 1.65.0
+                self.assertEqual(n.load_forecast(), {})
+                self.assertEqual(n.load(), ({"a": 80}, {}))
+                n.save({"a": 80}, {}, {"k": {"x": 1}})
+                self.assertEqual(n.load_forecast(), {"k": {"x": 1}})
+                self.assertEqual(n.load(), ({"a": 80}, {}))
+                with open(path, "w") as h:
+                    h.write("{")
+                self.assertEqual(n.load_forecast(), {})
+
+    def test_other_limits_get_no_forecast(self):
+        files = {"claude": {"limits": [{"label": "Fable Weekly", "percent": 0.5, "resetsAt": iso(self.T0 + 86400 * 3)}], "limitsFetchedAt": self.T0 * 1000},
+                 "agy": {"name": "Gemini", "limitsFetchedAt": self.T0 * 1000, "limits": [{"label": "Session (5-hour)", "percent": 0.5, "resetsAt": iso(self.T0 + 3 * 3600)}]}}
+        for i, p in enumerate((0.3, 0.4, 0.5, 0.6)):
+            for k in ("claude", "agy"):
+                files[k]["limitsFetchedAt"] = (self.T0 + i * 900) * 1000
+                files[k]["limits"][0]["percent"] = p
+            limits = n.read_limits(files, self.T0 + i * 900)
+            self.assertEqual(self.f.update(limits, self.T0 + i * 900, {}, "left"), [])
+            self.assertTrue(all("forecast" not in l for l in limits))
+
+    def test_nothing_without_a_reset_time(self):
+        for i, p in enumerate((0.30, 0.40, 0.50, 0.60)):
+            now = self.T0 + i * 900
+            files = {"claude": {"limitsFetchedAt": now * 1000, "limits": [{"label": "Session (5-hour)", "percent": p, "resetsAt": ""}]}}
+            self.assertEqual(self.f.update(n.read_limits(files, now), now, {}, "left"), [])
+
+
+def DAYS_OF(ts):
+    return n.DAYS[datetime.fromtimestamp(ts).weekday()]
+
+
 class Checks(unittest.TestCase):
     def pr(self, check, oid="a", updated=NOW):
         return {"url": URL, "number": 7, "text": "Gumb", "oid": oid, "check": check, "updated": updated}
