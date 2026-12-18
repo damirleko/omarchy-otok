@@ -1,5 +1,5 @@
 """live.py: the recording and the reminders."""
-import json, os, tempfile, unittest, unittest.mock
+import json, os, sys, tempfile, unittest, unittest.mock
 from otok import load
 
 live = load("live")
@@ -11,6 +11,11 @@ class Live(unittest.TestCase):
                 {"timer": "omarchy-reminder-5m-1780000000.timer", "message": "", "at": 1780000300}, {"timer": "tudi.timer", "at": 1}]
         got = live.read_reminders(json.dumps({"reminders": rows}))
         self.assertEqual([(r["label"], r["total"]) for r in got], [("Podsjetnik", 300000), ("Ručak u 13", 1800000)])
+
+    def test_a_program_that_prints_what_is_not_utf8_is_still_read(self):
+        # The title of a window can be in any encoding; it must not stop the whole reading.
+        out = live.run(sys.executable, "-c", "import sys; sys.stdout.buffer.write(b'ab\\xff\\xfecd')")
+        self.assertEqual(out.stdout, "ab\ufffd\ufffdcd")
 
     def test_no_answer_is_not_empty(self):
         self.assertIsNone(live.read_reminders(""))

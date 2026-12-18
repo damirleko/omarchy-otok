@@ -493,6 +493,18 @@ class Done(unittest.TestCase):
             finally:
                 w.DONE = was
 
+    def test_two_chats_of_one_bot_on_the_same_topic_are_two_jobs(self):
+        other = "99999999-8888-7777-6666-555555555555"
+        d = w.add_done(w.add_done([], self.J, NOW), dict(self.J, chat=other, key="bot:Doktor:" + other), NOW + 1)
+        self.assertEqual([(j["chat"], j["ms"]) for j in d], [(other, 60000), (U1, 60000)])
+        d = w.add_done(d, self.J, NOW + 2)  # the first chat again: its own job grows
+        self.assertEqual(sorted((j["chat"], j["ms"]) for j in d), sorted([(U1, 120000), (other, 60000)]))
+
+    def test_two_sessions_of_one_app_on_the_same_topic_are_two_jobs(self):
+        a = {"key": "cc:a", "app": "terminal", "name": "Claude", "text": "isto", "ms": 1000, "chat": ""}
+        d = w.add_done(w.add_done([], a, NOW), dict(a, key="cc:b"), NOW + 1)
+        self.assertEqual([j["key"] for j in d], ["cc:b", "cc:a"])
+
     def test_two_claude_sessions_are_not_one_step_because_they_share_a_name(self):
         a = {"key": "cc:a", "app": "claude", "name": "Claude", "text": "isto", "ms": 1000}
         b = dict(a, key="cc:b", app="terminal")

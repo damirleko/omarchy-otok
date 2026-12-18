@@ -269,6 +269,7 @@ BarWidget {
     cursorShape: Qt.ArrowCursor
     acceptedButtons: Qt.RightButton
     onPress: function(button) { root.bump(); root.otok.toggleAll(root.screenName, hovered) }
+    onHover: if (!hovered && root.otok) root.otok.unlook()
   }
   // On the clock a right click opens the overview too, also when there is nothing beside it. What it
   // does in Omarchy, another way to write the date, is a button there: the bar has no keyboard, so

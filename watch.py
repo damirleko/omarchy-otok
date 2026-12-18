@@ -633,6 +633,7 @@ def in_orca(pids):
 
 
 orca_sessions = {}  # (pid, start) -> whether it runs in Orca
+last_whole = {}  # session file -> what it said when it was last read whole
 
 
 def session_files():
@@ -712,16 +713,22 @@ def read_sessions(files, now):
     active, needs, idle = {}, {}, set()
     live = set()
     left = {p[len(ASKS):-5] for p in files if p.startswith(ASKS)}
+    for path in [p for p in last_whole if p not in files]:
+        del last_whole[path]
     for path in files:
         if not path.startswith(SESSIONS):
             continue
         try:
-            with open(path) as f:
-                d = json.load(f)
+            try:
+                with open(path) as f:
+                    d = json.load(f)
+            except ValueError:  # half of it (or half a letter, UnicodeDecodeError)
+                d = last_whole[path]  # caught while Claude rewrites it in place: it said what it said last time
             pid, sid = int(d["pid"]), str(d["sessionId"])
             # The same pid can be another program by now.
             with open("/proc/%d/stat" % pid) as f:
                 started = f.read().rsplit(")", 1)[1].split()[19]
+            last_whole[path] = d
         except (OSError, ValueError, KeyError, IndexError, TypeError):
             continue
         if d.get("kind") != "interactive" or str(d.get("procStart") or started) != started:
@@ -1112,7 +1119,8 @@ def add_done(done, job, now):
     day = time.localtime(now / 1000)[:3]
     done = [j for j in done if time.localtime(j["at"] / 1000)[:3] == day]
     # Not by name alone: the terminal and the desktop are both "Claude".
-    same = next((j for j in done if (j["name"], j["text"]) == (job["name"], text) and j.get("app") in (None, job.get("app"))), None)
+    same = next((j for j in done if (j["name"], j["text"]) == (job["name"], text) and j.get("app") in (None, job.get("app"))
+                 and (j.get("chat") or j.get("key")) == (job.get("chat") or job.get("key"))), None)
     new = {k: job.get(k) for k in ("key", "app", "name", "avatar", "bot", "chat", "selector", "pids")}
     said = plain(job.get("said"), DONE_SAID) or (same or {}).get("said", "")  # the newer reply, else the older
     new.update(text=text, at=now, ms=job.get("ms", 0) + (same["ms"] if same else 0), said=said)

@@ -87,6 +87,22 @@ class Inbox(unittest.TestCase):
         self.assertNotIn("nova", self.text())
         self.assertIn("stara", self.text())
 
+    def run_cli(self, path, *args):
+        return subprocess.run([sys.executable, "-I", b.__file__, *args], capture_output=True, text=True, env={"OTOK_INBOX": path, "HOME": self.tmp.name})
+
+    def test_a_note_that_cannot_be_saved_is_told_by_the_exit_status(self):
+        blocked = os.path.join(self.tmp.name, "file")
+        open(blocked, "w").close()
+        r = self.run_cli(os.path.join(blocked, "inbox.md"), "add", "nova")  # the folder of the note is a file
+        self.assertEqual(r.returncode, 1)
+        self.assertEqual(r.stdout.strip(), "[]")  # the list still comes
+        self.assertIn("se ne da spremiti", r.stderr)
+
+    def test_a_saved_note_ends_with_status_zero(self):
+        r = self.run_cli(b.INBOX, "add", "nova")
+        self.assertEqual(r.returncode, 0)
+        self.assertEqual(self.run_cli(b.INBOX, "list").returncode, 0)
+
     def test_other_lines_stay_byte_for_byte(self):
         os.makedirs(os.path.dirname(b.INBOX))
         odd = b"# x\r\na\x0cb\n\xe2\x80\xa8c\n\xff\xfe bez UTF-8\n- [ ] 2025-01-01 10:00 windows\r\n"

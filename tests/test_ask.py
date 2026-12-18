@@ -145,6 +145,35 @@ Q2 = {"question": "Kada ide na traku?", "header": "Kada", "multiSelect": False, 
 QM = {"question": "Što ide u verziju?", "header": "Što", "multiSelect": True, "options": [{"label": "Limiti"}, {"label": "Bilješke, sve"}, {"label": "Podsjetnik"}]}
 
 
+class Orca(Base):
+    """reply.sh to a chat of Orca, with a stand-in for the CLI of Orca."""
+    CHAT = "3540ecf3-47c3-4876-b825-81bf5d6b3595"
+
+    def cli(self, script):
+        path = self.home + "/.local/bin/orca-ide"
+        os.makedirs(os.path.dirname(path))
+        with open(path, "w") as f:
+            f.write("#!/bin/sh\n" + script + "\n")
+        os.chmod(path, 0o755)
+
+    def test_a_warning_of_orca_next_to_a_message_that_went_is_not_an_error(self):
+        self.cli("echo 'Warning: update available' >&2; echo '{\"ok\": true}'")
+        self.assertEqual(self.reply(self.CHAT, "Pozdrav"), "ok")
+
+    def test_the_end_of_two_thousand_characters_comes_after_the_line_about_the_item(self):
+        sent = self.home + "/sent"
+        self.cli('printf %s "$6" > "' + sent + '"; echo \'{"ok": true}\'')
+        about = "Odgovor na stavku #1234: " + "p" * 120 + "\n\n"
+        words = "č" * 1996 + "KRAJ"
+        self.assertEqual(self.reply(self.CHAT, about + words), "ok")
+        with open(sent, encoding="utf-8") as f:
+            self.assertTrue(f.read().endswith("KRAJ"))
+
+    def test_a_message_orca_did_not_take_is_an_error(self):
+        self.cli("echo '{\"ok\": false}'")
+        self.assertEqual(self.reply(self.CHAT, "Pozdrav"), "error: Orca nije primila poruku")
+
+
 class Many(Base):
     """Several questions, or several answers to one (1.65.0): one JSON answer from the island, checked here, one answer for each question to Claude."""
 
@@ -219,6 +248,10 @@ class Many(Base):
 
     def test_a_plain_answer_to_a_plain_question_is_still_cut_at_2000(self):
         self.assertEqual(self.answered("x" * 5000), {"Koja boja?": "x" * 2000})
+
+    def test_a_plain_answer_with_accents_is_cut_by_characters_not_bytes(self):
+        # Quickshell starts reply.sh without a UTF-8 locale; bash would then count bytes and lose the end of "čćšž".
+        self.assertEqual(self.answered("č" * 2000), {"Koja boja?": "č" * 2000})
 
     def test_island_reads_all_the_questions(self):
         self.hook(QM, Q2)
@@ -610,6 +643,40 @@ class Waiting(Base):
         os.remove(path)  # the session is gone
         w.read_sessions([], a["at"] + 100)
         self.assertEqual(w.perms, {})
+
+    def test_a_session_file_read_while_it_is_written_is_read_as_it_was(self):
+        self.addCleanup(w.last_whole.clear)
+        path = self.session(1000, "waiting")
+        self.assertEqual(list(w.read_sessions([path], 1100)[0]), ["cc:" + SID])
+        with open(path, "w") as f:
+            f.write('{"pid": 1, "sessionI')  # Claude rewrites the file in place: half of it is there
+        active, needs, idle = w.read_sessions([path], 1200)
+        self.assertEqual((list(active), len(needs), idle), (["cc:" + SID], 1, set()), "neither the question nor the turn is lost")
+
+    def test_a_file_cut_in_the_middle_of_a_letter_is_read_as_it_was(self):
+        self.addCleanup(w.last_whole.clear)
+        path = self.session(1000, "waiting")
+        w.read_sessions([path], 1100)
+        with open(path, "wb") as f:
+            f.write('{"pid": 1, "name": "\u0107'.encode("utf-8").replace(b"\\u0107", "ć".encode())[:-1])  # the first byte of "ć" and no more
+        active, needs, idle = w.read_sessions([path], 1200)
+        self.assertEqual((list(active), len(needs)), (["cc:" + SID], 1), "the session is not lost")
+
+    def test_a_half_written_file_that_was_never_whole_is_left_out(self):
+        self.addCleanup(w.last_whole.clear)
+        path = self.session(1000)
+        with open(path, "w") as f:
+            f.write("{")
+        self.assertEqual(w.read_sessions([path], 1100)[:2], ({}, {}))
+
+    def test_what_was_read_of_a_file_that_is_gone_is_forgotten(self):
+        self.addCleanup(w.last_whole.clear)
+        path = self.session(1000)
+        w.read_sessions([path], 1100)
+        self.assertEqual(list(w.last_whole), [path])
+        os.remove(path)
+        w.read_sessions([], 1200)
+        self.assertEqual(w.last_whole, {})
 
     def test_a_card_that_gave_way_is_not_answered(self):
         import io, contextlib

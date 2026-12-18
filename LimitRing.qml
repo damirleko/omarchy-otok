@@ -15,6 +15,7 @@ Column {
   property bool marks: false
   property bool optical: false  // the digits stand in the middle of the ring by their ink, not by their line (the overview)
   property bool onScreen: true  // for the beat of a limit that is nearly gone
+  property Item within: null  // the tip stays inside this item (the overview, the small card), also for the ring at its edge
   property real size: Style.space(38)
   readonly property bool stale: modelData.stale === true
   readonly property bool blocked: modelData.blocked === true
@@ -78,7 +79,14 @@ Column {
     Tip {
       objectName: "limitRingTip"
       open: aim.hovered && text !== ""
-      anchors { top: parent.bottom; topMargin: Style.space(2); horizontalCenter: parent.horizontalCenter }
+      anchors { top: parent.bottom; topMargin: Style.space(2) }
+      // Centered under the ring, moved in when that would be out of `within` (read when it opens: the ring does not move then).
+      x: {
+        var mid = (parent.width - width) / 2
+        if (!open || !one.within) return mid
+        var left = parent.mapToItem(one.within, mid, 0).x
+        return mid + Math.max(-left, Math.min(0, one.within.width - (left + width)))
+      }
       text: one.tipFull
       ink: one.otok.filledInk
     }

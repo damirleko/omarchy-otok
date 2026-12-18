@@ -92,7 +92,9 @@ def done(note_id):
 
 
 def main(argv):
+    """Prints the list in any case. The exit status is 1 when the change could not be written: the island gives the words back."""
     cmd = argv[1] if len(argv) > 1 else "list"
+    failed = 0
     try:
         if cmd == "add" and len(argv) > 2:
             add(" ".join(argv[2:]))
@@ -100,13 +102,15 @@ def main(argv):
             done(argv[2])
     except OSError as e:
         print("otok: inbox se ne da spremiti: %s" % e, file=sys.stderr, flush=True)
+        failed = 1
     try:
         shown = notes(read())
     except OSError as e:
         print("otok: inbox se ne da pročitati: %s" % e, file=sys.stderr, flush=True)
         shown = []
     print(json.dumps(shown), flush=True)
+    return failed
 
 
 if __name__ == "__main__":
-    main(sys.argv)
+    sys.exit(main(sys.argv))

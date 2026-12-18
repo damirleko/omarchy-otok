@@ -33,7 +33,7 @@ ClippingRectangle {
   function tipTitle(t) { return t.length > 110 ? t.slice(0, 109) + "\u2026" : t }
   function pictureOf(j) { return j.avatar ? Qt.resolvedUrl("assets/" + j.avatar + ".png") : view.doneIcon(j) }
   // What the card says now, as plain values; `held` is the last of them, for a card whose activity is over.
-  readonly property var fresh: !going ? null : act.kind === "music" ? ({
+  readonly property var fresh: !going || (act.kind === "rec" && !(otok.film.rec > 0)) ? null : act.kind === "music" ? ({
       title: player.trackTitle || "", datum: player.trackArtist || player.identity || "", art: song.art, who: "",
       track: song.timed ? song.position / song.length : -1, paused: player.isPlaying !== true, busy: false, long: false, hue: Commons.Color.accent,
       tip: tipTitle(player.trackTitle || "") + "\n" + [player.trackArtist, player.identity].filter(Boolean).join(" · ")

@@ -118,8 +118,8 @@ PanelWindow {
       every.forEach(identify)
       var asks = every.filter(function(r) { return r.kind !== "work" })
       asks = shape(asks, otok.olderOpen ? asks.length : 2)
-      // While the group is open, the work that is under it is not all gone.
-      var works = every.filter(function(r) { return r.kind === "work" }).slice(0, Math.max(otok.olderOpen ? 2 : 0, 4 - asks.length))
+      // The card has room for three that work, with the questions too; more of them only while there are no questions.
+      var works = every.filter(function(r) { return r.kind === "work" }).slice(0, Math.max(3, 4 - asks.length))
       l = asks.concat(works)
       more = leftOver(every, l)
     } else {
@@ -410,7 +410,7 @@ PanelWindow {
       x: Math.round((scroll.width - width) / 2)
       width: item ? item.wanted : Style.space(720)
       opacity: win.rowsShown
-      sourceComponent: Overview { otok: win.otok; rows: win.rows; fresh: win.fresh; more: win.more; live: win.up }
+      sourceComponent: Overview { otok: win.otok; rows: win.rows; fresh: win.fresh; more: win.more; live: win.up; open: win.wanted && win.all }
     }
     Column {
       visible: !win.all
@@ -526,7 +526,7 @@ PanelWindow {
           readonly property int kids: stuck.view ? (stuck.view.review ? 2 : 3) : 2
           Chip { visible: !(stuck.job && stuck.job.perm) && !(stuck.view && stuck.view.review); width: parent.half; height: Style.space(26); number: win.otok.keys && stuck.job ? (stuck.job.options || []).length + 1 : ""; text: "Drugo…"; onClicked: { win.otok.startTyping(stuck.job); toEnd.restart() } }
           Chip { width: stuck.job && stuck.job.perm ? parent.half * 2 + parent.spacing : parent.half; height: Style.space(26); number: stuck.job && stuck.job.perm && win.otok.keys ? win.otok.permOptions.length + 1 : ""; text: stuck.job ? win.otok.openLabel(stuck.job, false) : ""; onClicked: win.otok.openJob(stuck.job) }
-          Chip { visible: !!stuck.view; enabled: !!stuck.view && stuck.view.can; width: parent.half; height: Style.space(26); tint: "#3FB950"; glow: 1; ink: win.otok.filledInk; number: win.otok.keys ? "\u21B5" : ""; text: stuck.view ? stuck.view.label : ""; onClicked: win.otok.forward(stuck.job) }
+          Chip { objectName: "stuckForward"; visible: !!stuck.view; enabled: !!stuck.view && stuck.view.can; width: parent.half; height: Style.space(26); tint: "#3FB950"; glow: 1; ink: win.otok.filledInk; number: win.otok.keys ? "\u21B5" : ""; text: stuck.view ? stuck.view.label : ""; onClicked: if (Date.now() - win.otok.movedAt > 400) win.otok.forward(stuck.job) }
         }
       }
     }

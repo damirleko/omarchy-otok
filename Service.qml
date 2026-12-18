@@ -685,7 +685,12 @@ Item {
     root.applyWait()
   }
   // As old as the newest in it, or what just came would be dropped as old with the rest.
-  function add(p, k, jobs, at) { var old = p[k] || { jobs: [] }; p[k] = { jobs: old.jobs.concat(jobs).slice(-50), at: at } }
+  // A limit or a pull request that waited is said once, as it is now: the newest of each key.
+  function add(p, k, jobs, at) {
+    var old = p[k] || { jobs: [] }, kept = old.jobs
+    if (k === "limit" || k === "pr") kept = kept.filter(function(o) { return !jobs.some(function(j) { return j.key === o.key }) })
+    p[k] = { jobs: kept.concat(jobs).slice(-50), at: at }
+  }
   Timer { id: gather; interval: 400; onTriggered: root.flush() }
   function flush() {
     var now = Date.now(), p = Object.assign({}, pending)
@@ -786,7 +791,7 @@ Item {
     var sticky = !!shown && shown.k === "note" && N.isSticky(shown.jobs[0])
     if (p.start && now - p.start.at > (sticky ? noteTime(shown.jobs[0]) + 1000 : 6000)) delete p.start
     if (p.done && now - p.done.at > 20000) delete p.done
-    if (p.alert && wait.length === 0) delete p.alert
+    if (p.alert && !p.alert.jobs.some(function(a) { return wait.some(function(j) { return j.key === a.key }) })) delete p.alert
     // A notification that waited a minute (fullscreen, the calendar) is only in the history.
     if (p.note) {
       var fresh = p.note.jobs.filter(function(g) { return g.sum || N.isSticky(g) || now - g.notes[0].at < 60000 })
@@ -852,6 +857,8 @@ Item {
     if (!shown) at = screenName || (Hyprland.focusedMonitor || Quickshell.screens[0] || { name: "" }).name
     since = Date.now()
     soft = byHand.indexOf(k) < 0
+    // The answers that were open belong to the card before: only a card with that question keeps them.
+    if (soft && !jobs.some(function(j) { return j.key === replyKey })) replyKey = ""
     setEnded(k, jobs)
     hold = jobs.some(function(j) { return j.critical }) ? holdMs.alert : k === "note" ? noteHold(jobs[0]) : holdMs[k] + (jobs.length > 1 ? 1000 : 0)
     shown = { k: k, jobs: jobs }
@@ -1172,12 +1179,18 @@ Item {
   // Answers can come in another order than the calls went: only one newer than what is shown counts.
   property int inboxCalls: 0
   property int inboxShown: 0
-  function inbox(args) { var p = inboxRun.createObject(root, { seq: ++inboxCalls }); p.command = ["python3", "-I", script("inbox.py")].concat(args); p.running = true }
+  // Notes that could not be written (inbox.py ends with 1), oldest first. The overview puts the first into its field, but it
+  // stays here until Damir sends it again (it leaves, and comes back if the write fails again) or empties the field himself
+  // (jotDrop); time running out, closing and another card do not take it.
+  property var jotLost: []
+  function jotDrop() { jotLost = jotLost.slice(1) }
+  function inbox(args) { var p = inboxRun.createObject(root, { seq: ++inboxCalls, words: args[0] === "add" ? args.slice(1).join(" ") : "" }); p.command = ["python3", "-I", script("inbox.py")].concat(args); p.running = true }
   Component {
     id: inboxRun
     Process {
       id: run
       property int seq: 0
+      property string words: ""
       stdout: SplitParser {
         onRead: function(line) {
           try {
@@ -1188,7 +1201,10 @@ Item {
         }
       }
       stderr: SplitParser { onRead: function(line) { console.warn("damir.otok:", line) } }
-      onExited: run.destroy()
+      onExited: function(code) {
+        if (code !== 0 && run.words !== "") root.jotLost = root.jotLost.concat([run.words])
+        run.destroy()
+      }
     }
   }
   onBrowsingChanged: if (browsing) readJots()
@@ -1393,8 +1409,9 @@ Item {
   function look(line, screenName) {
     if (!line || !line.job || covered || calendar || typingKey !== "") return
     var job = line.job, there = onScreen(screenName)
-    // What a click opened stays, and so does a question Damir is answering.
-    if (there && shown && (replyKey !== "" || (browsing && !looking))) { onMini = true; return }
+    // What a click opened stays, and so does a question Damir is answering, and the card of a notification until its time is up.
+    if (!there && shown && isNote) return  // the pill of another screen does not take it, nor does it hold its time
+    if (there && shown && (replyKey !== "" || isNote || (browsing && !looking))) { onMini = true; return }
     if (looking && (lookJob ? lookJob.key : "") === (job ? job.key : "")) {
       if (there) { onMini = true; return }  // back from the island
       job = lookJob  // it may have ended meanwhile
@@ -1611,7 +1628,8 @@ Item {
     pending = p
     if (isNote) {
       var g = change(shown.jobs[0])
-      if (g !== shown.jobs[0]) shown = { k: shown.k, jobs: [g] }
+      if (!g.notes.length) { noteOn = null; close() }  // not drawn once more with nothing in it; and an urgent one does not come back
+      else if (g !== shown.jobs[0]) shown = { k: shown.k, jobs: [g] }
     }
     closeEmpty()
   }

@@ -19,10 +19,28 @@ Item {
   function nameOf(a) {
     var r = a.kind === "agent" ? view.agentRow(a.rid) : null, j = r ? (view.fresh[r.id] || r).jobs[0] : null
     var m = a.kind === "reminder" ? otok.film.reminders.find(function(x) { return x.timer === a.timer }) : null
-    if (a.kind === "agent") return j ? j.name + ": " + j.text : ""
-    if (a.kind === "reminder") return m ? m.label + ", " + Qt.formatTime(new Date(m.at), "HH:mm") : ""
-    if (a.kind === "music") return otok.music ? otok.music.trackTitle || "" : ""
+    if (a.kind === "agent") return j ? fit(j.name + ": " + j.text, "") : ""
+    if (a.kind === "reminder") return m ? fit(m.label, ", " + Qt.formatTime(new Date(m.at), "HH:mm")) : ""
+    if (a.kind === "music") return otok.music ? fit(otok.music.trackTitle || "", "") : ""
     return "Snimanje " + otok.film.recTime
+  }
+  // One line each in the bubble of "+N" (it has as many lines as there are names): the name is cut by its measured width
+  // (capitals are wider than small letters), never the `tail` (the time of a reminder).
+  FontMetrics { id: probe; font.family: Style.font.family; font.pixelSize: Style.font.bodySmall }
+  // The cut is not between the two halves of one character (an emoji).
+  function head(name, n) {
+    var c = name.charCodeAt(n - 1)
+    return name.slice(0, c >= 0xD800 && c <= 0xDBFF ? n - 1 : n).replace(/\s+$/, "")
+  }
+  function fit(name, tail) {
+    var room = Math.min(Style.space(280), view.width - 2 * view.pad) - Style.space(14) - 2
+    if (probe.advanceWidth(name + tail) <= room) return name + tail
+    var lo = 0, hi = name.length
+    while (lo < hi) {
+      var mid = Math.ceil((lo + hi) / 2)
+      if (probe.advanceWidth(head(name, mid) + "\u2026" + tail) <= room) lo = mid; else hi = mid - 1
+    }
+    return head(name, lo) + "\u2026" + tail
   }
   readonly property string restText: AC.restText(acts.slice(AC.MOST).map(nameOf))
   // One clock for the light of all the cards, only while the overview is open and seen (and not with reduced motion).
@@ -71,6 +89,7 @@ Item {
     id: more
     objectName: "actMore"
     readonly property bool hovered: moreAim.hovered
+    readonly property int tipLines: strip.restText === "" ? 0 : strip.restText.split("\n").length
     visible: strip.plan.rest > 0
     x: strip.plan.more ? strip.plan.more.x : 0; y: strip.gap
     width: strip.plan.more ? strip.plan.more.width : 0; height: strip.cardH; radius: Style.space(16)
