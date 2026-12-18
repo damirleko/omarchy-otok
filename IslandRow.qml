@@ -10,7 +10,7 @@ import qs.Commons as Commons
 Item {
   id: row
   required property var otok
-  required property string kind  // start, done, sum, need, error, limit, prdone, prfail, prwait, or work in the list of all
+  required property string kind  // start, done, sum, need, error, limit, prnew, prdone, prfail, prwait, or work in the list of all
   required property var jobs
   required property bool live  // on screen, so its mark may move
   property real come: 1  // how far an event's lines have come in, one after the other
@@ -28,8 +28,9 @@ Item {
   readonly property bool clickable: alert || pr || kind === "work" || kind === "sum" || (!many && (kind === "start" || kind === "done"))
   readonly property bool alert: kind === "need" || kind === "error"
   readonly property bool asksToo: kind === "sum" && job.ms === undefined  // those who ask are first
+  readonly property color prInk: otok.light ? "#6D4AC8" : "#A78BFA"  // the sign of a pull request that was just made
   readonly property color tint: kind === "need" || asksToo ? otok.attention : kind === "error" || kind === "prfail" || job.critical ? Commons.Color.urgent
-      : kind === "limit" ? Commons.Color.warning : Commons.Color.accent
+      : kind === "limit" ? Commons.Color.warning : kind === "prnew" ? prInk : Commons.Color.accent
   readonly property string said: many ? "" : String(job.said || "")
   readonly property bool hovered: hover.hovered
   readonly property bool canPeek: hovered && !many && !big && !pr && kind !== "limit" && !showExtra
@@ -117,6 +118,7 @@ Item {
         id: rowFaces
         model: row.group ? row.otok.toolFaces(row.jobs) : row.jobs.slice(0, 3)
         Face {
+          objectName: "rowFace"
           required property var modelData
           required property int index
           covered: index < rowFaces.count - 1 ? -faces.spacing : 0
@@ -125,7 +127,7 @@ Item {
           worker: modelData.worker === true
           sign: row.pr ? "\u{F04C2}" : gemini ? "✦" : "✻"
           appIcon: !row.pr && !gemini ? row.otok.appIcon(modelData) : ""
-          ink: row.pr ? Commons.Color.popups.text : gemini ? "#74A8C7" : "#D97757"
+          ink: row.kind === "prnew" ? row.prInk : row.pr ? Commons.Color.popups.text : gemini ? "#74A8C7" : "#D97757"
         }
       }
     }
@@ -227,14 +229,13 @@ Item {
           opacity: slot.offers ? 0 : 1
           Behavior on opacity { NumberAnimation { duration: Style.duration(160) } }
           Gauge { objectName: "rowGauge"; visible: row.kind === "limit" || row.kind === "prwait"; pct: row.kind === "prwait" ? 28 : row.otok.limitShown(row.job); tint: row.kind === "prwait" ? Commons.Color.warning : row.tint; anchors.centerIn: parent }
-          Ring { visible: row.kind !== "limit" && row.kind !== "prwait"; kind: row.sending ? "start" : row.went ? "done" : ({ work: "start", prdone: "done", prfail: "error", sum: row.asksToo ? "need" : "done" })[row.kind] || row.kind; tint: row.tint; live: row.live; anchors.centerIn: parent }
+          Ring { objectName: "rowRing"; visible: row.kind !== "limit" && row.kind !== "prwait" && row.kind !== "prnew"; kind: row.sending ? "start" : row.went ? "done" : ({ work: "start", prnew: "done", prdone: "done", prfail: "error", sum: row.asksToo ? "need" : "done" })[row.kind] || row.kind; tint: row.tint; live: row.live; anchors.centerIn: parent }
         }
         // What a click on the mark does, in words, only while the mouse is on it; it lies over the row.
         Tip {
           open: mark.containsMouse && row.act !== ""
           anchors { right: parent.left; rightMargin: Style.space(6); verticalCenter: parent.verticalCenter }
           text: row.act
-          ink: row.otok.filledInk
         }
         Plain {
           anchors.centerIn: parent

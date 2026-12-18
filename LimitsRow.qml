@@ -116,7 +116,6 @@ Item {
           maxWidth: Math.max(0, rings.width)
           anchors { top: parent.bottom; topMargin: Style.space(4); right: parent.right }
           text: row.otherTip
-          ink: row.otok.filledInk
         }
         MouseArea {
           id: moreMouse

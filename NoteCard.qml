@@ -152,6 +152,5 @@ Item {
     open: shut.hovered
     anchors { right: shut.left; rightMargin: Style.space(6); verticalCenter: shut.verticalCenter }
     text: "Zatvori"
-    ink: card.otok.filledInk
   }
 }

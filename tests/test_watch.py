@@ -1,5 +1,5 @@
 """watch.py: what it reads from Orca and Claude Code, and the events it makes of it."""
-import json, os, subprocess, tempfile, time, unittest
+import datetime, json, os, subprocess, tempfile, time, unittest
 from unittest import mock
 from otok import DIR, load
 
@@ -412,6 +412,211 @@ class ToldTopic(unittest.TestCase):
         self.assertEqual(w.topic("popravi [Image] i polje[1]"), "popravi [Image] i polje[1]")
         self.assertEqual(w.told_topic("nastavi", "[Image #1] Pilula skače"), "Pilula skače")
         self.assertEqual(w.told_topic("[Image #1] zašto ovo", "[Image #1] zašto"), "")  # still his own message
+
+
+def use(name, **given):
+    """A turn of Claude that calls one tool"""
+    return json.dumps({"type": "assistant", "message": {"content": [{"type": "tool_use", "id": "t1", "name": name, "input": given}]}})
+
+
+def prompt(text="Napravi to"):
+    return json.dumps({"type": "user", "message": {"content": text}})
+
+
+def plan(*steps, **kw):
+    return use("mcp__ccd_turn__update_plan", items=[{"content": t, "status": s} for t, s in steps], **kw)
+
+
+class Doing(unittest.TestCase):
+    """1.71.0: what a Claude session does now (a sign) and where in its plan it is; never what is in a command or a file."""
+
+    def write(self, lines, end="\n"):
+        f = tempfile.NamedTemporaryFile("w", suffix=".jsonl", delete=False)
+        f.write("\n".join(lines) + end)
+        f.close()
+        self.addCleanup(os.unlink, f.name)
+        return f.name
+
+    def doing(self, *lines):
+        return w.file_doing(self.write(lines))[0]
+
+    def test_the_sign_follows_the_last_tool(self):
+        for name, given, sign in (
+            ("Edit", {"file_path": "/a/b.py"}, "write"), ("Write", {"file_path": "/a/b.py"}, "write"),
+            ("MultiEdit", {"file_path": "/a/b.py"}, "write"), ("NotebookEdit", {"notebook_path": "/a/b.ipynb"}, "write"),
+            ("Read", {"file_path": "/a/b.py"}, "read"), ("Grep", {"pattern": "x"}, "read"), ("Glob", {"pattern": "*"}, "read"),
+            ("WebSearch", {"query": "x"}, "read"), ("WebFetch", {"url": "https://x.y"}, "read"),
+            ("Bash", {"command": "make build"}, "run"), ("Bash", {"command": "rm -rf build"}, "run"),
+        ):
+            with self.subTest(name=name, given=given):
+                self.assertEqual(self.doing(prompt(), use(name, **given)), sign)
+
+    def test_a_shell_command_that_only_reads_is_looking(self):
+        for cmd in ("grep -n foo *.py", "rg foo | head -5", "cat a.txt", "sed -n 1,20p a.py", "ls -la", "find . -name '*.qml'", "wc -l a.py",
+                    "git log --oneline -5", "git show HEAD", "git diff", "git status --short", "cd /tmp/x && grep -rn a . | wc -l", "tail -n 20 log"):
+            with self.subTest(cmd=cmd):
+                self.assertEqual(self.doing(prompt(), use("Bash", command=cmd)), "read")
+        for cmd in ("sed -i s/a/b/ a.py", "git commit -m x", "git push", "echo a > b.txt", "cat a | tee b", "ls && rm a", "grep a b; make"):
+            with self.subTest(cmd=cmd):
+                self.assertEqual(self.doing(prompt(), use("Bash", command=cmd)), "run")
+
+    def test_a_command_that_writes_or_runs_through_a_reading_tool_is_not_looking(self):
+        for cmd in ("find . -name '*.pyc' -delete", "find . -type f -exec rm {} +", "find . -execdir sh -c x ;", "find . -ok rm {} ;", "find . -fprint out.txt",
+                    "git branch new-branch", "git branch -d old", "git branch -D old", "git branch -m a b", "git branch --set-upstream-to=origin/x",
+                    "sort -o out.txt in.txt", "sort -ro out.txt in.txt", "sort --output=out.txt in.txt", "sort in.txt -ofile"):
+            with self.subTest(cmd=cmd):
+                self.assertEqual(self.doing(prompt(), use("Bash", command=cmd)), "run")
+        for cmd in ("find . -name '*.py' -print", "find src -type f | wc -l", "git branch", "git branch -a", "git branch --show-current", "git branch -vv",
+                    "git branch --list 'damir/*'", "git branch --contains abc123", "sort -u names.txt", "sort -k2 -n data | uniq -c"):
+            with self.subTest(cmd=cmd):
+                self.assertEqual(self.doing(prompt(), use("Bash", command=cmd)), "read")
+
+    def test_a_test_run_is_testing(self):
+        for cmd in ("python3 -B -m unittest discover -s tests", "pytest -q", "cd x && QT_QPA_PLATFORM=offscreen /usr/lib/qt6/bin/qmltestrunner -input tests/a.qml",
+                    "php artisan test --compact", "cargo test", "pnpm run test"):
+            with self.subTest(cmd=cmd):
+                self.assertEqual(self.doing(prompt(), use("Bash", command=cmd)), "test")
+
+    def test_another_tool_keeps_the_sign_and_a_new_message_takes_it(self):
+        self.assertEqual(self.doing(prompt(), use("Edit", file_path="/a"), use("TaskCreate", subject="x"), use("mcp__x__y")), "write")
+        self.assertEqual(self.doing(prompt(), use("Edit", file_path="/a"), prompt("Dalje")), "")
+        self.assertEqual(self.doing(), "")
+
+    def test_a_helper_agent_is_not_the_session(self):
+        side = json.loads(use("Edit", file_path="/a"))
+        side["isSidechain"] = True
+        self.assertEqual(self.doing(prompt(), use("Read", file_path="/a"), json.dumps(side)), "read")
+
+    def test_steps_come_from_the_plan(self):
+        path = self.write([prompt(), plan(("Plan", "completed"), ("Test", "completed"), ("Pokrenuti testove", "in_progress"), ("a", "pending"), ("b", "pending"), ("c", "pending"))])
+        self.assertEqual(w.file_doing(path)[1], {"n": 3, "of": 6, "text": "Pokrenuti testove"})
+
+    def test_advance_done_and_start_move_the_step(self):
+        base = plan(("A", "in_progress"), ("B", "pending"), ("C", "pending"))
+        for later, n, text in ((use("mcp__ccd_turn__update_plan", advance=True), 2, "B"),
+                               (use("mcp__ccd_turn__update_plan", advance=True) + "\n" + use("mcp__ccd_turn__update_plan", advance=True), 3, "C"),
+                               (use("mcp__ccd_turn__update_plan", done=[1], start=3), 3, "C"),
+                               (use("mcp__ccd_turn__update_plan", done=[1, 2]), 3, "C")):
+            with self.subTest(n=n):
+                path = self.write([prompt(), base, later])
+                self.assertEqual(w.file_doing(path)[1], {"n": n, "of": 3, "text": text})
+
+    def test_a_todo_list_is_a_plan_too(self):
+        todos = [{"content": "Prvo", "status": "completed", "activeForm": "Radim prvo"}, {"content": "Drugo", "status": "in_progress", "activeForm": "Radim drugo"}, {"content": "Treće", "status": "pending", "activeForm": "Radim treće"}]
+        self.assertEqual(w.file_doing(self.write([prompt(), use("TodoWrite", todos=todos)]))[1], {"n": 2, "of": 3, "text": "Drugo"})
+
+    def test_a_new_message_clears_the_steps_and_one_step_is_not_shown(self):
+        lines = [prompt(), plan(("A", "in_progress"), ("B", "pending"))]
+        self.assertEqual(w.file_doing(self.write(lines))[1]["of"], 2)
+        self.assertIsNone(w.file_doing(self.write(lines + [prompt("Nešto drugo")]))[1])
+        self.assertIsNone(w.file_doing(self.write([prompt(), plan(("Jedino", "in_progress"))]))[1])
+        self.assertIsNone(w.file_doing(self.write([prompt(), plan(("A", "completed"), ("B", "completed"))]))[1])
+
+    def test_nothing_of_a_command_or_a_file_is_told(self):
+        path = self.write([prompt(), use("Bash", command="curl -H 'Authorization: tajna123' https://x"), use("Edit", file_path="/home/damir/.env", new_string="LOZINKA=abc")])
+        self.assertNotIn("tajna123", json.dumps(w.file_doing(path)))
+        self.assertNotIn("LOZINKA", json.dumps(w.file_doing(path)))
+
+    def test_the_plan_far_from_the_end_is_found_and_only_what_was_added_is_read(self):
+        filler = json.dumps({"type": "assistant", "message": {"content": [{"type": "text", "text": "x" * 1000}]}})
+        path = self.write([prompt(), plan(("A", "completed"), ("Daleko", "in_progress"), ("C", "pending"))] + [filler] * 3000)  # 3 MB after it
+        self.assertEqual(w.file_doing(path)[1], {"n": 2, "of": 3, "text": "Daleko"})
+        with open(path, "a") as f:
+            f.write(use("Edit", file_path="/a") + "\n")
+        before = w.doing_state[path]["pos"]
+        with mock.patch.object(w, "take_turns", wraps=w.take_turns) as taken:
+            self.assertEqual(w.file_doing(path), ("write", {"n": 2, "of": 3, "text": "Daleko"}, 0))
+        self.assertEqual(len(taken.call_args[0][1]), os.stat(path).st_size - before, "samo dodano je pročitano")
+        self.assertEqual(w.doing_state[path]["pos"], os.stat(path).st_size)
+
+    def test_a_plan_older_than_what_is_read_the_first_time_is_not_shown(self):
+        filler = json.dumps({"type": "assistant", "message": {"content": [{"type": "text", "text": "x" * 1000}]}})
+        path = self.write([prompt(), plan(("A", "in_progress"), ("B", "pending"))] + [filler] * 5000)  # 5 MB after it
+        self.assertIsNone(w.file_doing(path)[1])
+
+    def test_half_a_line_waits_for_the_rest(self):
+        path = self.write([prompt(), use("Read", file_path="/a")])
+        self.assertEqual(w.file_doing(path)[0], "read")
+        whole = use("Edit", file_path="/a")
+        with open(path, "a") as f:
+            f.write(whole[:30])
+        self.assertEqual(w.file_doing(path)[0], "read")
+        with open(path, "a") as f:
+            f.write(whole[30:] + "\n")
+        self.assertEqual(w.file_doing(path)[0], "write")
+
+    def test_a_shorter_or_replaced_file_is_read_again(self):
+        path = self.write([prompt(), use("Edit", file_path="/a"), use("Edit", file_path="/b")])
+        self.assertEqual(w.file_doing(path)[0], "write")
+        with open(path, "w") as f:
+            f.write(prompt() + "\n" + use("Grep", pattern="x") + "\n")
+        self.assertEqual(w.file_doing(path)[0], "read")
+
+    def test_a_strange_file_is_no_sign_and_no_steps(self):
+        self.assertEqual(w.file_doing("/nema/ovoga.jsonl"), ("", None, 0))
+        self.assertEqual(w.file_doing(""), ("", None, 0))
+        odd = ['[1,2]', '"x"', 'null', '{"type":"assistant","message":5}', '{"type":"assistant","message":{"content":[7,null,{"type":"tool_use","name":5,"input":3}]}}',
+               '{"type":"assistant","message":{"content":[{"type":"tool_use","name":"mcp__a__update_plan","input":{"items":"x","done":"y","start":{}}}]}}',
+               use("TodoWrite", todos=[1, None, {"status": 5}]), '{pokvaren', ""]
+        self.assertEqual(w.file_doing(self.write(odd)), ("", None, 0))
+
+    def result(self, ident, error=False):
+        return json.dumps({"type": "user", "message": {"content": [{"type": "tool_result", "tool_use_id": ident, "is_error": error, "content": "ok"}]}})
+
+    def use_id(self, ident, name, **given):
+        return json.dumps({"type": "assistant", "message": {"content": [{"type": "tool_use", "id": ident, "name": name, "input": given}]}})
+
+    def made(self, *lines):
+        return w.file_doing(self.write(lines))[2]
+
+    def test_a_pull_request_made_by_the_session_is_counted_when_the_result_comes(self):
+        create = self.use_id("a", "Bash", command="git push -u origin x && gh pr create --draft --title T --body B")
+        self.assertEqual(self.made(prompt(), create, self.result("a")), 1)
+        self.assertEqual(self.made(prompt(), create), 0, "poziv koji još traje ne troši pitanje")
+        self.assertEqual(self.made(prompt(), create, self.result("a", error=True)), 0, "ni onaj koji nije uspio")
+        self.assertEqual(self.made(prompt(), create, self.result("a"), self.use_id("b", "Bash", command="gh pr create -t U"), self.result("b")), 2)
+        self.assertEqual(self.made(prompt(), self.use_id("c", "Bash", command="gh pr view 5"), self.result("c")), 0, "samo gh pr create")
+        self.assertEqual(self.made(prompt(), create, self.result("a"), prompt("Dalje")), 1, "nova poruka ne vraća brojač na 0 (1.71.0)")
+
+    def test_a_pull_request_in_the_same_reading_as_a_new_message_is_the_second(self):
+        c1 = self.use_id("a", "Bash", command="gh pr create --title A")
+        c2 = self.use_id("b", "Bash", command="gh pr create --title B")
+        self.assertEqual(self.made(prompt(), c1, self.result("a"), prompt("Još jedan"), c2, self.result("b")), 2, "1 pa 1 bi bilo isto: sad je 2")
+
+    def test_a_call_that_is_still_running_at_a_new_message_is_counted_when_its_answer_comes(self):
+        create = self.use_id("a", "Bash", command="gh pr create --title A")
+        path = self.write([prompt(), create, prompt("Nova poruka")])
+        self.assertEqual(w.file_doing(path)[2], 0)
+        with open(path, "a") as f:
+            f.write(self.stamped(self.result("a"), 5) + "\n")
+        self.assertEqual(w.file_doing(path)[2], 1, "poziv koji je trajao preko nove poruke")
+
+    def stamped(self, line, ago):
+        d = json.loads(line)
+        d["timestamp"] = datetime.datetime.fromtimestamp(time.time() - ago, datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%S.000Z")
+        return json.dumps(d)
+
+    def test_a_pull_request_from_before_is_not_new_when_a_session_is_read_the_first_time(self):
+        c1 = self.use_id("a", "Bash", command="gh pr create --title A")
+        old = [self.stamped(c1, 3600), self.stamped(self.result("a"), 3599)]
+        self.assertEqual(self.made(prompt(), *old), 0, "stari PR ne pokreće pitanje")
+        fresh = [self.stamped(c1, 20), self.stamped(self.result("a"), 10)]
+        self.assertEqual(self.made(prompt(), *fresh), 1, "onaj od prije par sekundi da")
+
+    def test_the_result_that_comes_later_is_counted_too(self):
+        path = self.write([prompt(), self.use_id("a", "Bash", command="gh pr create")])
+        self.assertEqual(w.file_doing(path)[2], 0)
+        with open(path, "a") as f:
+            f.write(self.result("a") + "\n")
+        self.assertEqual(w.file_doing(path)[2], 1)
+        self.assertEqual(w.file_doing(path)[2], 1, "jednom")
+
+    def test_a_session_job_carries_the_sign_and_the_steps(self):
+        sid, cwd = U1, "/home/damir/Projekti/x"
+        tx = self.write([prompt(), plan(("A", "in_progress"), ("B", "pending")), use("Edit", file_path="/a")])
+        with mock.patch.object(w, "transcript", lambda d: tx):
+            job = w.session_job({"cwd": cwd, "sessionId": sid, "name": "x"}, 123, False, "cc:" + sid, 1)
+        self.assertEqual((job["doing"], job["steps"]), ("write", {"n": 1, "of": 2, "text": "A"}))
 
 
 class Transcript(unittest.TestCase):

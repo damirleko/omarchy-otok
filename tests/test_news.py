@@ -580,6 +580,97 @@ class Checks(unittest.TestCase):
         self.assertNotIn(URL[:-1] + "8", c.told)
 
 
+class NewPr(unittest.TestCase):
+    """Otok 1.71.0: a pull request that Damir opened just now is told once, at once; Karlo's and old ones never."""
+
+    def pr(self, check="", oid="a", created=NOW - 60, url=URL, **kw):
+        return dict({"url": url, "number": int(url.rsplit("/", 1)[1]), "text": "Gumb", "oid": oid, "check": check, "updated": created, "created": created, "author": ""}, **kw)
+
+    def kinds(self, ev):
+        return [e["job"]["kind"] for e in ev]
+
+    def test_a_new_pr_is_told_once(self):
+        c = n.Checks(None)
+        c.update([], NOW)
+        rows, ev = c.update([self.pr()], NOW)
+        self.assertEqual(self.kinds(ev), ["prnew"])
+        self.assertEqual(rows, [])
+        job = ev[0]["job"]
+        self.assertEqual((ev[0]["k"], job["title"], job["text"], job["url"], job["app"]), ("pr", "PR #7 otvoren", "Gumb", URL, "news"))
+        self.assertEqual(c.update([self.pr()], NOW + 30)[1], [])
+        self.assertEqual(c.update([self.pr()], NOW + 600)[1], [], "ni kasnije")
+
+    def test_the_news_says_when_the_pull_request_was_made_so_a_late_card_can_drop_it(self):
+        c = n.Checks(None)
+        c.update([], NOW)
+        job = c.update([self.pr(created=NOW - 120)], NOW)[1][0]["job"]
+        self.assertEqual(job["made"], (NOW - 120) * 1000)
+
+    def test_the_first_reading_ever_tells_nothing(self):
+        c = n.Checks(None)
+        self.assertEqual(c.update([self.pr()], NOW), ([], []))
+        self.assertEqual(c.update([self.pr()], NOW + 30)[1], [], "ni u idućem čitanju")
+
+    def test_one_older_than_an_hour_is_not_news(self):
+        c = n.Checks(None)
+        c.update([], NOW)
+        self.assertEqual(c.update([self.pr(created=NOW - 3601)], NOW)[1], [])
+        c = n.Checks(None)
+        c.update([], NOW)
+        self.assertEqual(self.kinds(c.update([self.pr(created=NOW - 3599)], NOW)[1]), ["prnew"])
+        c = n.Checks(None)
+        c.update([], NOW)
+        self.assertEqual(c.update([{k: v for k, v in self.pr().items() if k != "created"}], NOW)[1], [], "bez vremena nastanka ne javlja")
+
+    def test_a_pr_that_is_already_known_is_not_new(self):
+        c = n.Checks({URL: {"oid": "a", "check": "", "seen": True}})
+        self.assertEqual(c.update([self.pr()], NOW)[1], [])
+
+    def test_karlos_is_never_told(self):
+        c = n.Checks(None)
+        c.update([], NOW)
+        self.assertEqual(c.update([self.pr(author="karlocicko")], NOW)[1], [])
+
+    def test_a_draft_is_told(self):
+        c = n.Checks(None)
+        c.update([], NOW)
+        self.assertEqual(self.kinds(c.update([self.pr(draft=True)], NOW)[1]), ["prnew"])
+
+    def test_the_result_in_the_same_reading_is_not_lost_nor_doubled(self):
+        c = n.Checks(None)
+        c.update([], NOW)
+        _, ev = c.update([self.pr("fail")], NOW)
+        self.assertEqual(self.kinds(ev), ["prnew", "prfail"])
+        keys = [e["job"]["key"] for e in ev]
+        self.assertEqual(len(set(keys)), 2, "različiti ključevi: red čekanja čuva samo najnoviji po ključu")
+        self.assertEqual(keys[1], "pr:" + URL, "ključ rezultata je kao prije")
+        self.assertEqual(c.update([self.pr("fail")], NOW + 30)[1], [])
+
+    def test_two_new_ones_are_two_events(self):
+        c = n.Checks(None)
+        c.update([], NOW)
+        other = URL[:-1] + "9"
+        _, ev = c.update([self.pr(), self.pr(url=other)], NOW)
+        self.assertEqual(sorted(e["job"]["url"] for e in ev), sorted([URL, other]))
+
+    def test_github_tells_when_it_was_made(self):
+        self.assertIn("createdAt", n.QUERY)
+        node = {"number": 3, "title": "x", "url": URL, "updatedAt": iso(NOW), "createdAt": iso(NOW - 120), "isDraft": False,
+                "commits": {"nodes": [{"commit": {"oid": "a", "statusCheckRollup": None}}]}}
+        answer = json.dumps({"data": {"search": {"nodes": [node]}}})
+        with mock.patch.object(n.shutil, "which", return_value="/usr/bin/gh"), \
+             mock.patch.object(n.subprocess, "run", return_value=mock.Mock(stdout=answer, returncode=0)):
+            prs = n.fetch_prs()
+        self.assertEqual(int(prs[0]["created"]), int(NOW - 120))
+
+    def test_the_new_pr_is_not_in_the_list_of_checks(self):
+        c = n.Checks(None)
+        c.update([], NOW)
+        rows, _ = c.update([self.pr("")], NOW)
+        self.assertEqual(rows, [])
+        self.assertEqual([r["kind"] for r in n.open_rows([self.pr("")])], ["pr"])
+
+
 class Poke(unittest.TestCase):
     """The overview opened: GitHub is asked now, not up to two minutes later."""
 
@@ -614,6 +705,83 @@ class Poke(unittest.TestCase):
             finally:
                 p.stdin.close()
                 p.wait(5)
+
+
+class PokeNew(unittest.TestCase):
+    """A Claude opened a pull request (watch.py says so): GitHub is asked at once, also while a question is on its way."""
+
+    def start(self, d, sleep):
+        gh, log = os.path.join(d, "gh"), os.path.join(d, "calls")
+        with open(gh, "w") as f:
+            f.write('#!/bin/sh\necho x >> "%s"\nsleep %s\necho \'{"data":{"search":{"nodes":[]}}}\'\n' % (log, sleep))
+        os.chmod(gh, 0o755)
+        p = subprocess.Popen([sys.executable, "-B", n.__file__], stdin=subprocess.PIPE, stdout=subprocess.DEVNULL,
+                             env=dict(os.environ, HOME=d, PATH=d + ":" + os.environ["PATH"]))
+        calls = lambda: os.path.getsize(log) // 2 if os.path.exists(log) else 0
+
+        def until(count, wait=8):
+            end = time.monotonic() + wait
+            while calls() < count and time.monotonic() < end:
+                time.sleep(0.05)
+            return calls()
+        return p, calls, until
+
+    def test_it_asks_at_once_not_after_the_fifteen_seconds(self):
+        with tempfile.TemporaryDirectory() as d:
+            p, calls, until = self.start(d, 0)
+            try:
+                self.assertEqual(until(1), 1)
+                time.sleep(2.5)
+                p.stdin.write(b"poke new\n")
+                p.stdin.flush()
+                self.assertEqual(until(2, 6), 2, "FRESH (15 s) ne odgađa pitanje")
+            finally:
+                p.stdin.close()
+                p.wait(5)
+
+    def test_a_question_on_its_way_is_asked_again_when_it_comes_back(self):
+        with tempfile.TemporaryDirectory() as d:
+            p, calls, until = self.start(d, 3)
+            try:
+                self.assertEqual(until(1), 1)
+                time.sleep(0.5)
+                p.stdin.write(b"poke new\n")  # the answer on its way was asked before the pull request was made
+                p.stdin.flush()
+                self.assertEqual(until(2, 9), 2, "pita se ponovno čim stigne odgovor, ne za 2 minute")
+            finally:
+                p.stdin.close()
+                p.wait(5)
+
+    def test_when_github_does_not_show_the_new_pull_request_yet_it_is_asked_again_soon(self):
+        with tempfile.TemporaryDirectory() as d:
+            p, calls, until = self.start(d, 0)
+            try:
+                self.assertEqual(until(1), 1)
+                time.sleep(1)
+                p.stdin.write(b"poke new\n")
+                p.stdin.flush()
+                self.assertEqual(until(2, 6), 2)
+                self.assertEqual(until(3, 14), 3, "prvi odgovor nema novog PR-a: pita se opet za oko 10 s, ne za 120")
+            finally:
+                p.stdin.close()
+                p.wait(5)
+
+    def test_the_chase_is_two_questions_whatever_the_first_found(self):
+        # the loop of main(): found only says there was news, the chase is for the pull request that GitHub may not show yet
+        left, asked = n.CHASE, 0
+        for found in (True, False, True, True):  # whatever the answers said
+            wait, left = n.chase_step(left)
+            asked += wait is not None
+        self.assertEqual(asked, 2)
+
+    def test_the_chase_ends(self):
+        left = n.CHASE
+        steps = []
+        while left:
+            wait, left = n.chase_step(left)
+            steps.append(wait)
+        self.assertEqual(steps, [10, 30], "kroz oko 10 s pa kroz 30 s, zatim uobičajeno")
+        self.assertEqual(n.chase_step(()), (None, ()), "bez beskonačnog ponavljanja")
 
 
 class Blind(unittest.TestCase):

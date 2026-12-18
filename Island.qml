@@ -126,7 +126,10 @@ PanelWindow {
       if (listed) l = otok.listRows()
       else if (before || noting) l = []
       else if (s.k === "alert") l = otok.askRows({ big: true })
-      else if (s.k === "limit" || s.k === "pr") l = s.jobs.map(function(j) { return { kind: j.kind, jobs: [j] } })
+      else if (s.k === "limit" || s.k === "pr") {
+        l = s.jobs.map(function(j) { return { kind: j.kind, jobs: [j], big: j.kind === "prnew" } })  // a new pull request has its button
+        l = l.filter(function(r) { return r.kind === "prfail" }).concat(l.filter(function(r) { return r.kind !== "prfail" }))  // a failure leads, and the card is red
+      }
       else l = [{ kind: s.k, jobs: s.jobs }]
       l.forEach(identify)
       var most = listed ? 8 : 3, every = l
@@ -559,7 +562,6 @@ PanelWindow {
     text: win.hintText
     lines: Math.max(1, Math.min(10, Math.floor(room / Style.space(19))))
     maxWidth: pill.width
-    ink: win.otok.filledInk
     x: pill.x
     y: pill.y + pill.height + Style.space(4)
   }

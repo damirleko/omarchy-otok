@@ -33,6 +33,8 @@ KNOWN = {
 DAYS = ("pon", "uto", "sri", "čet", "pet", "sub", "ned")
 SLOW, FAST, OFFLINE, STEADY, OLD = 120, 30, 300, 25, 14 * 86400
 FRESH = 15  # s; what GitHub said this recently is not asked again when the overview opens
+CHASE = (10, 30)  # s; GitHub's search may not show a pull request at once: asked again after these, then as usual (1.71.0)
+NEW_PR = 3600  # s; a pull request of Damir's that was made this recently, and is not known, is news (1.71.0)
 STALE = 600  # s; a refresh that failed once is not worth a mark
 GONE = 86400  # s; a plain provider limit not refreshed for a day is not shown
 # Otok 1.67.0: when the island counts a source as blind (it tells the time the source began to fail; the island waits this many seconds).
@@ -46,7 +48,7 @@ OTHERS = "is:pr is:open author:karlocicko repo:karlocicko/horvind-admin"
 QUERY = """query{search(query:"is:pr is:open author:@me sort:updated-desc",type:ISSUE,first:20){...prs}
 others:search(query:"%s sort:updated-desc",type:ISSUE,first:20){...prs}}
 fragment prs on SearchResultItemConnection{nodes{... on PullRequest{
-number title url updatedAt isDraft author{login} commits(last:1){nodes{commit{oid statusCheckRollup{state}}}}}}}""" % OTHERS
+number title url createdAt updatedAt isDraft author{login} commits(last:1){nodes{commit{oid statusCheckRollup{state}}}}}}}""" % OTHERS
 KINDS = {"SUCCESS": "ok", "FAILURE": "fail", "ERROR": "fail", "PENDING": "wait", "EXPECTED": "wait"}
 
 
@@ -451,7 +453,7 @@ def fetch_prs():
             kind = KINDS.get((commit.get("statusCheckRollup") or {}).get("state"), "")  # "" right after a push
             if re.fullmatch(URL, str(n.get("url"))):
                 out.append({"url": n["url"], "number": int(n["number"]), "text": clip(n.get("title")), "oid": str(commit.get("oid")),
-                            "check": kind, "draft": n.get("isDraft") is True, "updated": epoch(n.get("updatedAt")),
+                            "check": kind, "draft": n.get("isDraft") is True, "updated": epoch(n.get("updatedAt")), "created": epoch(n.get("createdAt")),
                             "author": "" if own else clip((n.get("author") or {}).get("login") or "?", 40)})
         return sorted(out, key=lambda p: -p["updated"])
     except Exception:
@@ -472,6 +474,9 @@ class Checks:
         told, rows, events = {u: t for u, t in old.items() if u not in listed}, [], []
         for p in prs:
             url, check = p["url"], p["check"]
+            # Made just now by Damir (or by a Claude for him), and not seen before: told once, and before its checks, if they too are in this reading.
+            if not first and url not in old and now - p.get("created", 0) < NEW_PR:
+                events.append({"k": "pr", "job": self.job(p, "prnew")})
             t = dict(old.get(url) or {})
             if t.get("oid") != p["oid"]:
                 t = {"oid": p["oid"], "check": ""}
@@ -510,9 +515,10 @@ class Checks:
         return any(self.told.get(u, {}).get("check") != "ok" for u in self.good) if self.told else False
 
     def job(self, p, kind):
-        title = "PR #%d" % p["number"]
-        return {"key": "pr:" + p["url"], "app": "news", "kind": kind, "url": p["url"], "title": title, "text": p["text"],
-                "critical": kind == "prfail", "since": int(self.since.get(p["url"], 0) * 1000)}
+        title = "PR #%d" % p["number"] + (" otvoren" if kind == "prnew" else "")
+        # Its own key: in the queue of the island the newest of a key is kept, and the result must not swallow the news of the pull request (nor the news the result).
+        return {"key": ("prnew:" if kind == "prnew" else "pr:") + p["url"], "app": "news", "kind": kind, "url": p["url"], "title": title, "text": p["text"],
+                "critical": kind == "prfail", "since": int(self.since.get(p["url"], 0) * 1000), "made": int(p.get("created", 0) * 1000)}
 
 
 def open_rows(prs):
@@ -521,6 +527,14 @@ def open_rows(prs):
     return [{"key": "pr:" + p["url"], "url": p["url"], "repo": repo_of(p["url"]), "text": p["text"],
              "kind": kinds.get(p["check"], "pr"), "draft": p.get("draft", False),
              "author": p.get("author", "")} for p in prs]
+
+
+def chase_step(left):
+    """After a pull request was made: (seconds until the next question, what is left of the chase). Whatever was found, both
+    questions are asked: a second pull request made meanwhile would wait for the usual 120 s."""
+    if not left:
+        return None, ()
+    return left[0], tuple(left[1:])
 
 
 def sooner(next_at, last, now):
@@ -606,7 +620,8 @@ def main():
     checks, files, stamps = Checks(prs_told), {}, {}
     rows, opened, shown, saved, buf = [], [], None, None, b""
     pool, asked, asked_at, next_at, offline = ThreadPoolExecutor(max_workers=1), None, 0, 0, 0
-    asleep = False  # the screen is locked: systemd is not asked
+    chase = ()
+    asleep, again = False, False  # the screen is locked: systemd is not asked; a pull request was made while GitHub was asked
     gh_since, renew, renew_at = 0, None, 0  # when GitHub began not to answer (s); what the renewal said, and when it was asked (monotonic)
     while True:
         if select.select([0], [], [], 2)[0]:
@@ -623,6 +638,13 @@ def main():
                     asleep = True
                 elif cmd == "wake" and asleep:
                     asleep, renew_at = False, 0  # asked at once
+                elif cmd == "poke" and arg == "new":
+                    chase = CHASE
+                    # A Claude made a pull request (1.71.0): ask now, whatever was asked a moment ago; one on its way is asked again when it is back.
+                    if asked is None:
+                        next_at = 0
+                    else:
+                        again = True
                 elif cmd == "poke" and asked is None:
                     next_at = sooner(next_at, asked_at, time.monotonic())
                 elif cmd == "mode" and arg in ("left", "used"):
@@ -652,6 +674,12 @@ def main():
                     rows = [r for r in rows if r["kind"] != "prwait"]
                     opened = [dict(r, kind="pr") if r["kind"] == "prwait" else r for r in opened]
             next_at = time.monotonic() + (FAST if prs is None and offline < 2 else OFFLINE if prs is None else FAST if checks.since or checks.unsure() else SLOW)
+            if again:
+                next_at, again = 0, False
+            elif prs is not None and chase:
+                wait, chase = chase_step(chase)
+                if wait is not None:
+                    next_at = min(next_at, time.monotonic() + wait)
         state = json.dumps([told, checks.told, forecast.state()])
         if state != saved:
             save(told, checks.told, forecast.state())

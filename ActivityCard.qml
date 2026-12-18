@@ -8,13 +8,16 @@ import qs.Commons as Commons
 // is drawn from the colors of the cover or of the face, only from three by two points of it, so no detail of it shows.
 // A line at the bottom: full where the end is known (the song, a reminder), else a light that goes along the edge.
 // The card is tied to its activity (`act`): new data changes what it says, not the card. What ended while the row stood
-// still keeps what it said, without the buttons (they would do nothing).
+// still keeps what it said, without the buttons (they would do nothing). An agent that is Claude has on the right the sign of what
+// it does now (writes, a command, looks, tests) and, when its plan has steps, "3 / 6", and the line under the words is divided
+// by the steps (1.71.0; watch.py reads both from its transcript, never what is in a command or a file).
 ClippingRectangle {
   id: card
   required property var view
   required property var otok
   required property var act
   property real go: 0.5  // where the light is, 0 to 1 (one clock for all the cards, see ActivityStrip)
+  readonly property int cutMost: 12  // a plan of more steps is one filled line, not pieces
   readonly property bool narrow: width < Style.space(330)
   readonly property bool light: view.lightTheme
   readonly property color text1: Commons.Color.popups.text
@@ -31,6 +34,15 @@ ClippingRectangle {
 
   // A very long title would push the time out of the bubble (6 lines): its end is cut.
   function tipTitle(t) { return t.length > 110 ? t.slice(0, 109) + "\u2026" : t }
+  // What an agent does, as a sign: the glyph and its color (on a light theme darker, through otok.ink).
+  readonly property var marks: ({
+    write: { glyph: "\u{F03EB}", tint: "#E3B341" }, run: { glyph: "\u{F018D}", tint: "#58A6FF" },
+    read: { glyph: "\u{F0349}", tint: "#BC8CFF" }, test: { glyph: "\u{F0093}", tint: "#3FB950" } })
+  function stepsOf(j) {
+    var t = j.steps
+    return t && typeof t.n === "number" && typeof t.of === "number" && t.of > 1 && t.n >= 1 && t.n <= t.of ? t : null
+  }
+  function stepTip(t) { return t ? "Korak " + t.n + " od " + t.of + (t.text ? ": " + String(t.text) : "") : "" }
   function pictureOf(j) { return j.avatar ? Qt.resolvedUrl("assets/" + j.avatar + ".png") : view.doneIcon(j) }
   // What the card says now, as plain values; `held` is the last of them, for a card whose activity is over.
   readonly property var fresh: !going || (act.kind === "rec" && !(otok.film.rec > 0)) ? null : act.kind === "music" ? ({
@@ -41,14 +53,15 @@ ClippingRectangle {
     : act.kind === "agent" ? ({
       title: job.name || "", datum: job.text || "", art: "", who: pictureOf(job), avatar: job.avatar || "", worker: job.worker === true,
       icon: view.doneIcon(job), track: -1, paused: false, busy: true, long: otok.now - job.since > otok.longMs, hue: Commons.Color.accent, job: job,
-      tip: [otok.duration(Math.max(0, otok.now - job.since)), job.said].filter(Boolean).join(" · ") })
+      doing: marks[job.doing] ? job.doing : "", steps: stepsOf(job),
+      tip: [stepTip(stepsOf(job)), otok.duration(Math.max(0, otok.now - job.since)), job.said].filter(Boolean).join(" · ") })
     : act.kind === "rec" ? ({
       title: otok.film.recTime, datum: "", art: "", who: "", track: -1, paused: false, busy: true, long: false, hue: Commons.Color.urgent, tip: "" })
     : ({
       title: rem.label || "", datum: Qt.formatTime(new Date(rem.at), "HH:mm"), art: "", who: "", track: otok.film.part(rem) / 100, paused: false,
       busy: false, long: false, hue: Commons.Color.accent,
       tip: (rem.label || "") + (otok.film.until ? "\nza " + otok.film.until(rem) : "") })
-  property var held: ({ title: "", datum: "", art: "", who: "", track: -1, paused: false, busy: false, long: false, hue: Commons.Color.accent, tip: "" })
+  property var held: ({ title: "", datum: "", art: "", who: "", track: -1, paused: false, busy: false, long: false, hue: Commons.Color.accent, doing: "", steps: null, tip: "" })
   onFreshChanged: if (fresh) held = fresh
   Component.onCompleted: if (fresh) held = fresh
   readonly property var d: fresh || held
@@ -116,8 +129,17 @@ ClippingRectangle {
   }
   Row {
     id: ends
+    objectName: "cardEnds"
     anchors { right: parent.right; rightMargin: Style.space(14); verticalCenter: parent.verticalCenter }
     spacing: Style.space(card.narrow ? 14 : 22)
+    Plain { objectName: "cardStepsText"; visible: !card.ended && card.act.kind === "agent" && !!card.d.steps; anchors.verticalCenter: parent.verticalCenter; elide: Text.ElideNone; font.pixelSize: Style.font.bodySmall; font.bold: true; color: card.otok.dim(0.85); text: card.d.steps ? card.d.steps.n + " / " + card.d.steps.of : "" }
+    // A box of its own size, so a new sign moves nothing.
+    Item {
+      visible: !card.ended && card.act.kind === "agent" && card.d.doing !== ""
+      anchors.verticalCenter: parent.verticalCenter
+      width: Style.space(20); height: width
+      Plain { objectName: "cardSign"; anchors.centerIn: parent; elide: Text.ElideNone; font.pixelSize: Style.font.title; color: card.d.doing !== "" ? card.otok.ink(Qt.color(card.marks[card.d.doing].tint)) : "transparent"; text: card.d.doing !== "" ? card.marks[card.d.doing].glyph : "" }
+    }
     MusicKey { objectName: "cardPrev"; visible: !card.ended && card.act.kind === "music"; anchors.verticalCenter: parent.verticalCenter; text: "\u{F04AE}"; can: !!card.player && card.player.canGoPrevious === true; onClicked: card.player.previous() }
     MusicKey { objectName: "cardPlay"; visible: !card.ended && card.act.kind === "music"; anchors.verticalCenter: parent.verticalCenter; text: card.player && card.player.isPlaying ? "\u{F03E4}" : "\u{F040A}"; can: !!card.player && card.player.canTogglePlaying === true; onClicked: card.player.togglePlaying() }
     MusicKey { objectName: "cardNext"; visible: !card.ended && card.act.kind === "music"; anchors.verticalCenter: parent.verticalCenter; text: "\u{F04AD}"; can: !!card.player && card.player.canGoNext === true; onClicked: card.player.next() }
@@ -137,11 +159,60 @@ ClippingRectangle {
       width: parent.width * Math.max(0, Math.min(1, card.d.track)); height: parent.height; radius: height / 2
       color: card.act.kind === "reminder" ? card.otok.ink(Commons.Color.accent) : Util.alpha(card.text1, card.d.paused ? 0.6 : 0.9)
     }
+    // With the steps of a plan: a part for each, the done ones full, the present one with the light, the rest faint.
+    Row {
+      objectName: "cardSteps"
+      visible: !card.ended && !!card.d.steps
+      anchors.fill: parent
+      spacing: Style.space(2)
+      Repeater {
+        model: card.d.steps && card.d.steps.of <= card.cutMost ? card.d.steps.of : 0
+        Rectangle {
+          id: part
+          required property int index
+          objectName: "cardStep"
+          readonly property string state: card.d.steps ? (index + 1 < card.d.steps.n ? "done" : index + 1 === card.d.steps.n ? "now" : "next") : "next"
+          width: (parent.width - parent.spacing * (parent.children.length - 2)) / Math.max(1, card.d.steps ? card.d.steps.of : 1)
+          height: parent.height
+          radius: height / 2
+          clip: true
+          color: state === "next" ? Util.alpha(card.text1, 0.14) : Util.alpha(piece.tone, state === "done" ? 0.9 : 0.45)
+          Rectangle {
+            objectName: part.state === "now" ? "cardStepLight" : ""
+            visible: part.state === "now"
+            width: parent.width * 0.6; height: parent.height
+            x: (parent.width + width) * card.go - width
+            gradient: Gradient {
+              orientation: Gradient.Horizontal
+              GradientStop { position: 0; color: Util.alpha(piece.tone, 0) }
+              GradientStop { position: 0.5; color: piece.tone }
+              GradientStop { position: 1; color: Util.alpha(piece.tone, 0) }
+            }
+          }
+        }
+      }
+    }
+    // Over cutMost steps the pieces would be dust: one line, filled as far as the plan is.
+    Rectangle {
+      objectName: "cardStepBar"
+      visible: !card.ended && !!card.d.steps && card.d.steps.of > card.cutMost
+      anchors.fill: parent
+      radius: height / 2
+      clip: true
+      color: Util.alpha(card.text1, 0.14)
+      Rectangle {
+        objectName: "cardStepFill"
+        width: card.d.steps ? parent.width * Math.min(1, card.d.steps.n / card.d.steps.of) : 0
+        height: parent.height
+        radius: height / 2
+        color: Util.alpha(piece.tone, 0.9)
+      }
+    }
     Rectangle {
       id: piece
       objectName: "cardLight"
       readonly property color tone: card.otok.ink(card.act.kind === "rec" ? Commons.Color.urgent : card.d.long ? Commons.Color.warning : Commons.Color.accent)
-      visible: card.d.busy && !card.ended
+      visible: card.d.busy && !card.ended && !card.d.steps
       width: parent.width * 0.6; height: parent.height
       x: (parent.width + width) * card.go - width
       gradient: Gradient {

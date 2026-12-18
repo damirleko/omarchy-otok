@@ -718,8 +718,8 @@ Item {
       view.destroy(); otok.destroy()
     }
 
-    // 7. A note: one line, the check without a circle, the date in the bubble.
-    function test_a_note_is_one_line_with_a_bare_check_and_the_date_in_the_bubble() {
+    // 7. A note: one line, the check without a circle, the date in the row (1.71.0; till then in a bubble).
+    function test_a_note_is_one_line_with_a_bare_check_and_the_date_in_the_row() {
       var jots = [{ id: "a", text: "kratko", at: "2025-12-13 22:40" }, { id: "b", text: "vrlo dugačka bilješka ".repeat(12), at: "2025-12-12 18:10" }]
       var otok = mockOtokComp.createObject(root, { jots: jots })
       otok.dayStart = new Date(2025, 11, 13).getTime()
@@ -736,17 +736,18 @@ Item {
       compare(tick.color.a, 0, "kvačica bez kruga")
       compare(tick.border.width, 0)
       verify(tick.width >= Style.space(24) && tick.height >= Style.space(24), "područje klika")
-      var tip = findByName(rows[0], "jotTip")
+      var tip = findByName(view, "jotTip")
       verify(!tip.visible)
       mouseMove(rows[0], 40, 10); mouseMove(rows[0], 43, 11)
-      wait(250)
-      verify(tip.visible)
-      compare(tip.text, "danas 22:40")
+      wait(450)
+      verify(!tip.visible, "kratka bilješka nema oblačić, datum je u retku (1.71.0)")
+      compare(findByName(rows[0], "jotWhen").text, "danas 22:40")
       mouseMove(view, view.width - 2, view.height - 2)
-      var long = findByName(rows[1], "jotTip")
+      var long = findByName(view, "jotTip")
       mouseMove(rows[1], 40, 10); mouseMove(rows[1], 43, 11)
-      wait(250)
-      verify(long.text.indexOf("jučer 18:10") === 0 && long.text.indexOf("vrlo dugačka") > 0, "dugu bilješku oblačić kaže cijelu")
+      wait(450)
+      verify(long.visible && long.text.indexOf("vrlo dugačka") === 0 && long.text.indexOf("jučer") < 0, "dugu bilješku oblačić kaže cijelu, bez datuma")
+      compare(findByName(rows[1], "jotWhen").text, "jučer 18:10")
       tick.clicked()
       compare(otok.ticked.length, 1)
       view.destroy(); otok.destroy()

@@ -669,6 +669,7 @@ Item {
   function take(snap) {
     queue(snap.events)
     root.active = (snap.active || []).slice(0, 50)
+    root.madePrs(root.active, snap.events || [])
     root.rawWait = (snap.wait || []).slice(-50)
     // The same words in a new reading are not a change: the rows of the overview and what Damir points at stay.
     var raw = JSON.stringify(snap.done || [])
@@ -683,6 +684,24 @@ Item {
     if (snap.activeTools !== undefined) root.demoTools = snap.activeTools
     else if (root.demo) root.demoTools = null
     root.applyWait()
+  }
+  // A Claude made a pull request (1.71.0; watch.py counts them in a turn, once the call is answered and did not fail): GitHub is
+  // asked at once, not at the next round, once for each. A session first seen with some counts too: asking is harmless.
+  property var madeSeen: ({})
+  property int prAsked: 0
+  function madePrs(active, events) {
+    var seen = Object.assign({}, madeSeen), asked = false
+    active.concat(events.filter(function(e) { return e.k === "done" }).map(function(e) { return e.job })).forEach(function(j) {
+      var made = Number(j.made) || 0
+      if (made > (seen[j.key] || 0)) asked = true
+      delete seen[j.key]
+      seen[j.key] = made  // what it is now, also when it goes back to 0; last in the order, so the 50 that are kept are the latest
+    })
+    // Kept also for the sessions that are away: one that comes back with the same count has made no new pull request.
+    madeSeen = Object.keys(seen).slice(-50).reduce(function(o, k) { o[k] = seen[k]; return o }, {})
+    if (!asked) return
+    prAsked++
+    if (!demo && news.running) news.write("poke new\n")
   }
   // As old as the newest in it, or what just came would be dropped as old with the rest.
   // A limit or a pull request that waited is said once, as it is now: the newest of each key.
@@ -747,7 +766,16 @@ Item {
     if (typingKey !== "" || keys) { if (held) leftField.stop(); else leftField.restart(); return }
     if (!shown) return
     if (held) pumpTimer.stop()
-    else { hold = looking || shown.k === "all" || shown.k === "live" ? Date.now() - since + (looking ? 600 : 1000) : Math.max(hold, Date.now() - since + 1000); pump() }
+    else { hold = leaveHold(); pump() }
+  }
+  // How long what the mouse left stays (1.71.0, Damir: "kad maknem miš prebrzo se makne"): the overview and what a click
+  // opened 3 s (a list: at least), the small card that the mouse only passed over 1.5 s, the rest of the cards as before.
+  function leaveHold() {
+    var age = Date.now() - since
+    if (looking) return age + 1500
+    if (shown.k === "all" || shown.k === "live") return age + 3000
+    if (shown.k === "list") return Math.max(hold, age + 3000)
+    return Math.max(hold, age + 1000)
   }
 
   Timer { id: pumpTimer; onTriggered: root.pump() }
@@ -797,6 +825,11 @@ Item {
       var fresh = p.note.jobs.filter(function(g) { return g.sum || N.isSticky(g) || now - g.notes[0].at < 60000 })
       p.note.jobs.filter(function(g) { return fresh.indexOf(g) < 0 }).forEach(function(g) { quietLet(g.notes) })
       if (fresh.length) p.note = { jobs: fresh, at: p.note.at }; else delete p.note
+    }
+    // A new pull request that waited over an hour (Ne ometaj, the lock) is no news any more; its result stays as it is.
+    if (p.pr) {
+      var newer = p.pr.jobs.filter(function(j) { return j.kind !== "prnew" || !(j.made > 0) || now - j.made < 3600000 })
+      if (newer.length) p.pr = { jobs: newer, at: p.pr.at }; else delete p.pr
     }
     pending = p
     if (calendar && !shown) { if (p.start || p.done || p.note || p.urgent) later(1000); return }
