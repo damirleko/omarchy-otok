@@ -971,20 +971,20 @@ Item {
       svc.destroy()
     }
 
-    function test_14_overview_part_shows_five_groups_and_scrolls_the_rest() {
+    // 1.69.0: the notifications are rows of the one line of the day (no pile, the count is in the bubble); the part is "Danas".
+    function test_14_overview_timeline_shows_eight_groups_and_scrolls_the_rest() {
       var box = notesComp.createObject(root, { demo: true })
-      ;["Iva", "Ana", "Meet", "Sustav", "Luka", "Petra", "Marko", "Marko"].forEach(function(s) { box.receive(fake({ summary: s })) })
+      ;["Iva", "Ana", "Meet", "Sustav", "Luka", "Petra", "Ivo", "Eva", "Tea", "Marko", "Marko"].forEach(function(s) { box.receive(fake({ summary: s })) })
       var otok = mockOtokComp.createObject(root, { notes: box })
       var view = overviewComp.createObject(root, { otok: otok })
-      var part = findByName(view, "notesPart")
+      var part = findByName(view, "timelinePart")
       verify(part.visible)
-      verify(!findByName(view, "notesCount"), "bez ukupnog broja (Damir 17.12.2026.)")
-      var list = findByName(view, "notesList")
+      var list = findByName(view, "timelineList")
       var entries = findAllByName(list, "noteEntry")
-      compare(entries.length, 7, "ostali skrolom, bez retka Još")
-      var five = 0
-      for (var i = 0; i < 5; i++) five += entries[i].height
-      compare(list.height, five, "vidi se 5 redaka")
+      compare(entries.length, 10, "skupina je jedan redak; ostali skrolom, bez retka Još")
+      var eight = 0
+      for (var i = 0; i < 8; i++) eight += entries[i].height
+      compare(list.height, eight, "vidi se 8 redaka")
       verify(list.contentHeight > list.height)
       for (var w = 0; w < 10; w++) mouseWheel(list, list.width / 2, list.height / 2, 0, -120)
       verify(list.contentY > 0)
@@ -994,29 +994,25 @@ Item {
       // The list clips at its top: the tip of the upper rows opens below, of the lower ones above.
       var crosses = findAllByName(list, "noteForget")
       verify(crosses[0].tipBelow)
-      verify(!crosses[4].tipBelow)
+      verify(!crosses[7].tipBelow)
       verify(list.clip)
-      // Damir 17.12.2026. (skica C): a group is a pile, its edges peek out under the row; no "· 2" in the words.
+      // A group is one row, no pile and no number in the words (the count is in the bubble, test_48).
       verify(!findByName(view, "noteMany"), "bez broja u tekstu")
-      var piled = entries.filter(function(e) { return findAllByName(e, "noteEdge").length > 0 })
-      compare(piled.length, 1, "samo Markova skupina je hrpa")
-      compare(findAllByName(piled[0], "noteEdge").length, 1, "dvije obavijesti: jedan rub")
-      verify(piled[0].height > piled[0].cardHeight, "rub viri ispod kartice")
-      // Fewer than five: only those that are there, no empty rows.
+      compare(findAllByName(view, "noteEdge").length, 0, "nema hrpe")
+      // Fewer than eight: only those that are there, no empty rows.
       box.clear()
       ;["Iva", "Ana"].forEach(function(s) { box.receive(fake({ summary: s })) })
       wait(20)
       var two = findAllByName(list, "noteEntry")
       compare(two.length, 2)
       compare(list.height, two[0].height + two[1].height)
-      // With one group all is in view: nothing clips, so the tip below is whole.
       box.clear()
       box.receive(fake({ summary: "Sama" }))
       wait(20)
       compare(findAllByName(list, "noteEntry").length, 1)
       verify(!list.clip)
       box.clear()
-      verify(!part.visible, "prazan dio se ne pokazuje")
+      verify(!part.visible, "prazna crta se ne pokazuje")
       view.destroy(); box.destroy()
     }
 
@@ -1062,44 +1058,45 @@ Item {
       island.destroy(); svc.destroy()
     }
 
-    // Damir 17.12.2026.: sat obavijesti nije u retku nego u oblačiću na miš; nad × govori samo ×.
-    function test_48_time_of_a_notification_is_in_the_bubble() {
+    // 1.69.0 (replaces the 17.12.2026. test of the pile): the time is the head of the row, the bubble says what the row does not
+    // (the body and how many there are); a group of many is ONE row without edges; over × speaks only ×.
+    function test_48_a_notification_row_says_the_body_and_the_count_in_the_bubble() {
       var box = notesComp.createObject(root, { demo: true })
-      ;["Iva", "Ana", "Meet", "Sustav", "Luka", "Petra"].forEach(function(s) { box.receive(fake({ summary: s })) })
+      ;["Iva", "Ana", "Meet", "Sustav", "Luka", "Petra"].forEach(function(s) { box.receive(fake({ summary: s, body: "Tijelo " + s })) })
       var otok = mockOtokComp.createObject(root, { notes: box })
       var view = overviewComp.createObject(root, { otok: otok })
       wait(20)
-      var list = findByName(view, "notesList"), row = findAllByName(list, "noteEntry")[1]
-      var time = Qt.formatTime(new Date(row.newest.at), "HH:mm")
-      var texts = function(item, out) {
-        if (item.visible && item.font !== undefined && item.text !== undefined) out.push(String(item.text))
-        for (var k = 0; k < item.children.length; k++) texts(item.children[k], out)
-        return out
-      }
-      verify(texts(list, []).every(function(t) { return !/^\d\d:\d\d$/.test(t) }), "nijedan redak ne piše sat")
+      var list = findByName(view, "timelineList"), row = findAllByName(list, "noteEntry")[1]
+      compare(row.timeText, Qt.formatTime(new Date(row.newest.at), "HH:mm"), "sat je glava retka")
       var tip = findByName(view, "rowTip")
       verify(!tip.visible)
       mouseMove(row, 100, 10); mouseMove(row, 103, 11)
       wait(250)
       verify(tip.visible)
-      compare(tip.text, time)
-      // A pile of three or more shows two edges, and its bubble says how many.
-      ;["Ana", "Ana", "Ana", "Ana"].forEach(function(n) { box.receive(fake({ summary: n })) })
+      compare(tip.text, "Tijelo " + row.newest.summary, "jedna obavijest: samo tijelo")
+      // Five of one sender are ONE row, no edges; its bubble says the body and how many.
+      ;["Ana", "Ana", "Ana", "Ana"].forEach(function(n) { box.receive(fake({ summary: n, body: "Opet" })) })
       wait(50)
-      var pile = findAllByName(list, "noteEntry").filter(function(e) { return e.newest.summary === "Ana" })[0]
-      compare(findAllByName(pile, "noteEdge").length, 2, "najviše dva ruba")
+      var rows = findAllByName(list, "noteEntry").filter(function(e) { return e.newest.summary === "Ana" })
+      compare(rows.length, 1, "skupina je jedan redak")
+      var pile = rows[0]
+      compare(findAllByName(pile, "noteEdge").length, 0, "nema hrpe")
       mouseMove(pile, 100, 10); mouseMove(pile, 103, 11)
       wait(250)
-      compare(tip.text, pile.when + " · 5 obavijesti")
-      row = findAllByName(list, "noteEntry").filter(function(e) { return e.modelData.notes.length === 1 })[0]
-      mouseMove(row, 100, 10); mouseMove(row, 103, 11)
-      wait(250)
-      compare(tip.text, row.when, "jedna obavijest: samo sat")
+      compare(tip.text, "Opet · 5 obavijesti")
+      row = findAllByName(list, "noteEntry").filter(function(e) { return e.group.notes.length === 1 })[0]
       var cross = findByName(row, "noteForget"), at = cross.mapToItem(row, cross.width / 2, cross.height / 2)
       mouseMove(row, at.x, at.y); mouseMove(row, at.x + 1, at.y)
       wait(250)
       verify(cross.enabled && cross.opacity === 1, "× je tu")
-      verify(!tip.visible, "nad × nema sata")
+      verify(!tip.visible, "nad × nema oblačića retka")
+      mouseMove(row, 100, 10); mouseMove(row, 103, 11)
+      wait(250)
+      verify(tip.visible)
+      ;["Ivo", "Eva", "Tea", "Maja"].forEach(function(n) { box.receive(fake({ summary: n })) })
+      wait(50)
+      verify(list.contentHeight > list.height, "ima što skrolati")
+      row = findAllByName(list, "noteEntry").filter(function(e) { return e.group.notes.length === 1 })[0]
       mouseMove(row, 100, 10); mouseMove(row, 103, 11)
       wait(250)
       verify(tip.visible)
@@ -1164,7 +1161,7 @@ Item {
       compare(findAllByName(view, "noteEntry").length, 1, "nepoznata Claude sesija ostaje")
       otok.claudeNames = ["Popravi gumb"]
       compare(findAllByName(view, "noteEntry").length, 0)
-      verify(!findByName(view, "notesPart").visible, "bez vidljivih odjeljak nestaje")
+      verify(!findByName(view, "timelinePart").visible, "bez vidljivih crta nestaje")
       // Obriši sve briše i skrivene.
       otok.claudeNames = []
       box.receive(fake({ appName: "Signal", summary: "Marko" }))
@@ -1235,7 +1232,7 @@ Item {
       return { active: [], wait: [], done: extra ? extra(jobs) : jobs, tools: { installed: {}, orcaUp: true } }
     }
     function hoverDone(view, i) {
-      var rows = findAllByName(findByName(view, "doneList"), "doneJob")
+      var rows = findAllByName(findByName(view, "timelineList"), "doneJob")
       mouseMove(rows[i], 200, 10); mouseMove(rows[i], 203, 11)
       wait(250)
     }
@@ -1280,7 +1277,7 @@ Item {
         return [top].concat(jobs)
       }))
       wait(300)
-      var rows = findAllByName(findByName(view, "doneList"), "doneJob")
+      var rows = findAllByName(findByName(view, "timelineList"), "doneJob")
       compare(rows.length, 3)
       verify(tip.visible, "oblačić je odmah opet na poslu pod mišem")
       compare(tip.text, "1 s · Treći kaže")

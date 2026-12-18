@@ -13,6 +13,9 @@ ListModel {
   property bool moving: false
   // A ListModel holds no child objects, so its timer is made in code.
   property Timer still: null
+  // Said before and after the rows are made to fit the new list, so a view that scrolls can keep what is seen in its place.
+  signal aboutToSync()
+  signal synced()
   onSourceChanged: sync()
   Component.onCompleted: {
     still = Qt.createQmlObject("import QtQuick; Timer { interval: 250 }", model, "KeyedModel")
@@ -22,6 +25,7 @@ ListModel {
   }
   function row(id) { return (source || []).find(function(r) { return r.id === id }) || known[id] || null }
   function sync() {
+    aboutToSync()
     var had = count > 0, list = source || [], ids = list.map(function(r) { return r.id }), changed = false
     for (var i = count - 1; i >= 0; i--) if (ids.indexOf(get(i).rid) < 0) { remove(i); changed = moving = true }
     var next = {}
@@ -34,5 +38,6 @@ ListModel {
       else if (at !== j) { moving = true; move(at, j, 1); changed = true }
     }
     if (moving && still) still.restart()
+    synced()
   }
 }

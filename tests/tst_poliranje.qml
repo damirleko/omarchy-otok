@@ -211,6 +211,8 @@ Item {
       return svc
     }
 
+    // 1.69.0: the "roomy" rule (done jobs moved between the columns by how many workers there were) is gone: the line of
+    // the day is always on the right. What is left to guard: who is first (no rule above it) in each column.
     function test_1_amp_hides_when_idle_and_first_rules() {
       var otok = mockOtokComp.createObject(root, {
         limits: makeLimits(),
@@ -219,76 +221,72 @@ Item {
       var view = overviewComp.createObject(root, { otok: otok })
       wait(20)
 
-      // Idle Amp + limits only -> ampPart hidden, roomy true, doneToday on left, limitsPart is first (no top rule)
+      // Idle Amp + limits + one job -> ampPart hidden, the line of the day is first on the right, the limits have a rule
       verify(!view.hasAmp)
-      verify(view.hasRight)
-      verify(view.roomy)
       var ampPart = findByName(view, "ampPart")
       var prsPart = findByName(view, "prsPart")
       var limitsPart = findByName(view, "limitsPart")
-      var peopleDone = findByName(view, "peopleDone")
-      var factsDone = findByName(view, "factsDone")
+      var timelinePart = findByName(view, "timelinePart")
       verify(ampPart && !ampPart.visible)
       verify(prsPart && !prsPart.visible)
       verify(limitsPart && limitsPart.visible)
-      verify(limitsPart.first)
-      verify(!findByName(limitsPart, "partRule").visible)
-      verify(peopleDone.active && peopleDone.item !== null)
-      verify(!peopleDone.item.first)
-      verify(!factsDone.active)
+      verify(timelinePart && timelinePart.visible)
+      verify(timelinePart.first)
+      verify(!findByName(timelinePart, "partRule").visible)
+      verify(!limitsPart.first)
+      verify(findByName(limitsPart, "partRule").visible)
+      var jotPart = findByName(view, "jotPart")
+      verify(jotPart.first, "bez PR-ova Zapiši je prvi na lijevoj strani")
 
-      // Add open PR -> it stands on the left under Zapiši (not first, with a rule); the right side is unchanged
+      // Add an open PR -> it stands on the left ABOVE Zapiši (first, no rule); Zapiši gets the rule; the right is unchanged
       otok.openPrs = makePrs()
       wait(10)
       verify(prsPart.visible)
-      verify(!prsPart.first)
-      verify(findByName(prsPart, "partRule").visible)
+      verify(prsPart.first)
+      verify(!findByName(prsPart, "partRule").visible)
+      verify(!jotPart.first)
+      verify(findByName(jotPart, "partRule").visible)
       wait(30)
-      var jotPos = findByName(view, "jotPart").mapToItem(view, 0, 0)
+      var jotPos = jotPart.mapToItem(view, 0, 0)
       var prsPos = prsPart.mapToItem(view, 0, 0)
       compare(prsPos.x, jotPos.x)  // the same column as Zapiši
-      verify(prsPos.y > jotPos.y)
+      verify(prsPos.y < jotPos.y)
       verify(prsPos.x < view.leftWidth)
-      verify(limitsPart.first)
-      verify(!findByName(limitsPart, "partRule").visible)
+      verify(timelinePart.first)
 
-      // 3 active workers -> roomy becomes false, doneToday moves to facts with first=true
+      // Workers do not move the line of the day: they are its first rows, and it stays first
       view.rows = makeWorkRows(3)
       wait(10)
-      verify(!view.roomy)
-      verify(!peopleDone.active)
-      verify(factsDone.active && factsDone.item !== null)
-      verify(factsDone.item.first)
-      verify(!findByName(factsDone.item, "partRule").visible)
+      verify(timelinePart.visible && timelinePart.first)
+      compare(findAllByName(view, "workRow").length, 3)
 
-      // Activate an Amp orb -> ampPart appears with first=true, factsDone gets rule
+      // Activate an Amp orb -> ampPart appears with first=true, the line of the day gets a rule
       otok.ampOrbs = [{ key: "amp:1", app: "amp", exec: "orb", name: "Amp", topic: "Test nit", text: "Radi" }]
       wait(10)
       verify(view.hasAmp)
       verify(ampPart.visible)
       verify(ampPart.first)
       verify(!findByName(ampPart, "partRule").visible)
-      verify(!factsDone.item.first)
-      verify(findByName(factsDone.item, "partRule").visible)
+      verify(!timelinePart.first)
+      verify(findByName(timelinePart, "partRule").visible)
 
-      // No Amp, no PRs, no limits -> hasRight=false -> roomy=false so doneToday stays in facts with first=true
+      // Nothing at all on the right -> an empty line of the day is not shown
       view.rows = []
       otok.ampOrbs = []
       otok.openPrs = []
       otok.limits = []
+      otok.doneToday = []
       wait(10)
       verify(!view.hasAmp)
-      verify(!view.hasRight)
-      verify(!view.roomy)
-      verify(factsDone.active && factsDone.item !== null)
-      verify(factsDone.item.first)
-      verify(!findByName(factsDone.item, "partRule").visible)
+      verify(!timelinePart.visible, "prazna crta se ne pokazuje")
 
       view.destroy()
       wait(0)
       otok.destroy()
     }
 
+    // 1.69.0: the limits are rings; the other (non-Claude) ones stand in the same row when they fit and are folded into
+    // "+N" (as before) only when they do not. The first part checks the row, the rest the fold with many accounts.
     function test_2_limits_collapse_and_expand_and_no_claude_case() {
       var limits = makeLimits().concat([
         { group: "Claude Google", short: "5h", pct: 85, stale: false, resets: "1 h" }
@@ -301,6 +299,21 @@ Item {
       compare(view.otherLimits.length, 3)
       compare(view.otherLimitNames, "Gemini · Google")
       compare(view.otherMinRest, 15)
+      verify(!view.moreLimits)
+      verify(view.othersInline, "malo drugih prstenova stane u isti red")
+      verify(!findByName(view, "moreLimitsRow").visible)
+      compare(findAllByName(view, "limitRing").length, 6, "svaki limit je prsten u istom redu")
+      view.destroy()
+
+      // Many accounts do not fit in one row: the others fold into the row "+N" and open on a click, as before
+      var many = makeLimits()
+      ;["Codex", "Cursor", "Mistral", "Grok", "Copilot", "Llama", "Qwen", "Kimi"].forEach(function(n) {
+        many.push({ group: n, short: "5h", pct: 40, stale: false, resets: "1 h" })
+      })
+      otok.limits = many
+      view = overviewComp.createObject(root, { otok: otok })
+      wait(20)
+      verify(!view.othersInline, "mnogo računa ne stane")
       verify(!view.moreLimits)
 
       var moreRow = findByName(view, "moreLimitsRow")
@@ -561,6 +574,8 @@ Item {
       wait(0)
     }
 
+    // 1.69.0: a limit is a ring (its own Beat, "limitBeat" in LimitRing); the bars (LimitBar) remain only for the other
+    // accounts folded into "+N" and opened on a click. The Beat stops when it is not seen; no hidden or duplicate limit.
     function test_4_beat_stops_when_hidden_and_no_hidden_or_duplicate_limit_bars() {
       var prevReduce = Style.reduceMotion
       Style.reduceMotion = false
@@ -574,48 +589,69 @@ Item {
       var view = overviewComp.createObject(root, { otok: otok })
       wait(30)
 
+      // Both fit in the row: two rings, no bar, only the Gemini ring beats
       var otherCol = findByName(view, "otherLimitsCol")
       var otherRep = findByName(otherCol, "otherLimitsRepeater")
       verify(otherCol && otherRep)
-
-      // While collapsed (moreLimits === false): no LimitBar instantiated in otherLimitsCol, no Beat running
-      verify(!view.moreLimits)
+      verify(view.othersInline)
       compare(otherRep.count, 0)
-      compare(findAllByName(otherCol, "limitBar").length, 0)
-      compare(findAllByName(view, "limitBar").length, 1)
-      var initialBeats = findAllByName(view, "limitBeat")
-      compare(initialBeats.length, 1)
-      verify(!initialBeats[0].beating)
-
-      // Expand -> Gemini 3 % LimitBar is instantiated and its Beat starts pulsing
-      view.moreLimits = true
-      wait(30)
-      compare(otherRep.count, 1)
-      var otherBars = findAllByName(otherCol, "limitBar")
-      compare(otherBars.length, 1)
-      var geminiBar = otherBars[0]
-      var geminiBeat = findByName(geminiBar, "limitBeat")
-      verify(geminiBeat !== null)
-      verify(geminiBar.visible)
+      compare(findAllByName(view, "limitBar").length, 0)
+      var rings = findAllByName(view, "limitRing")
+      compare(rings.length, 2)
+      var beats = findAllByName(view, "limitBeat")
+      compare(beats.length, 2)
+      var gemini = rings.filter(function(r) { return r.modelData.group === "Gemini" })[0]
+      var geminiBeat = findByName(gemini, "limitBeat")
       verify(geminiBeat.beating)
       tryVerify(function() { return geminiBeat.value > 0 }, 500)
+      compare(beats.filter(function(b) { return b.beating }).length, 1, "samo 3 % lupa")
 
-      // Hide limit -> Beat stops and resets value to 0
-      geminiBar.visible = false
+      // Not on the screen -> the Beat stops and its value goes back to 0
+      gemini.onScreen = false
       wait(20)
       verify(!geminiBeat.beating)
       compare(geminiBeat.value, 0)
-
-      // Show again -> Beat resumes, then collapse -> otherLimitsCol destroys delegates
-      geminiBar.visible = true
+      gemini.onScreen = true
       wait(20)
       verify(geminiBeat.beating)
+
+      // Many accounts do not fit: the others fold; collapsed there is no bar, expanded one bar for each of them
+      var many = [{ group: "Claude", short: "5h", pct: 10, stale: false, resets: "3 h" },
+                  { group: "Gemini", short: "5h", pct: 97, stale: false, resets: "1 h" }]
+      ;["Codex", "Cursor", "Mistral", "Grok", "Copilot", "Llama", "Qwen", "Kimi"].forEach(function(n) {
+        many.push({ group: n, short: "5h", pct: 40, stale: false, resets: "1 h" })
+      })
+      otok.limits = many
+      wait(30)
+      verify(!view.othersInline)
+      verify(!view.moreLimits)
+      compare(otherRep.count, 0)
+      compare(findAllByName(view, "limitBar").length, 0)
+      compare(findAllByName(view, "limitRing").length, 1, "samo Claude")
+      view.moreLimits = true
+      wait(30)
+      compare(otherRep.count, 9)
+      var otherBars = findAllByName(otherCol, "limitBar")
+      compare(otherBars.length, 9)
+      var geminiBar = otherBars.filter(function(b) { return findByName(b, "limitBeat").beating })[0]
+      verify(geminiBar !== undefined && geminiBar.visible)
+      var barBeat = findByName(geminiBar, "limitBeat")
+      tryVerify(function() { return barBeat.value > 0 }, 500)
+
+      // Hide the bar -> Beat stops and resets value to 0; show again -> it resumes; collapse -> the delegates are gone
+      geminiBar.visible = false
+      wait(20)
+      verify(!barBeat.beating)
+      compare(barBeat.value, 0)
+      geminiBar.visible = true
+      wait(20)
+      verify(barBeat.beating)
       view.moreLimits = false
       wait(20)
       compare(otherRep.count, 0)
       compare(findAllByName(otherCol, "limitBar").length, 0)
 
-      // When mainLimits.length === 0 (even with moreLimits === true): no duplicates in otherLimitsCol
+      // When mainLimits.length === 0 (even with moreLimits === true): the others are rings, no bar, no duplicates
       view.moreLimits = true
       otok.limits = [
         { group: "Gemini", short: "5h", pct: 97, stale: false, resets: "1 h" },
@@ -625,7 +661,8 @@ Item {
       compare(view.mainLimits.length, 0)
       compare(otherRep.count, 0)
       compare(findAllByName(otherCol, "limitBar").length, 0)
-      compare(findAllByName(view, "limitBar").length, 2)
+      compare(findAllByName(view, "limitBar").length, 0)
+      compare(findAllByName(view, "limitRing").length, 2)
 
       view.destroy()
       wait(0)
@@ -648,19 +685,17 @@ Item {
       var view = overviewComp.createObject(root, { otok: otok })
       wait(20)
 
-      // Empty activeTools -> entire quickBar hidden with height 0
-      var quickBar = findByName(view, "quickBar")
+      // Empty activeTools -> no quick icons (1.69.0: the row is in the foot, on the left, and it is empty)
+      var quickBar = findByName(view, "quickRow")
       var rep = findByName(view, "quickRepeater")
       verify(quickBar !== null && rep !== null)
-      verify(!quickBar.visible)
-      compare(quickBar.height, 0)
+      compare(quickBar.width, 0)
       compare(rep.count, 0)
 
       // Single active tool (orca) -> quickBar visible with only quickOrca
       otok.activeTools = ["orca"]
       wait(10)
-      verify(quickBar.visible)
-      verify(quickBar.height > 0)
+      tryVerify(function() { return quickBar.width > 0 })
       compare(rep.count, 1)
       var orcaChip = findByName(view, "quickOrca")
       verify(orcaChip !== null)
@@ -979,30 +1014,22 @@ Item {
       otok.destroy()
     }
 
-    function test_15_compose_removed_and_idle_work_row() {
+    function test_15_compose_removed_and_no_idle_row() {
       var otok = mockOtokComp.createObject(root, { limits: makeLimits() })
       var view = overviewComp.createObject(root, { otok: otok, rows: [] })
       wait(20)
 
-      // Idle: compact idleWorkRow shown, full workHead hidden
-      var idleRow = findByName(view, "idleWorkRow")
-      var workHead = findByName(view, "workHead")
-      verify(idleRow && idleRow.visible)
-      verify(idleRow.height <= Style.space(30))
-      verify(workHead && !workHead.visible)
+      // 1.69.0: no "Miruje" row and no "Radi sada" head any more; idle is an empty line of the day, and that is not shown
+      verify(!findByName(view, "idleWorkRow"))
+      verify(!findByName(view, "workHead"))
+      verify(!findByName(view, "timelinePart").visible)
+      compare(findAllByName(view, "workRow").length, 0)
 
-      // Idle is a sign like the other parts: no word, its name is in the tip.
-      var idleSign = findByName(idleRow, "headSign")
-      verify(idleSign, "Miruje ima znak")
-      compare(idleSign.parent.text, "Miruje")
-      verify(idleSign.parent.signOnly)
-      compare(idleSign.font.pixelSize, findAllByName(view, "headSign").filter(function(h) { return h.parent.text === "Limiti" })[0].font.pixelSize)
-
-      // Working: workHead visible, idleWorkRow hidden
+      // Working: the agent is the first row of the line of the day
       view.rows = makeWorkRows(1)
       wait(10)
-      verify(!idleRow.visible)
-      verify(workHead.visible)
+      verify(findByName(view, "timelinePart").visible)
+      compare(findAllByName(view, "workRow").length, 1)
 
       // Real Service.qml has no bot-compose properties or methods
       var svc = loadRealService()
@@ -1019,6 +1046,8 @@ Item {
       otok.destroy()
     }
 
+    // 1.69.0: the agent is a row of the line of the day ("sada"); its duration and last words are in the bubble on the mouse,
+    // which belongs to the whole overview (rowTip), not to the row, so the row is not changed by it.
     function test_25_a_working_agent_is_one_line_of_its_task_and_the_last_words_are_in_the_tip() {
       var otok = mockOtokComp.createObject(root, { limits: makeLimits() })
       var long = "Vrlo dug zadatak koji nikako ne stane u jedan redak velikog pregleda otoka. ".repeat(3)
@@ -1030,26 +1059,26 @@ Item {
       wait(50)
       var all = findAllByName(view, "workRow")
       compare(all.length, 3)
-      compare(findByName(all[1], "workAbout").lineCount, 1)
-      var tip = findByName(all[1], "workTip")
-      verify(tip && !tip.visible, "the last words wait for the mouse")
+      compare(findByName(all[1], "entryText").lineCount, 1)
+      var tip = findByName(view, "rowTip")
+      verify(!tip.visible, "the last words wait for the mouse")
       var height = all[1].height, under = all[2].y
       compare(height, all[2].height)  // a last message adds nothing to the row
 
       mouseMove(all[1], all[1].width / 2, all[1].height / 2)
-      tryCompare(tip, "opacity", 1)
-      compare(tip.text, "Zadnja poruka agenta")
+      mouseMove(all[1], all[1].width / 2 + 3, all[1].height / 2 + 1)
+      tryVerify(function() { return tip.visible })
+      verify(tip.text.indexOf("Zadnja poruka agenta") >= 0)
       compare(all[1].height, height)
       compare(all[2].y, under)
-      verify(tip.x + tip.width <= all[1].width)
 
       mouseClick(all[1], all[1].width / 2, all[1].height / 2)
       compare(otok.openedJobs.length, 1)
       compare(otok.openedJobs[0].key, "w1")
 
       mouseMove(all[2], all[2].width / 2, all[2].height / 2)
-      tryCompare(tip, "visible", false)
-      verify(!findByName(all[2], "workTip").visible, "no last words, no tip")
+      mouseMove(all[2], all[2].width / 2 + 3, all[2].height / 2 + 1)
+      tryVerify(function() { return tip.visible && tip.text.indexOf("Zadnja poruka agenta") < 0 })
 
       view.destroy()
       wait(0)
@@ -1085,13 +1114,11 @@ Item {
       wait(20)
       verify(findByName(view, "jotPart").visible)  // always there, also with nothing in it
       var shown = findAllByName(view, "jotRow").filter(function(r) { return r.visible })
-      var more = findByName(view, "jotMore")
-      // Three always; the 4th only when the right side leaves room under the left one, never making the card taller.
-      var fourth = more.children[0]
-      compare(fourth.visible, fourth.height <= more.room)
-      compare(shown.length, fourth.visible ? 4 : 3)
-      verify(!more.children[1].visible)  // there is no 5th note
-      verify(view.implicitHeight >= more.y + (fourth.visible ? fourth.height : 0))
+      // 1.69.0: three always; the 4th and 5th only when the left side is shorter than the right one (counted once, when it
+      // opens), never making the card taller. There is no "jotMore" holder any more, the rows are one repeater.
+      verify(!findByName(view, "jotMore"))
+      verify(view.notesShown >= 3 && view.notesShown <= 5)
+      compare(shown.length, Math.min(view.notesShown, otok.jots.length))
       // A taller right side (Amp orbs, runner and many limits) leaves room: the 4th and 5th come, in order, and tick off like the others.
       var five = otok.jots.concat([{ id: "2025-11-29 09:05 peta", text: "peta", at: "2025-11-29 09:05" }])
       var amp = function(n, exec) { return { key: "amp:t" + n, app: "amp", chat: "t" + n, exec: exec, name: "Amp", avatar: "", text: "x", since: 1765642000000 } }
@@ -1102,19 +1129,18 @@ Item {
       var roomy = mockOtokComp.createObject(root, { limits: accounts, jots: five,
         ampOrbs: [amp(1, "orb")], ampRunner: [amp(2, "runner"), amp(3, "runner")] })
       var tall = overviewComp.createObject(root, { otok: roomy })
-      wait(20)
-      var more2 = findByName(tall, "jotMore")
-      verify(more2.room >= more2.children[0].height + more2.children[1].height)
-      verify(more2.children[0].visible && more2.children[1].visible)
+      wait(50)
+      compare(tall.notesShown, 5)
       compare(findAllByName(tall, "jotRow").filter(function(r) { return r.visible }).length, 5)
-      findAllByName(more2, "jotTick")[1].clicked()
+      findAllByName(tall, "jotTick")[4].clicked()
       compare(roomy.ticked, ["2025-11-29 09:05 peta"])
-      // The open PRs stand under Zapiši, so the left side has no free place: the 4th and 5th are not there.
+      // The count is fixed once the PRs have been seen: more of them later do not move the field of the note.
       roomy.openPrs = [{ url: "https://github.com/org/repo/pull/1", text: "PR 1", kind: "prdone", draft: false }]
-      wait(20)
-      compare(more2.room, 0)
-      verify(!more2.children[0].visible && !more2.children[1].visible)
-      compare(findAllByName(tall, "jotRow").filter(function(r) { return r.visible }).length, 3)
+      wait(50)
+      var fixed = tall.notesShown
+      roomy.openPrs = roomy.openPrs.concat([{ url: "https://github.com/org/repo/pull/2", text: "PR 2", kind: "pr", draft: false }])
+      wait(50)
+      compare(tall.notesShown, fixed)
       tall.destroy(); roomy.destroy()
       compare(view.jotWhen("2025-12-13 22:40"), "danas 22:40")
       compare(view.jotWhen("2025-12-12 18:10"), "jučer 18:10")
@@ -1193,7 +1219,7 @@ Item {
         shownTexts(row, []).forEach(function(t) { if (/^\d+ (s|min|h|d)\b/.test(t)) ends.push(t) })
       })
       compare(ends.join(), "", "nijedan redak ne piše trajanje")
-      ;["Danas gotovo", "Otvoreni PR-ovi"].forEach(function(name) {
+      ;["Danas", "Otvoreni PR-ovi"].forEach(function(name) {
         var head = findAllByName(view, "headSign").map(function(h) { return h.parent }).filter(function(h) { return h.text === name })[0]
         verify(head, name)
         compare(String(head.end), "", name + " bez ukupnog broja")
@@ -1212,12 +1238,14 @@ Item {
       })
       var view = overviewComp.createObject(root, { otok: otok, rows: makeWorkRows(1) })
       wait(50)
-      var words = ["Radi sada", "Danas gotovo", "Zapiši", "Otvoreni PR-ovi", "Obavijesti", "Limiti"]
+      // 1.69.0: "Radi sada", "Danas gotovo" and "Obavijesti" are one part, the line of the day, called "Danas"
+      var words = ["Danas", "Zapiši", "Otvoreni PR-ovi", "Limiti"]
       var heads = findAllByName(view, "headSign").map(function(h) { return h.parent })
       var named = heads.map(function(h) { return h.text }).filter(function(t) { return t !== "" })
       for (var i = 0; i < words.length; i++) verify(named.indexOf(words[i]) >= 0, words[i] + " ima naslov sa znakom")
       var out = shownTexts(view, [])
       for (i = 0; i < words.length; i++) verify(out.indexOf(words[i]) < 0, words[i] + " se ne piše kao tekst naslova")
+      ;["Radi sada", "Danas gotovo", "Obavijesti", "Miruje"].forEach(function(w) { verify(named.indexOf(w) < 0, w + " više nije dio") })
       verify(out.indexOf("inbox.md") < 0, "inbox.md je maknut")
       // Orbovi i Runner nemaju znak, pa im riječ ostaje.
       otok.ampRunner = [{ key: "r", text: "Nit", chat: "T-1" }]
@@ -1274,26 +1302,32 @@ Item {
       var view = overviewComp.createObject(root, { otok: otok })
       wait(20)
 
-      // 2 account cards: Claude Max (3 rows) and Claude Pro (paused, 2 compact side-by-side rows)
-      var cards = findAllByName(view, "accountCard")
-      compare(cards.length, 2)
+      // 1.69.0: rings in one row, a group for each account: Claude Max (3 rings), Claude Pro (paused, 2 muted rings) and
+      // Gemini (it fits in the same row, so it has no "+N" row)
+      var groups = findAllByName(view, "ringGroup")
+      compare(groups.length, 3)
       var names = findAllByName(view, "accountName")
-      compare(names.map(function(n) { return n.text }), ["Claude Max", "Claude Pro"])
-      var pausedRows = findAllByName(view, "pausedCompactRow")
-      compare(pausedRows.length, 2)
-      verify(!pausedRows[0].visible)
-      verify(pausedRows[1].visible)
+      compare(names.map(function(n) { return n.text }), ["Claude Max", "Claude Pro", "Gemini"])
+      verify(view.othersInline)
+      verify(!findByName(view, "moreLimitsRow").visible)
+      var pausedIcons = findAllByName(view, "accountPausedIcon")
+      compare(pausedIcons.filter(function(p) { return p.visible }).length, 1, "samo Pro je pauziran")
 
-      // Main bars: 5 h is blocked/muted, Tj. is locked red capsule (0 % left), Fable is 44 % left
-      var mainBars = findAllByName(cards[0], "limitBar")
-      compare(mainBars.length, 3)
-      verify(mainBars[0].blocked && mainBars[0].muted)
-      verify(mainBars[1].locked)
-      compare(findByName(mainBars[1], "limitLockedPct").text, "0\u202F%")
-      compare(findByName(mainBars[2], "limitPct").text, "44\u202F%")
-      // Collapsed Gemini shows 56 % left in Ostalo mode
-      var moreRest = findByName(view, "moreLimitsRest")
-      compare(moreRest.text, "56\u202F%")
+      // Max: 5 h is blocked/muted, Tj. is locked red (0 % left), Fable is 44 % left
+      var rings = findAllByName(groups[0], "limitRing")
+      compare(rings.length, 3)
+      verify(rings[0].blocked && rings[0].muted)
+      verify(rings[1].locked)
+      verify(findByName(rings[1], "limitLock").visible)
+      compare(rings[1].shown, 0)
+      compare(rings[2].shown, 44)
+      verify(!rings[2].locked)
+      var pro = findAllByName(groups[1], "limitRing")
+      compare(pro.length, 2)
+      verify(pro.every(function(r) { return r.muted && r.tipText === "Pauzirano" }))
+      // The inline Gemini ring shows 56 % left in Ostalo mode
+      var gemini = findAllByName(groups[2], "limitRing")[0]
+      compare(gemini.shown, 56)
 
       // Click round swap toggle button -> switches to Potrošeno mode, rotates 180°, keeps urgent color on locked Tj.
       var toggle = findByName(view, "limitsModeToggle")
@@ -1305,11 +1339,12 @@ Item {
       wait(20)
       verify(otok.limitsUsed)
       compare(toggle.tip, "Prikaz: potrošeno")
-      compare(findByName(mainBars[1], "limitLockedPct").text, "100\u202F%")
-      compare(findByName(mainBars[2], "limitPct").text, "56\u202F%")
-      compare(moreRest.text, "44\u202F%")
+      compare(rings[1].shown, 100)
+      compare(rings[2].shown, 56)
+      compare(gemini.shown, 44)
       // Color stays urgent because actual remaining is 0 %
-      compare(String(mainBars[1].tone), String(Commons.Color.urgent))
+      verify(rings[1].locked)
+      compare(String(findByName(rings[1], "limitLock").color), String(otok.ink(Commons.Color.urgent)))
 
       // Real Service.qml limitsMode + toggleLimitsMode
       var svc = loadRealService()
@@ -1328,9 +1363,10 @@ Item {
       otok.destroy()
     }
 
+    // 1.69.0: the done jobs are rows of the line of the day: 8 rows in view (at least 5 of them events), the rest under the wheel.
     function test_17_done_icons_and_expand_and_pr_repo_and_expand() {
       var done = []
-      for (var i = 0; i < 6; i++) {
+      for (var i = 0; i < 11; i++) {
         done.push({ at: 1765640000000 - i * 60000, app: i % 2 === 0 ? "orca" : "claude", name: "Agent", text: "Posao " + i, ms: 120000 })
       }
       var prs = [
@@ -1343,21 +1379,21 @@ Item {
       var view = overviewComp.createObject(root, { otok: otok })
       wait(20)
 
-      // Done today: 5 rows in view, the 6th under the wheel, no "Još" row; the card does not grow with the list.
-      var doneList = findByName(view, "doneList")
+      // Done today: 8 rows in view, the rest under the wheel, no "Još" row; the card does not grow with the list.
+      var doneList = findByName(view, "timelineList")
       verify(doneList)
       verify(!findByName(view, "moreDoneRow"))
-      compare(doneList.rows, 5)
-      verify(doneList.contentHeight > doneList.height)  // one more under the wheel
+      compare(doneList.rows, 8)
+      verify(doneList.contentHeight > doneList.height)  // more under the wheel
       verify(doneList.most > 0)
       verify(doneList.layer.enabled)  // the bottom fades while there is more
       var track = findAllByName(doneList, "listTrack")[0], thumb = findAllByName(doneList, "listThumb")[0]
       verify(track.visible)  // and a thin track says how much more
       verify(thumb.height < track.height)
       compare(thumb.y, 0)
-      var icons = findAllByName(findByName(view, "peopleDone"), "entryIcon")
-      compare(icons.length, 6)
-      verify(icons[0].visible && icons[0].width === Style.space(16))
+      var icons = findAllByName(doneList, "entryIcon")
+      compare(icons.length, 11)
+      verify(icons[0].visible && icons[0].width === Style.space(20), "1.69.0: znak na crti je 20, ne 16")
       // The wheel scrolls the list in its place, down to its end and no further.
       mouseWheel(doneList, doneList.width / 2, doneList.height / 2, 0, -120)
       wait(10)
@@ -1369,10 +1405,11 @@ Item {
       compare(thumb.y + thumb.height, track.height)  // and the thumb is at the bottom of its track
       // The wheel's area lies over the rows, but a click still opens the row under it.
       verify(findByName(doneList, "listWheel").acceptedButtons === Qt.NoButton)
+      doneList.contentY = 0
       mouseClick(doneList, doneList.width / 2, Style.space(10))
       compare(otok.openedJobs.length, 1)
 
-      // PRs: 5 rows with repo tags; with 4 of them nothing scrolls and there is no track.
+      // PRs: with 4 of them nothing scrolls and there is no track.
       var prsPart = findByName(view, "prsPart")
       var prsList = findByName(prsPart, "prsList")
       verify(prsList)
@@ -1381,13 +1418,14 @@ Item {
       var tags = findAllByName(prsPart, "entryTag")
       compare(tags.length, 4)  // all four in view; the 4th takes its repo from the address
       verify(tags[0].visible)
-      // Seven PRs: five in view, two under the wheel, no "Još" row.
-      var seven = []
-      for (var k = 0; k < 7; k++) seven.push({ url: "https://github.com/damir/r/pull/" + (k + 1), repo: "r", text: "PR " + k, kind: "pr" })
-      otok.openPrs = seven
+      // Twelve PRs: as many in view as were counted when it opened (at least five), the rest under the wheel, no "Još" row.
+      var twelve = []
+      for (var k = 0; k < 12; k++) twelve.push({ url: "https://github.com/damir/r/pull/" + (k + 1), repo: "r", text: "PR " + k, kind: "pr" })
+      otok.openPrs = twelve
       wait(20)
       verify(!findByName(prsPart, "morePrsRow"))
-      compare(prsList.rows, 5)
+      verify(view.prShown >= 5)
+      compare(prsList.rows, view.prShown)
       verify(prsList.contentHeight > prsList.height)
       verify(findAllByName(prsList, "listTrack")[0].visible)
 
@@ -1501,16 +1539,16 @@ Item {
       })
     }
     function test_28_done_jobs_open_their_steps_and_the_card_does_not_grow() {
-      var otok = mockOtokComp.createObject(root, { doneToday: jobsOf([12, 1, 3, 1, 1, 1, 2, 1]) })
+      var otok = mockOtokComp.createObject(root, { doneToday: jobsOf([12, 1, 3, 1, 1, 1, 2, 1, 1, 1]) })
       var view = overviewComp.createObject(root, { otok: otok })
       wait(20)
-      var list = findByName(view, "doneList")
+      var list = findByName(view, "timelineList")
       var jobs = findAllByName(list, "doneJob")
-      compare(jobs.length, 8)
+      compare(jobs.length, 10)
       var closed = list.height
-      var five = 0
-      for (var i = 0; i < 5; i++) five += jobs[i].baseHeight
-      compare(closed, five, "5 redaka poslova")
+      var eight = 0
+      for (var i = 0; i < 8; i++) eight += jobs[i].baseHeight
+      compare(closed, eight, "8 redaka poslova (1.69.0: bilo 5)")
       compare(findAllByName(list, "entryCount").filter(function(c) { return c.visible }).length, 3, "broj koraka samo od 2")
       verify(!findByName(list, "doneSteps").visible)
       // One step: opens the chat, as before.
@@ -1534,12 +1572,12 @@ Item {
       compare(list.contentY, Math.min(list.most, jobs[2].y), "otvoreni posao je na vrhu liste")
       verify(list.contentY > 0)
       // A click on a step opens it.
-      var stepRow = findAllByName(jobs[2], "doneSteps")[0].children[1].children[0]
+      var stepRow = findAllByName(findAllByName(jobs[2], "doneSteps")[0], "entryText").map(function(t) { return t.parent })[0]
       mouseClick(stepRow, stepRow.width / 2, stepRow.height / 2)
       compare(otok.openedJobs.length, 2)
       compare(otok.openedJobs[1].key, "k2_0")
       // A new reading keeps it open (same id); when the job is gone it closes.
-      var again = jobsOf([12, 1, 3, 1, 1, 1, 2, 1])
+      var again = jobsOf([12, 1, 3, 1, 1, 1, 2, 1, 1, 1])
       otok.doneToday = again
       wait(30)
       compare(findAllByName(list, "doneJob").filter(function(j) { return j.open }).length, 1)
@@ -1554,7 +1592,7 @@ Item {
       var otok = mockOtokComp.createObject(root, { doneToday: jobsOf([20, 1]) })
       var view = overviewComp.createObject(root, { otok: otok })
       wait(20)
-      var list = findByName(view, "doneList")
+      var list = findByName(view, "timelineList")
       var jobs = findAllByName(list, "doneJob")
       var closed = list.height
       compare(closed, jobs[0].baseHeight + jobs[1].baseHeight)
@@ -1573,7 +1611,7 @@ Item {
       var otok = mockOtokComp.createObject(root, { doneToday: [{ at: 1765640000000, name: "Doktor", text: "Zadatak", ms: 120000 }] })
       var view = overviewComp.createObject(root, { otok: otok })
       wait(20)
-      var list = findByName(view, "doneList")
+      var list = findByName(view, "timelineList")
       compare(findAllByName(list, "doneJob").length, 1)
       verify(!findAllByName(list, "entryCount")[0].visible)
       mouseClick(list, list.width / 2, Style.space(10))
@@ -1590,7 +1628,7 @@ Item {
       var otok = mockOtokComp.createObject(root, { doneToday: jobs })
       var view = overviewComp.createObject(root, { otok: otok })
       wait(20)
-      var list = findByName(view, "doneList")
+      var list = findByName(view, "timelineList")
       var rows = findAllByName(list, "doneJob")
       var tip = findByName(view, "rowTip")
       verify(tip && !tip.visible, "bez miša nema oblačića")
@@ -1615,7 +1653,7 @@ Item {
       // A step has its own.
       mouseClick(rows[0], rows[0].width / 2, 10)
       wait(30)
-      var step = findAllByName(rows[0], "doneSteps")[0].children[1].children[1]
+      var step = findAllByName(findAllByName(rows[0], "doneSteps")[0], "entryText").map(function(t) { return t.parent })[1]
       mouseMove(step, step.width / 2, 5)
       mouseMove(step, step.width / 2 + 2, 6)
       wait(250)

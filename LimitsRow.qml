@@ -68,42 +68,11 @@ Item {
     Repeater {
       objectName: "shownLimitsRepeater"
       model: row.shownLimits
-      Column {
-        id: one
-        objectName: "limitRing"
-        required property var modelData
-        readonly property bool stale: modelData.stale === true
-        readonly property bool blocked: modelData.blocked === true
-        readonly property bool muted: stale || blocked
-        readonly property int rest: row.otok.limitLeft(modelData)
-        readonly property int shown: row.otok.limitShown(modelData)
-        readonly property color tone: muted ? Util.alpha(Commons.Color.popups.text, 0.28) : row.otok.limitTint(rest)
+      LimitRing {
+        otok: row.otok
+        caption: row.label(modelData)
+        onScreen: row.visible
         width: (rings.width - row.moreSlot) / Math.max(1, row.shownLimits.length)
-        spacing: Style.space(2)
-        Beat { id: beat; beating: one.rest <= 5 && one.rest > 0 && !one.muted && row.visible }
-        Item {
-          anchors.horizontalCenter: parent.horizontalCenter
-          width: Style.space(38); height: width
-          z: aim.hovered ? 10 : 0  // its tip over the name under it, which is the next in the column
-          Gauge { anchors.fill: parent; line: Style.space(4); pct: one.shown; tint: one.tone; opacity: 1 - 0.4 * beat.value }
-          Plain {
-            anchors.centerIn: parent
-            opacity: 1 - 0.4 * beat.value
-            elide: Text.ElideNone
-            font.pixelSize: Style.font.caption
-            font.bold: true
-            color: one.muted ? row.otok.dim(0.55) : one.rest <= 20 ? row.otok.ink(one.tone) : row.otok.dim(0.95)
-            text: row.otok.percent(one.shown)
-          }
-          HoverHandler { id: aim }
-          Tip {
-            open: aim.hovered
-            anchors { top: parent.bottom; topMargin: Style.space(2); horizontalCenter: parent.horizontalCenter }
-            text: one.blocked ? "Čeka tjedni limit" : row.otok.renewsIn(one.modelData) ? "\u{F0150} " + row.otok.renewsIn(one.modelData) : ""
-            ink: row.otok.filledInk
-          }
-        }
-        Plain { width: parent.width; horizontalAlignment: Text.AlignHCenter; font.pixelSize: Style.font.caption; maximumLineCount: 2; lineHeight: 0.9; text: row.label(one.modelData) }
       }
     }
     Item {

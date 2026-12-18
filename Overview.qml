@@ -4,10 +4,11 @@ import Quickshell.Widgets
 import qs.Commons
 import qs.Commons as Commons
 import "Notes.js" as N
+import "Timeline.js" as TL
 
-// Overview card: on the left active tools, who asks and who works, the quick notes and the open pull
-// requests (15.12.2026., moved from the right); on the right notifications and AI limits. A part with
-// nothing in it is not shown.
+// Overview card (1.69.0): on the left who asks, the open pull requests and the quick notes; on the right Amp's places
+// (only while Amp works), one line of the day (agents that work, jobs done and notifications, newest first) and the
+// limits as rings. The quick icons are in the foot. A part with nothing in it is not shown.
 Item {
   id: view
   required property var otok
@@ -21,17 +22,13 @@ Item {
   readonly property real pad: Style.space(18)
   // A long list shows this many rows and scrolls the rest in the same place, with no "Još" row
   // (Damir, 14.12.2026.; the row went 15.12.2026.).
-  readonly property int doneMost: 5
   readonly property int prMost: 5
-  readonly property int notesMost: 5
+  readonly property int notesMost: 3  // quick notes; with room to spare two more (see settle)
   // The notifications of today in groups (Notes.qml); none, or no notes at all in a test, is no part.
   // Without the repeats of what the island follows (Service.isEcho), once it knows what that is.
   readonly property var noteList: otok.notes && otok.hideEchoes ? otok.notes.history.filter(function(n) { return !otok.isEcho(n) }) : null
   readonly property var noteGroups: !otok.notes ? [] : noteList ? N.groups(noteList) : otok.notes.groups
   readonly property bool hasAmp: view.otok.ampOrbs.length > 0 || view.otok.ampRunner.length > 0
-  readonly property bool hasRight: hasAmp || view.otok.limits.length > 0
-  // With few on the left, what was done goes there too, so the right side is not the tall one.
-  readonly property bool roomy: hasRight && !otok.film.some && !asks.length && works.length < 3
   readonly property var mainLimits: view.otok.limits.filter(function(l) { return view.otok.isMainLimit(l) })
   readonly property var otherLimits: view.otok.limits.filter(function(l) { return !view.otok.isMainLimit(l) })
   readonly property var mainLimitGroups: {
@@ -198,20 +195,36 @@ Item {
     Hair { objectName: "partRule"; visible: !parent.first; x: view.pad; y: Style.space(9); width: parent.width - 2 * x }
     Column { id: body; x: view.pad + Style.space(2); y: Style.space(10); width: parent.width - 2 * x; topPadding: Style.space(11); bottomPadding: Style.space(10) }
   }
-  // One quick note: its words, when, and a check that ticks it off.
+  // One quick note: one line, its words and a check that ticks it off; when it was written is in the bubble on the mouse.
   component JotRow: Item {
     id: jotRow
     property var note: null
     objectName: "jotRow"
     width: parent ? parent.width : 0
-    height: Math.max(jotText.implicitHeight + jotWhen.implicitHeight, Style.space(24)) + Style.space(10)
-    Small { id: jotText; y: Style.space(5); width: parent.width - tickChip.width - Style.space(10); text: jotRow.note ? jotRow.note.text : "" }
-    Small { id: jotWhen; anchors.top: jotText.bottom; text: jotRow.note ? view.jotWhen(jotRow.note.at) : ""; color: view.soft; font.pixelSize: Style.font.caption }
+    height: Style.space(28)
+    z: jotAim.hovered ? 20 : 0  // its bubble over the rows under it
+    readonly property string said: jotRow.note ? view.jotWhen(jotRow.note.at) : ""
+    HoverHandler { id: jotAim }
+    Small { id: jotText; objectName: "jotText"; anchors.verticalCenter: parent.verticalCenter; width: parent.width - tickChip.width - Style.space(10); text: jotRow.note ? jotRow.note.text : "" }
+    Tip {
+      objectName: "jotTip"
+      open: jotAim.hovered
+      x: 0; y: parent.height - Style.space(2)
+      maxWidth: Math.min(Style.space(280), parent.width)
+      lines: 4
+      // The date, and the whole note when the row cuts it.
+      text: [jotRow.said, jotText.truncated ? jotRow.note.text : ""].filter(Boolean).join(" · ")
+      ink: view.otok.filledInk
+    }
+    // The check alone, no circle; its place to click is as big as it was.
     Chip {
       id: tickChip
       objectName: "jotTick"
       anchors { right: parent.right; verticalCenter: parent.verticalCenter }
       glyph: "\u{F012C}"
+      color: "transparent"
+      border.width: 0
+      ink: hovered ? Commons.Color.popups.text : view.soft
       tip: "Gotovo"
       tipRight: true
       onClicked: if (jotRow.note) view.otok.tick(jotRow.note)
@@ -233,6 +246,13 @@ Item {
     property int count: 0  // steps of a job: a small pill before the end, from 2
     property bool small: false  // a step under a job: smaller words
     property bool lit: false  // the row is open: the highlight stays
+    property real reserve: 0  // room at the right that something else draws in (a sign, a cross), always kept
+    property real badgeSize: Style.space(16)
+    property real badgeY: Style.space(3)
+    property real badgeRadius: Style.space(4)
+    property real textTop: Style.space(4)  // where the words start; a row taller than its words lowers them to the middle
+    property color headColor: view.soft
+    property bool headBold: false
     readonly property bool hasBadge: badgeImage !== "" || badgeGlyph !== ""
     readonly property bool hasTag: tag !== ""
     readonly property bool hasCount: count > 1
@@ -250,21 +270,22 @@ Item {
       opacity: entryMouse.containsMouse || entry.lit ? 1 : 0
       Behavior on opacity { NumberAnimation { duration: Style.duration(160); easing.type: Easing.OutCubic } }
     }
-    Small { id: entryHead; width: entry.headWidth; y: Style.space(4); text: entry.head; color: view.soft; font.pixelSize: entry.size }
+    Small { id: entryHead; width: entry.headWidth; y: entry.textTop; text: entry.head; color: entry.headColor; font.bold: entry.headBold; font.pixelSize: entry.size }
     Item {
       id: entryBadge
       objectName: "entryIcon"
       visible: entry.hasBadge
       anchors.left: entryHead.right
       anchors.leftMargin: entry.hasBadge ? Style.space(6) : 0
-      y: Style.space(3)
-      width: entry.hasBadge ? Style.space(16) : 0
-      height: Style.space(16)
+      y: entry.badgeY
+      width: entry.hasBadge ? entry.badgeSize : 0
+      height: entry.badgeSize
       readonly property bool pictured: entry.badgeImage !== "" && badgePic.status === Image.Ready
       ClippingRectangle {
+        objectName: "entryIconClip"
         anchors.fill: parent
         visible: entryBadge.pictured
-        radius: Style.space(4)
+        radius: entry.badgeRadius
         color: "transparent"
         Image { id: badgePic; anchors.fill: parent; source: entry.badgeImage; fillMode: Image.PreserveAspectCrop; mipmap: true }
       }
@@ -283,7 +304,7 @@ Item {
       visible: entry.hasTag
       anchors.left: entry.hasBadge ? entryBadge.right : entryHead.right
       anchors.leftMargin: entry.hasTag ? Style.space(6) : 0
-      y: Style.space(3)
+      y: entry.textTop - Style.space(1)
       width: entry.hasTag ? Math.min(tagLabel.implicitWidth + Style.space(8), Style.space(96)) : 0
       height: Style.space(16)
       radius: Style.space(4)
@@ -298,13 +319,14 @@ Item {
     }
     Small {
       id: entryText
+      objectName: "entryText"
       anchors {
         left: entry.hasTag ? entryTag.right : entry.hasBadge ? entryBadge.right : entryHead.right
         leftMargin: Style.space(8)
         right: entry.hasCount ? entryCount.left : entryEnd.left
-        rightMargin: entry.hasCount || entry.end !== "" ? Style.space(8) : 0
+        rightMargin: (entry.hasCount || entry.end !== "" ? Style.space(8) : 0) + (entry.hasCount ? 0 : entry.reserve)
       }
-      y: Style.space(4)
+      y: entry.textTop
       wrapMode: Text.Wrap
       maximumLineCount: entry.lines
       text: entry.text
@@ -315,7 +337,7 @@ Item {
       objectName: "entryCount"
       visible: entry.hasCount
       anchors { right: entryEnd.left; rightMargin: entry.end !== "" ? Style.space(8) : 0 }
-      y: Style.space(4)
+      y: entry.textTop
       width: Math.max(Style.space(20), countLabel.implicitWidth + Style.space(10))
       height: Style.space(16)
       radius: height / 2
@@ -325,7 +347,7 @@ Item {
     Small {
       id: entryEnd
       anchors.right: parent.right
-      y: Style.space(4)
+      y: entry.textTop
       elide: Text.ElideNone
       text: entry.end
       color: entry.endColor
@@ -340,104 +362,198 @@ Item {
     }
     MouseArea { id: entryMouse; anchors.fill: parent; hoverEnabled: true; onPositionChanged: function(m) { if (view.mouseMoved(entryMouse, m)) entry.moved() }  cursorShape: Qt.PointingHandCursor; acceptedButtons: Qt.LeftButton | Qt.RightButton; onClicked: function(e) { if (e.button === Qt.RightButton) entry.rightClicked(); else entry.clicked() } }
   }
-  // A group of notifications in the history: the app's icon, "Signal · Marko", and its newest words in one line. A group
-  // of more is a pile: one or two edges peek out under its card (Damir, 17.12.2026., sketch C). Under the mouse × shows
-  // at the right, in room kept for it, so nothing moves, and the bubble says when and how many; a click opens it and
-  // takes it away.
-  component NoteEntry: Item {
-    id: note
-    objectName: "noteEntry"
-    required property var modelData
-    readonly property var newest: modelData.notes[0]
-    readonly property bool on: noteMouse.containsMouse || cross.hovered
-    readonly property bool hovered: noteMouse.containsMouse && !cross.hovered  // × has a tip of its own
-    readonly property string when: Qt.formatTime(new Date(newest.at), "HH:mm")
-    readonly property int many: modelData.notes.length
-    readonly property int edges: Math.min(2, many - 1)
-    readonly property real edge: Style.space(5)  // how far each edge peeks out
-    readonly property real cardHeight: Math.max(noteWords.implicitHeight, Style.space(26)) + Style.space(10)
-    readonly property string tip: many > 1 ? when + " · " + many + " obavijesti" : when
-    onHoveredChanged: view.tipHover(note, tip)
-    Component.onDestruction: view.tipOff(note)
-    // The list it is in (a ScrollList: the row's column, its content item, the list), or null.
-    readonly property var list: parent && parent.parent && parent.parent.parent && parent.parent.parent.contentY !== undefined ? parent.parent.parent : null
-    width: parent.width
-    height: cardHeight + edges * edge + (edges > 0 ? Style.space(4) : 0)
-    // The pile: under the card, the bottom of one or two cards like it, each narrower and fainter. The card is glass, so
-    // each edge is cut to the strip that shows; drawn whole, it would shine through the card above it.
-    Repeater {
-      model: note.edges
-      Item {
-        objectName: "noteEdge"
-        readonly property int deep: index + 1
-        clip: true
-        x: -Style.space(6) + deep * Style.space(10)
-        y: note.cardHeight + (deep - 1) * note.edge
-        width: note.width + Style.space(12) - 2 * deep * Style.space(10)
-        height: note.edge
-        Rectangle {
-          y: -(note.cardHeight + (deep - 1) * note.edge)
-          width: parent.width
-          height: note.cardHeight + deep * note.edge
-          radius: Style.space(12)
-          color: Util.alpha(Commons.Color.popups.text, 0.11 - 0.035 * deep)
-        }
-      }
+  // One row of the line of the day (1.69.0): the time, a dot on the line, the face and the words in one line, whatever
+  // else is in the bubble on the mouse. `kind`: "agent" (now: a blue dot and a ring that turns, yellow after 30 min), "job" (a
+  // green ring; a count of steps) or "note" (a small orange dot; a cross under the mouse, in room kept for it, so
+  // nothing moves). Several notifications of one group are one row, and the bubble says how many.
+  component TLine: Entry {
+    id: tline
+    property string kind: "job"
+    property bool first: false
+    property bool last: false
+    property real lineTo: height  // how far the line goes down: past the steps of an open job
+    property bool long: false  // an agent that works for long
+    property bool belowTip: false  // the tip of the cross opens under it (the row is high in a list that clips)
+    property var forget: []  // ids a note takes away with it
+    readonly property bool on: hovered || cross.hovered
+    readonly property real dotX: Style.space(46)
+    readonly property real dotY: Style.space(13)
+    readonly property color dotInk: kind === "agent" ? Commons.Color.accent : kind === "note" ? view.signInk.notes : view.signInk.done
+    height: Style.space(27)
+    headWidth: Style.space(54)
+    badgeSize: Style.space(20)
+    badgeY: dotY - badgeSize / 2  // the icon, the dot and the ring are on one line, that of the words
+    badgeRadius: Style.space(5)  // as the app icons: one box and one corner for every picture on the line
+    textTop: Style.space(6)
+    lines: 1
+    reserve: kind === "job" ? 0 : Style.space(30)
+    headColor: kind === "agent" ? Commons.Color.accent : view.soft
+    headBold: kind === "agent"
+    Rectangle {
+      objectName: "tlLine"
+      x: tline.dotX
+      y: tline.first ? tline.dotY : 0
+      width: 1
+      height: Math.max(0, (tline.last ? tline.dotY : tline.lineTo) - y)
+      color: Util.alpha(Commons.Color.popups.text, 0.2)
+    }
+    Rectangle {  // the glow round the dot of an agent
+      visible: tline.kind === "agent"
+      x: tline.dotX - width / 2; y: tline.dotY - height / 2
+      width: Style.space(19); height: width; radius: width / 2
+      color: Util.alpha(Commons.Color.accent, 0.25)
     }
     Rectangle {
-      visible: note.edges > 0
-      x: -Style.space(6); width: note.width + Style.space(12); height: note.cardHeight
-      radius: Style.space(12)
-      color: Util.alpha(Commons.Color.popups.text, 0.05)
+      objectName: "tlDot"
+      x: tline.dotX - width / 2; y: tline.dotY - height / 2
+      width: tline.kind === "note" ? Style.space(7) : Style.space(11); height: width; radius: width / 2
+      color: tline.kind === "job" ? Qt.rgba(0, 0, 0, 0) : tline.dotInk
+      border.width: tline.kind === "job" ? Style.space(2) : 0
+      border.color: tline.dotInk
     }
-    Rectangle {
-      x: -Style.space(6); width: note.width + Style.space(12); height: note.cardHeight
-      radius: Style.space(12)
-      color: Util.alpha(Commons.Color.popups.text, 0.07)
-      opacity: note.on ? 1 : 0
-      Behavior on opacity { NumberAnimation { duration: Style.duration(160); easing.type: Easing.OutCubic } }
-    }
-    MouseArea {
-      id: noteMouse
-      anchors.fill: parent
-      hoverEnabled: true
-      cursorShape: Qt.PointingHandCursor
-      onClicked: view.otok.noteOpen(note.modelData)
-      onPositionChanged: function(m) { if (view.mouseMoved(noteMouse, m)) view.tipMove(note, note.tip) }
-    }
-    Face {
-      id: noteFace
-      y: Style.space(5)
-      width: Style.space(26)
-      appIcon: note.modelData.icon || ""
-      sign: "\u{F009A}"
-      ink: view.soft
-    }
-    Column {
-      id: noteWords
-      anchors { left: noteFace.right; leftMargin: Style.space(10); right: parent.right; rightMargin: Style.space(40) }
-      y: Style.space(5)
-      Small {
-        width: parent.width
-        font.bold: true
-        text: [note.newest.app, note.newest.summary !== note.newest.app ? note.newest.summary : ""].filter(Boolean).join(" · ") || "Obavijest"
-      }
-      Small { width: parent.width; visible: text !== ""; color: view.soft; text: String(note.newest.body || "").replace(/\s+/g, " ") }
+    Ring {
+      objectName: "tlRing"
+      visible: tline.kind === "agent"
+      x: tline.width - width; y: tline.dotY - height / 2
+      width: Style.space(16)
+      kind: "start"
+      tint: tline.long ? Commons.Color.warning : Commons.Color.accent
+      live: view.live
     }
     Chip {
       id: cross
       objectName: "noteForget"
+      visible: tline.kind === "note"
       anchors.right: parent.right
-      y: (note.cardHeight - height) / 2  // on the card, not on the pile under it
-      height: Style.space(26)
-      enabled: note.on  // not a click where it cannot be seen
-      opacity: note.on ? 1 : 0
+      y: (tline.height - height) / 2
+      height: Style.space(24)
+      enabled: tline.on  // not a click where it cannot be seen
+      opacity: tline.on ? 1 : 0
       glyph: "\u{F0156}"
       tip: "Obriši"
       tipRight: true
-      // In a list that scrolls the tip would be cut at its top, so in the upper half it opens below.
-      tipBelow: note.list !== null && note.y - note.list.contentY < note.list.height / 2
-      onClicked: view.otok.notes.forget(note.modelData.notes.map(function(n) { return n.id }))
+      tipBelow: tline.belowTip
+      onClicked: view.otok.notes.forget(tline.forget)
+    }
+  }
+  // What the line of the day holds, by kind (the item says only which one it is, the data is read live by its id).
+  component TimelineRow: Item {
+    id: tl
+    required property string rid
+    required property int index
+    readonly property var modelData: keyedTl.row(rid) || ({ kind: "pause", id: rid })
+    readonly property string kind: modelData.kind
+    objectName: kind === "job" ? "doneJob" : kind === "note" ? "noteEntry" : kind === "agent" ? "workRow" : kind === "pause" ? "tlPause" : "tlMore"
+    readonly property bool counted: kind !== "pause" && kind !== "more"
+    readonly property bool first: index === 0
+    readonly property bool last: index === view.tlItems.length - 1
+    readonly property var list: parent && parent.parent && parent.parent.parent && parent.parent.parent.contentY !== undefined ? parent.parent.parent : null
+    readonly property var agent: kind === "agent" ? view.agentRow(modelData.agent) : null
+    readonly property var work: agent ? (view.fresh[agent.id] || agent).jobs[0] : null
+    readonly property var job: kind === "job" ? view.jobById(modelData.id) : null
+    readonly property var group: kind === "note" ? view.groupById(modelData.id) : null
+    readonly property var newest: group ? group.notes[0] : null
+    readonly property var steps: job ? (job.steps || [job]) : []
+    readonly property bool many: steps.length > 1
+    readonly property bool open: many && view.jobOpen === modelData.id
+    readonly property real baseHeight: kind === "pause" ? Style.space(24) : kind === "more" ? Style.space(20) : Style.space(27)  // closed
+    readonly property real ran: work ? Math.max(0, view.otok.now - work.since) : 0
+    readonly property bool shown: !!(work || job || newest)
+    readonly property string timeText: kind === "agent" ? "sada" : job ? Qt.formatTime(new Date(job.at), "HH:mm") : newest ? Qt.formatTime(new Date(newest.at), "HH:mm") : ""
+    readonly property string words: view.tlWords(modelData)
+    // What the row does not write, in the bubble on the mouse: how long an agent works and what it said last; what a job
+    // took and said; what a notification says, and how many there are in its group.
+    readonly property string tipText: {
+      if (work) return [view.otok.duration(ran), work.said].filter(Boolean).join(" · ")
+      if (job) return view.doneTipText(job)
+      if (!newest) return ""
+      var body = String(newest.body || "").replace(/\s+/g, " ")
+      return [body, group.notes.length > 1 ? N.notices(group.notes.length) : ""].filter(Boolean).join(" · ") || newest.app || ""
+    }
+    readonly property string picture: work ? (work.avatar ? Qt.resolvedUrl("assets/" + work.avatar + ".png") : view.doneIcon(work)) : job ? view.doneIcon(job) : group ? group.icon || "" : ""
+    readonly property string glyph: work ? view.doneGlyph(work) : job ? view.doneGlyph(job) : "\u{F009A}"
+    // The row is not rebuilt when a job says something new, so a bubble that is open says the new words.
+    onTipTextChanged: if (view.tipRow === line && tipText) view.tipText = tipText
+    // Where it stands with every row closed, which is how the rows lie once it is the one open.
+    function closedY() {
+      var y = 0, kids = parent.children
+      for (var i = 0; i < kids.length && kids[i] !== tl; i++) if (kids[i].baseHeight !== undefined) y += kids[i].baseHeight
+      return y
+    }
+    width: parent ? parent.width : 0
+    height: baseHeight + (open ? stepsBox.height : 0)
+    TLine {
+      id: line
+      visible: tl.counted && tl.shown
+      kind: tl.kind
+      first: tl.first
+      last: tl.last && !tl.open
+      lineTo: tl.height
+      long: tl.ran > view.otok.longMs
+      belowTip: tl.list !== null && tl.y - tl.list.contentY < tl.list.height / 2
+      forget: tl.group ? tl.group.notes.map(function(n) { return n.id }) : []
+      head: tl.timeText
+      badgeImage: tl.picture
+      badgeGlyph: tl.glyph
+      text: tl.words
+      count: tl.steps.length
+      lit: tl.open
+      onHoveredChanged: view.tipHover(line, tl.tipText)
+      onMoved: view.tipMove(line, tl.tipText)
+      Component.onDestruction: view.tipOff(line)
+      onClicked: {
+        view.tipOff(line)
+        if (tl.kind === "agent") { view.otok.openJob(tl.work); return }
+        if (tl.kind === "note") { view.otok.noteOpen(tl.group); return }
+        if (!tl.many) { view.otok.openJob(tl.job); return }
+        view.jobOpen = tl.open ? "" : tl.modelData.id
+        // The open job goes to the top of the list, where there is something to scroll.
+        if (tl.open) Qt.callLater(function() { if (tl.list && tl.list.most > 0) tl.list.contentY = Math.min(tl.list.most, tl.closedY()) })
+      }
+    }
+    Item {  // a quiet of 3 h or more: a dashed piece of the line and how long
+      visible: tl.kind === "pause"
+      width: parent.width; height: tl.baseHeight
+      Repeater {
+        model: Math.floor(tl.baseHeight / Style.space(6))
+        Rectangle { x: Style.space(46); y: index * Style.space(6) + Style.space(1.5); width: 1; height: Style.space(3); color: Util.alpha(Commons.Color.popups.text, 0.3) }
+      }
+      Small { x: Style.space(60); anchors.verticalCenter: parent.verticalCenter; elide: Text.ElideNone; font.pixelSize: Style.font.caption; text: tl.modelData.text || ""; color: view.soft }
+    }
+    Item {  // the agents that are not shown
+      visible: tl.kind === "more"
+      width: parent.width; height: tl.baseHeight
+      Rectangle { x: Style.space(46); width: 1; height: parent.height; color: Util.alpha(Commons.Color.popups.text, 0.2) }
+      Small { x: Style.space(60); anchors.verticalCenter: parent.verticalCenter; elide: Text.ElideNone; text: "+" + (tl.modelData.n || 0); color: view.soft }
+    }
+    Item {
+      id: stepsBox
+      objectName: "doneSteps"
+      visible: tl.open
+      x: Style.space(60)
+      y: line.height
+      width: parent.width - x
+      height: stepsCol.height + Style.space(4)
+      Column {
+        id: stepsCol
+        width: parent.width
+        Repeater {
+          model: tl.open ? tl.steps : []
+          Entry {
+            id: stepRow
+            required property var modelData
+            small: true
+            lines: 1
+            head: Qt.formatTime(new Date(modelData.at), "HH:mm")
+            headWidth: Style.space(32)
+            text: modelData.text || modelData.name
+            onHoveredChanged: view.tipHover(stepRow, view.doneTipText(modelData))
+            onMoved: view.tipMove(stepRow, view.doneTipText(modelData))
+            Component.onDestruction: view.tipOff(stepRow)
+            onClicked: { view.tipOff(stepRow); view.otok.openJob(modelData) }
+          }
+        }
+      }
     }
   }
   // Rows of a part that scroll in their own place: as tall as its first `rows` rows, the rest under the wheel, the
@@ -447,20 +563,26 @@ Item {
     property var model: []
     property Component row: null
     property int rows: 5
+    property int keep: 0
     property int grow: 0  // with fewer than 3 rows the list may grow to this many rows, or the open one would not show
     readonly property real out: Style.space(6)  // the rows' hover reaches this far past both sides, so the clip leaves it
     x: -out
     width: parent ? parent.width + 2 * out : 0
-    // A row may have a baseHeight (it is closed): the list is as tall as its first rows closed, an open one scrolls.
+    // A row may have a baseHeight (it is closed): the list is as tall as its first rows closed, an open one scrolls. A row
+    // that is `counted: false` (a pause in the line of the day) is no row of the `rows`, but has its height when it lies
+    // between two that are. `keep` rows of the first one's height are the least it is, so it does not shrink under
+    // something typed beside it.
     height: {
-      var h = 0, n = 0, all = 0, first = 0, kids = col.children
+      var h = 0, n = 0, first = 0, kids = col.children
       for (var i = 0; i < kids.length; i++) {
         if (!kids[i].visible || kids[i].height <= 0) continue
         var b = kids[i].baseHeight !== undefined ? kids[i].baseHeight : kids[i].height
+        if (kids[i].counted === false) { if (n > 0 && n < rows) h += b; continue }
         if (n < rows) h += b
         if (n === 0) first = b
         n++
       }
+      h = Math.max(h, keep * first)
       return grow > 0 && n < 3 ? Math.max(h, Math.min(contentHeight, grow * first)) : h
     }
     contentHeight: col.implicitHeight
@@ -471,7 +593,39 @@ Item {
     readonly property real most: Math.max(0, contentHeight - height)
     readonly property bool more: contentY < most - 1
     signal wheeled()  // Damir scrolled it
+    function firstHeight() {
+      var kids = col.children
+      for (var i = 0; i < kids.length; i++) if (kids[i].visible && kids[i].height > 0) return kids[i].baseHeight !== undefined ? kids[i].baseHeight : kids[i].height
+      return 0
+    }
     function keepIn() { if (contentY > most) contentY = most; if (contentY < 0) contentY = 0 }
+    // A list that is scrolled keeps what is in view where it is when rows come or go above it (a model that says
+    // when it changes its rows: KeyedModel); at the top a new row comes in at the top.
+    property Item pinned: null
+    property real pinnedAt: 0
+    function pin() {
+      pinned = null
+      if (contentY <= 0) return
+      var kids = col.children
+      for (var i = 0; i < kids.length; i++) {
+        var k = kids[i]
+        if (!k.visible || k.height <= 0 || k.y + k.height <= contentY) continue
+        pinned = k; pinnedAt = k.y - contentY
+        return
+      }
+    }
+    function unpin() {
+      if (!pinned) return
+      col.forceLayout()
+      var at = pinned.y - pinnedAt
+      contentY = Math.max(0, Math.min(most, at))
+      pinned = null
+    }
+    Connections {
+      target: list.model && list.model.aboutToSync !== undefined ? list.model : null
+      function onAboutToSync() { list.pin() }
+      function onSynced() { list.unpin() }
+    }
     onHeightChanged: keepIn()
     onContentHeightChanged: keepIn()
     // Over the rows, but it takes no clicks and no hover, so those still reach the rows. A WheelHandler here got
@@ -629,49 +783,11 @@ Item {
 
   Column {
     id: people
+    objectName: "peopleColumn"
     width: parent.width - facts.width
-    move: Transition { enabled: !Style.reduceMotion; NumberAnimation { properties: "y"; duration: (keyedAsks.moving || keyedWorks.moving) ? Style.duration(220) : 0; easing.type: Easing.OutCubic }
+    move: Transition { enabled: !Style.reduceMotion; NumberAnimation { properties: "y"; duration: keyedAsks.moving ? Style.duration(220) : 0; easing.type: Easing.OutCubic }
       NumberAnimation { property: "opacity"; to: 1; duration: Style.duration(220); easing.type: Easing.OutCubic } }
     add: Transition { enabled: !Style.reduceMotion; NumberAnimation { property: "opacity"; from: 0; to: 1; duration: Style.duration(220); easing.type: Easing.OutCubic } }
-    // Quick actions: only installed and currently running tools. Hidden completely when empty.
-    Item {
-      id: quickBar
-      objectName: "quickBar"
-      z: 5
-      readonly property var tools: (view.otok.activeTools || []).filter(function(id) { return view.toolMeta(id) !== null })
-      visible: tools.length > 0
-      width: parent.width
-      height: visible ? Style.space(42) : 0
-      Row {
-        objectName: "quickRow"
-        x: view.pad; anchors.verticalCenter: parent.verticalCenter
-        spacing: Style.space(8)
-        Repeater {
-          objectName: "quickRepeater"
-          model: quickBar.tools
-          Chip {
-            required property string modelData
-            required property int index
-            readonly property var meta: view.toolMeta(modelData)
-            objectName: meta.name
-            height: Style.space(28)
-            image: meta.image
-            glyph: meta.glyph
-            tip: meta.tip
-            tipLeft: index === 0
-            tipBelow: true
-            onClicked: view.otok.quick(modelData)
-            Rectangle {  // a plus on the logo: a new session
-              visible: parent.meta.plus && parent.pictured
-              anchors { right: parent.right; bottom: parent.bottom; rightMargin: -Style.space(1) }
-              width: Style.space(12); height: width; radius: width / 2
-              color: Commons.Color.accent
-              Plain { anchors.centerIn: parent; elide: Text.ElideNone; font.pixelSize: Style.font.caption; font.bold: true; color: view.otok.filledInk; text: "+" }
-            }
-          }
-        }
-      }
-    }
     Column {
       visible: view.otok.film.some
       width: parent.width
@@ -708,69 +824,44 @@ Item {
         Rule {}
       }
     }
-    Column {
-      width: parent.width
-      z: 1  // the tip of a row lies over the part under it
-      topPadding: Style.space(view.asks.length ? 6 : quickBar.visible ? 8 : 21)
-      bottomPadding: Style.space(6)
-      visible: view.works.length > 0 || !view.asks.length || view.more > 0  // a third question is only in "još"
-      Item { objectName: "workHead"; visible: view.works.length > 0; x: view.pad + Style.space(2); width: parent.width - 2 * x; height: visible ? Style.space(26) : 0; Head { sign: "\u{F0493}"; tint: view.signInk.work; text: "Radi sada" } }
-      Item { objectName: "idleWorkRow"; visible: !view.works.length && !view.asks.length; x: view.pad + Style.space(2); width: parent.width - 2 * x; height: visible ? Style.space(26) : 0; Head { sign: "\u{F0594}"; tint: view.signInk.work; text: "Miruje" } }
-      move: Transition { enabled: !Style.reduceMotion; NumberAnimation { properties: "y"; duration: keyedWorks.moving ? Style.duration(220) : 0; easing.type: Easing.OutCubic }
-        NumberAnimation { property: "opacity"; to: 1; duration: Style.duration(220); easing.type: Easing.OutCubic } }
-      add: Transition { enabled: !Style.reduceMotion; NumberAnimation { property: "opacity"; from: 0; to: 1; duration: Style.duration(220); easing.type: Easing.OutCubic } }
-      KeyedModel { id: keyedWorks; source: view.works }
-      Repeater {
-        id: workRows
-        model: keyedWorks
-        Item {
-          id: work
-          objectName: "workRow"
-          required property string rid
-          readonly property var modelData: keyedWorks.row(rid) || ({ id: rid, jobs: [{ since: 0 }] })
-          readonly property var job: (view.fresh[modelData.id] || modelData).jobs[0]
-          readonly property real ran: Math.max(0, view.otok.now - job.since)
-          readonly property real wanted: workFace.x + workFace.width + Style.space(11) + Math.max(who.implicitWidth + Style.space(8 + 14 + 6) + time.implicitWidth, about.implicitWidth) + view.pad
-          width: people.width
-          height: Style.space(42)
-          z: said.visible ? 1 : 0  // over the next row until the tip is gone
-          Rectangle {
-            anchors { fill: parent; leftMargin: Style.space(10); rightMargin: Style.space(10); topMargin: Style.space(2); bottomMargin: Style.space(2) }
-            radius: Style.space(14)
-            color: Util.alpha(Commons.Color.popups.text, workMouse.containsMouse ? 0.08 : 0)
-            Behavior on color { ColorAnimation { duration: Style.duration(160) } }
-          }
-          Face { id: workFace; x: view.pad; y: Style.space(6); avatar: work.job.avatar || ""; worker: work.job.worker === true; appIcon: view.otok.appIcon(work.job) }
-          Column {
-            id: words
-            anchors { left: workFace.right; leftMargin: Style.space(11); right: parent.right; rightMargin: view.pad; verticalCenter: parent.verticalCenter }
-            spacing: Style.space(1)
-            Item {
-              width: parent.width
-              height: who.implicitHeight
-              Plain { id: who; anchors { left: parent.left; right: turning.left; rightMargin: Style.space(8) } font.pixelSize: Style.font.body; font.bold: true; text: work.job.name }
-              Ring { id: turning; kind: "start"; tint: Commons.Color.accent; live: view.live; width: Style.space(14); anchors { right: time.left; rightMargin: Style.space(6); verticalCenter: parent.verticalCenter } }
-              Small { id: time; anchors { right: parent.right; verticalCenter: parent.verticalCenter } elide: Text.ElideNone; text: view.otok.duration(work.ran); color: work.ran > view.otok.longMs ? view.otok.ink(Commons.Color.warning) : view.soft }
-            }
-            Small { id: about; objectName: "workAbout"; width: parent.width; text: work.job.text || ""; visible: text !== ""; color: view.soft }
-          }
-          MouseArea { id: workMouse; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: view.otok.openJob(work.job) }
-          // What it said last is only here, under the row and over what follows.
-          Tip { id: said; objectName: "workTip"; open: workMouse.containsMouse; x: words.x; y: parent.height; maxWidth: parent.width - x - view.pad; text: work.job.said || ""; ink: view.otok.filledInk }
+    Part {
+      id: prsPart
+      objectName: "prsPart"
+      visible: view.otok.openPrs.length > 0 || view.prsFrozen > 0
+      height: view.prsFrozen >= 0 ? view.prsFrozen : implicitHeight
+      clip: view.prsFrozen >= 0
+      opacity: view.otok.openPrs.length > 0 ? 1 : 0
+      first: true  // what is above it (asks, film, music) ends in a rule of its own
+      Head { sign: "\u{F04C2}"; tint: view.signInk.prs; text: "Otvoreni PR-ovi" }
+      ScrollList {
+        objectName: "prsList"
+        id: prsList
+        rows: view.prShown
+        keep: Math.min(view.prShown, view.otok.openPrs.length)  // never an empty row
+        model: view.otok.openPrs
+        row: Entry {
+          required property var modelData
+          head: "#" + modelData.url.split("/").pop()
+          headWidth: Style.space(36)
+          readonly property string author: modelData.author || ""  // empty for Damir's own
+          tag: author || view.prRepo(modelData)
+          lines: 1
+          text: modelData.text
+          readonly property bool draft: modelData.draft === true && modelData.kind !== "prfail" && modelData.kind !== "prwait"
+          readonly property string checks: ({ prfail: "Provjere su pale", prwait: "Provjere traju", prdone: "Provjere su prošle" })[modelData.kind] || "bez provjera"
+          end: draft ? "\u{F4DD}" : ({ prfail: "\u{F015A}", prwait: "\u{F0150}", prdone: "\u{F05E1}" })[modelData.kind] || "\u{F09DE}"
+          readonly property string tipText: (author ? view.prRepo(modelData) + " · " : "") + (modelData.draft === true ? "nacrt · " : "") + checks.toLowerCase()
+          tip: author ? tipText : tipText.charAt(0).toUpperCase() + tipText.slice(1)
+          endColor: modelData.kind === "prfail" && !author && !view.seenHere[modelData.url] ? view.otok.ink(Commons.Color.urgent) : !draft && modelData.kind === "prdone" ? view.otok.ink(Commons.Color.accent) : view.soft
+          onClicked: view.otok.openPr(modelData)
+          onRightClicked: { view.otok.seenPr(modelData); var s = Object.assign({}, view.seenHere); s[modelData.url] = true; view.seenHere = s }
         }
       }
-      Small { visible: view.more > 0; x: view.pad + Style.space(41); height: Style.space(20); text: "+" + view.more; color: view.soft }
-    }
-    Loader {
-      id: peopleDone
-      objectName: "peopleDone"
-      property bool firstPart: false
-      width: parent.width; active: view.roomy; visible: active; sourceComponent: doneToday
-      Binding { target: peopleDone.item; property: "first"; value: peopleDone.firstPart; when: peopleDone.item !== null }
     }
     // A quick note into ~/Work/inbox.md, and the newest open ones under it; a check ticks one off (Damir, 14.12.2026.).
     Part {
       id: jotPart
+      first: !prsPart.visible
       objectName: "jotPart"
       Head { sign: "\u{F03EB}"; tint: view.signInk.jot; text: "Zapiši" }
       Field {
@@ -809,54 +900,12 @@ Item {
       }
       Item { width: 1; height: Style.space(4) }
       Repeater {
+        id: jotRepeater
         objectName: "jotRepeater"
-        model: (view.otok.jots || []).slice(0, 3)
+        model: (view.otok.jots || []).slice(0, view.notesShown)
         JotRow { required property var modelData; note: modelData }
       }
     }
-    Part {
-      id: prsPart
-      objectName: "prsPart"
-      visible: view.otok.openPrs.length > 0
-      first: false
-      Head { sign: "\u{F04C2}"; tint: view.signInk.prs; text: "Otvoreni PR-ovi" }
-      ScrollList {
-        objectName: "prsList"
-        rows: view.prMost
-        model: view.otok.openPrs
-        row: Entry {
-          required property var modelData
-          head: "#" + modelData.url.split("/").pop()
-          headWidth: Style.space(36)
-          readonly property string author: modelData.author || ""  // empty for Damir's own
-          tag: author || view.prRepo(modelData)
-          lines: 1
-          text: modelData.text
-          readonly property bool draft: modelData.draft === true && modelData.kind !== "prfail" && modelData.kind !== "prwait"
-          readonly property string checks: ({ prfail: "Provjere su pale", prwait: "Provjere traju", prdone: "Provjere su prošle" })[modelData.kind] || "bez provjera"
-          end: draft ? "\u{F4DD}" : ({ prfail: "\u{F015A}", prwait: "\u{F0150}", prdone: "\u{F05E1}" })[modelData.kind] || "\u{F09DE}"
-          readonly property string tipText: (author ? view.prRepo(modelData) + " · " : "") + (modelData.draft === true ? "nacrt · " : "") + checks.toLowerCase()
-          tip: author ? tipText : tipText.charAt(0).toUpperCase() + tipText.slice(1)
-          endColor: modelData.kind === "prfail" && !author && !view.seenHere[modelData.url] ? view.otok.ink(Commons.Color.urgent) : !draft && modelData.kind === "prdone" ? view.otok.ink(Commons.Color.accent) : view.soft
-          onClicked: view.otok.openPr(modelData)
-          onRightClicked: { view.otok.seenPr(modelData); var s = Object.assign({}, view.seenHere); s[modelData.url] = true; view.seenHere = s }
-        }
-      }
-    }
-  }
-  // The 4th and 5th note fill what the right side leaves free under the left one; they never make the card
-  // taller, so with no room they are not there (Damir, 14.12.2026., skica A). With the open PRs under
-  // Zapiši (15.12.2026.) the left side ends in them, so there is no free place and the two are not there.
-  Column {
-    id: jotMore
-    objectName: "jotMore"
-    readonly property var notes: (view.otok.jots || []).slice(3, 5)
-    readonly property real room: prsPart.visible ? 0 : facts.implicitHeight - people.implicitHeight
-    x: view.pad + Style.space(2)
-    y: people.implicitHeight - Style.space(10)
-    width: people.width - 2 * x
-    JotRow { id: jot4; note: jotMore.notes[0] || null; visible: note !== null && height <= jotMore.room }
-    JotRow { note: jotMore.notes[1] || null; visible: jot4.visible && note !== null && jot4.height + height <= jotMore.room }
   }
   // Between the two sides.
   Hair { x: people.width; y: Style.space(18); width: 1; height: view.height - foot.height - Style.space(24) }
@@ -869,28 +918,47 @@ Item {
   readonly property real factsMost: Style.space(520)
   function measureLeft() {
     var most = 0
-    ;[askRows, workRows].forEach(function(r) { for (var i = 0; i < r.count; i++) if (r.itemAt(i)) most = Math.max(most, r.itemAt(i).wanted) })
+    for (var i = 0; i < askRows.count; i++) if (askRows.itemAt(i)) most = Math.max(most, askRows.itemAt(i).wanted)
     leftWidth = Math.max(leftMin, Math.min(leftMost, Math.ceil(most)))
   }
   FontMetrics { id: plainFont; font.family: Style.font.family; font.pixelSize: Style.font.bodySmall }
   FontMetrics { id: boldFont; font.family: Style.font.family; font.pixelSize: Style.font.bodySmall; font.bold: true }
-  function limitWidth(l) {
-    var mark = otok.runsOut(l) ? boldFont.advanceWidth("\u25B2 " + l.forecast.text) + Style.space(8) : 0
-    return boldFont.advanceWidth(limitLabel(l)) + Style.space(24) + boldFont.advanceWidth(otok.percent(100)) + mark + Style.space(20)
+
+  // The limits as rings (1.69.0): one row, the rings of an account together with its name under them. What is not
+  // Claude's is in the row too while it fits; else it waits behind "+N", as before. Claude's are always there.
+  readonly property real ringSlot: Style.space(52)
+  readonly property real ringGap: Style.space(16)
+  readonly property real ringsAvail: factsWidth - 2 * (pad + Style.space(2))
+  function groupWidth(g) { return Math.max(g.limits.length * ringSlot, plainFont.advanceWidth(g.label) + Style.space(22)) }
+  function groupsWidth(list) {
+    var w = 0
+    list.forEach(function(g) { w += groupWidth(g) })
+    return w + Math.max(0, list.length - 1) * ringGap
+  }
+  readonly property var claudeGroups: mainLimitGroups.map(function(g) {
+    return { label: g.accountFull || g.account || "Claude", dot: true, active: g.active && !g.paused, paused: g.paused, tip: accountTip(g), limits: g.limits }
+  })
+  readonly property var otherGroups: {
+    var out = [], at = {}
+    otherLimits.forEach(function(l) {
+      var name = String(l.group || "").replace("Claude Google", "Google")
+      if (at[name] === undefined) { at[name] = out.length; out.push({ label: name, dot: false, active: true, paused: false, tip: "", limits: [] }) }
+      out[at[name]].limits.push(l)
+    })
+    return out
+  }
+  readonly property bool othersInline: mainLimits.length === 0 || (otherGroups.length > 0 && groupsWidth(claudeGroups.concat(otherGroups)) <= ringsAvail)
+  readonly property var ringGroups: mainLimits.length === 0 ? otherGroups : othersInline ? claudeGroups.concat(otherGroups) : claudeGroups
+  readonly property real ringSpacing: {
+    var w = groupsWidth(ringGroups) - Math.max(0, ringGroups.length - 1) * ringGap
+    return ringGroups.length > 1 && w + (ringGroups.length - 1) * ringGap <= ringsAvail ? (ringsAvail - w) / (ringGroups.length - 1) : ringGap
   }
   readonly property real factsNeed: {
-    var most = 0
-    // The notifications are what the right side has in words now (the open PRs went left, 15.12.2026.): face, words and ×.
-    noteGroups.slice(0, notesMost).forEach(function(g) {
-      var n = g.notes[0]
-      var name = [n.app, n.summary !== n.app ? n.summary : ""].filter(Boolean).join(" · ") || "Obavijest"
-      most = Math.max(most, Style.space(26 + 10 + 40) + boldFont.advanceWidth(name))
+    var most = groupsWidth(mainLimits.length === 0 ? otherGroups : claudeGroups)
+    // The line of the day: time, face, the whole words, a count and a cross, so no title is cut (as the old "Danas gotovo" did).
+    tlItems.slice(0, tlRows).forEach(function(it) {
+      most = Math.max(most, Style.space(54 + 6 + 20 + 8 + 8 + 30) + plainFont.advanceWidth(tlWords(it)))
     })
-    // "Danas gotovo" in this column (not roomy): time, icon and the whole title, so no title breaks in two.
-    if (!roomy) otok.doneToday.forEach(function(j) {
-      most = Math.max(most, Style.space(36 + 6 + 16 + 8) + plainFont.advanceWidth(j.text || j.name || ""))
-    })
-    otok.limits.forEach(function(l) { most = Math.max(most, limitWidth(l)) })
     if (mainLimits.length > 0 && otherLimits.length > 0) {
       let rightText = otherShown >= 0 ? otok.percent(otherShown) : String(otherLimits.length)
       most = Math.max(most, Style.space(16 + 4 + 12) + plainFont.advanceWidth(otherLimitNames) + plainFont.advanceWidth(rightText))
@@ -899,14 +967,92 @@ Item {
   }
   property real factsWidth: factsMin
   property var seenHere: ({})  // PRs right-clicked as seen while it is open
+
+  // The line of the day: agents, then jobs and notifications. The rows are rebuilt only when the line changes (a key
+  // of what is drawn), not at each reading; a row reads what it shows from the live data by its id.
+  readonly property var tlNow: TL.build(works.map(function(r) { return r.id }), TL.merge(otok.doneToday, noteGroups), more)
+  readonly property string tlKey: TL.key(tlNow)
+  readonly property var tlItems: JSON.parse(tlKey)
+  // The rows are kept by their id: a new reading changes what a row says, not the row (and not its bubble).
+  KeyedModel { id: keyedTl; source: view.tlItems }
+  readonly property int tlAgents: tlItems.filter(function(i) { return i.kind === "agent" }).length
+  readonly property int tlEvents: tlItems.filter(function(i) { return i.kind === "job" || i.kind === "note" }).length
+  readonly property int tlRows: TL.rowLimit(tlAgents, tlEvents)
+  // The words of a row, by kind (the row draws them, and the column is as wide as the longest of the rows in view).
+  function tlWords(it) {
+    if (it.kind === "agent") {
+      var r = agentRow(it.agent), w = r ? (fresh[r.id] || r).jobs[0] : null
+      if (!w) return ""
+      return (w.avatar || w.worker) && w.name && w.text ? w.name + ": " + w.text : w.text || w.name || ""
+    }
+    if (it.kind === "job") { var j = jobById(it.id); return j ? j.text || j.name || "" : "" }
+    if (it.kind === "note") { var g = groupById(it.id), n = g ? g.notes[0] : null; return n ? n.summary || n.app || "Obavijest" : "" }
+    return ""
+  }
+  function agentRow(id) { return works.find(function(r) { return r.id === id }) || null }
+  function jobById(id) { return otok.doneToday.find(function(j) { return jobId(j) === id }) || null }
+  function groupById(id) { return noteGroups.find(function(g) { return "note:" + g.key === id }) || null }
+
+  // What the left side shows in the room the right one leaves (1.69.0): the open PRs past the fifth, then the 4th and
+  // 5th note. Counted when it opens, and kept while it is open, so the field of a note does not run away under the
+  // fingers: counted again only until two counts agree (the PRs come a moment after it opens) and nothing is typed.
+  property int prShown: prMost
+  property int notesShown: notesMost
+  property bool settled: false
+  property bool prsCounted: false  // the PRs have been seen by a settled count; those that come later are counted once
+  readonly property bool typingNote: otok.typingKey === "jot"
+  // Room for the PR rows that are over: a row that lacks a few pixels is let in.
+  readonly property real prSlack: Style.space(6)
+  function fitRows(spare, each, most) { return each > 0 ? Math.max(0, Math.min(most, Math.floor((spare + prSlack) / each))) : 0 }
+  // Counted after the layout is composed (the heights of both sides change), not at the moment the PRs come: the left
+  // side does not yet have them then. Settled when a second count gives the same.
+  function settle() {
+    if (settled || typingNote) return
+    var n = otok.openPrs.length, first = prsList.firstHeight()
+    var jots = (otok.jots || []).length, one = jotRepeater.count > 0 && jotRepeater.itemAt(0) ? jotRepeater.itemAt(0).height : Style.space(36)
+    // What there is to give: what the right side leaves over, and what an earlier count has already taken.
+    var spare = facts.implicitHeight - people.implicitHeight + (notesShown - notesMost) * one + (n > prMost ? (prShown - prMost) * first : 0)
+    var prs = prMost, notes = notesMost
+    if (n > prMost && first > 0) {
+      var extra = fitRows(spare, first, n - prMost)
+      prs += extra
+      spare -= extra * first
+    }
+    while (notes < 5 && jots > notes && spare >= one) { notes++; spare -= one }
+    var same = prs === prShown && notes === notesShown
+    prShown = prs
+    notesShown = notes
+    settled = same
+    if (same && n > 0) prsCounted = true
+  }
+  function settleLater() { if (!settled) Qt.callLater(settle) }
+  Connections {
+    target: view.otok
+    function onOpenPrsChanged() {
+      if (view.settled && !view.prsCounted && !view.typingNote && view.otok.openPrs.length > 0) view.settled = false
+      view.settleLater()
+    }
+  }
+  Connections { target: people; function onImplicitHeightChanged() { view.settleLater() } }
+  Connections { target: facts; function onImplicitHeightChanged() { view.settleLater() } }
+  // While a note is typed the PR part keeps the height it had, and takes the one it should have when that is over.
+  property real prsFrozen: -1
+  onTypingNoteChanged: {
+    prsFrozen = typingNote ? (prsPart.visible ? prsPart.height : 0) : -1
+    if (typingNote) return
+    if (settled && !prsCounted && otok.openPrs.length > 0) settled = false  // the PRs came while typing
+    settleLater()
+  }
   Component.onCompleted: {
     factsWidth = Math.max(factsMin, Math.min(factsMost, factsNeed))
     Qt.callLater(measureLeft)
+    settleLater()
   }
   readonly property real wanted: leftWidth + factsWidth
 
   Column {
     id: facts
+    objectName: "factsColumn"
     x: people.width
     width: view.factsWidth
     Part {
@@ -931,46 +1077,44 @@ Item {
         }
       }
     }
-    Loader {
-      id: factsDone
-      objectName: "factsDone"
-      property bool firstPart: !view.hasAmp
-      width: parent.width; active: !view.roomy; visible: active; sourceComponent: doneToday
-      Binding { target: factsDone.item; property: "first"; value: factsDone.firstPart; when: factsDone.item !== null }
-    }
-    // The notifications of today (3A): under "Danas gotovo", the same head and rows as there, × under the mouse.
+    // The line of the day (1.69.0): agents that work ("sada"), jobs done and notifications, newest first; a quiet of
+    // 3 h or more is a row of its own. Nothing to show, no part.
     Part {
-      objectName: "notesPart"
-      visible: view.noteGroups.length > 0
-      first: !view.hasAmp && view.roomy
+      id: tlPart
+      objectName: "timelinePart"
+      visible: view.tlItems.length > 0
+      first: !view.hasAmp
       Item {
         width: parent.width
         height: Style.space(26)
         z: clearNotes.hovered ? 20 : 0
-        Head { sign: "\u{F009A}"; tint: view.signInk.notes; text: "Obavijesti" }
+        Head { sign: "\u{F02DA}"; tint: Commons.Color.popups.text; text: "Danas" }
         Chip {
           id: clearNotes
           objectName: "clearNotes"
+          visible: view.noteGroups.length > 0
           anchors { right: parent.right; verticalCenter: parent.verticalCenter }
           height: Style.space(24)
-          glyph: "\u{F0A7A}"  // a bin
-          tip: "Obriši sve"
+          glyph: "\u{F0A7A}"  // a bin: takes away the notifications, never the jobs
+          tip: "Obriši obavijesti"
           tipRight: true
           onClicked: view.otok.notes.clear()
         }
       }
       ScrollList {
-        objectName: "notesList"
-        rows: view.notesMost
+        id: tlList
+        objectName: "timelineList"
+        rows: view.tlRows
+        grow: 5
         onWheeled: { view.tipHold = true; view.tipOff(null) }
-        model: view.noteGroups
-        row: NoteEntry {}
+        model: keyedTl
+        row: TimelineRow {}
       }
     }
     Part {
       objectName: "limitsPart"
       visible: view.otok.limits.length > 0
-      first: !view.hasAmp && view.roomy && view.noteGroups.length === 0
+      first: !view.hasAmp && view.tlItems.length === 0
       Item {
         width: parent.width
         height: Style.space(26)
@@ -1023,100 +1167,81 @@ Item {
         width: parent.width
         spacing: Style.space(8)
         topPadding: Style.space(4)
-        // Main Claude limits grouped into subtle cards per account.
-        Repeater {
-          objectName: "accountCardsRepeater"
-          model: view.mainLimitGroups
-          Rectangle {
-            id: card
-            objectName: "accountCard"
-            required property var modelData
-            readonly property bool showHeader: view.mainLimitGroups.length > 1 || modelData.account !== ""
-            readonly property bool compactTwo: modelData.paused === true && modelData.limits.length === 2
-            width: parent.width
-            implicitHeight: cardBody.implicitHeight + Style.space(20)
-            radius: Style.space(12)
-            color: Util.alpha(Commons.Color.popups.text, 0.045)
-            border.width: 1
-            border.color: Util.alpha(Commons.Color.popups.text, 0.08)
+        Flow {
+          objectName: "ringsFlow"
+          width: parent.width
+          spacing: view.ringSpacing
+          Repeater {
+            objectName: "accountCardsRepeater"
+            model: view.ringGroups
             Column {
-              id: cardBody
-              anchors { left: parent.left; right: parent.right; top: parent.top; margins: Style.space(10) }
-              spacing: Style.space(8)
+              id: grp
+              objectName: "ringGroup"
+              required property var modelData
+              width: view.groupWidth(modelData)
+              Row {
+                anchors.horizontalCenter: parent.horizontalCenter
+                Repeater {
+                  model: grp.modelData.limits
+                  LimitRing {
+                    otok: view.otok
+                    caption: view.limitRowLabel(modelData)
+                    marks: true
+                    optical: true
+                    size: Style.space(42)
+                    width: view.ringSlot
+                    onScreen: view.visible
+                  }
+                }
+              }
               Item {
-                id: accHead
-                objectName: "accountHeader"
-                visible: card.showHeader
                 width: parent.width
-                height: visible ? Style.space(16) : 0
-                z: accAim.hovered ? 20 : 0
+                height: Style.space(20)
+                z: nameAim.hovered ? 20 : 0
                 Row {
-                  anchors { left: parent.left; verticalCenter: parent.verticalCenter }
-                  spacing: Style.space(6)
+                  anchors.centerIn: parent
+                  spacing: Style.space(5)
                   Rectangle {
                     objectName: "accountDot"
+                    visible: grp.modelData.dot
                     anchors.verticalCenter: parent.verticalCenter
                     width: Style.space(7); height: width; radius: width / 2
-                    color: card.modelData.active && !card.modelData.paused ? Commons.Color.accent : "transparent"
-                    border.width: card.modelData.active && !card.modelData.paused ? 0 : Style.space(1.4)
+                    color: grp.modelData.active ? Commons.Color.accent : "transparent"
+                    border.width: grp.modelData.active ? 0 : Style.space(1.4)
                     border.color: view.soft
                   }
                   Small {
                     objectName: "accountName"
                     anchors.verticalCenter: parent.verticalCenter
-                    font.bold: true
-                    color: card.modelData.paused ? view.soft : Commons.Color.popups.text
-                    text: card.modelData.accountFull || card.modelData.account || "Claude"
+                    elide: Text.ElideNone
+                    color: grp.modelData.paused ? view.soft : Commons.Color.popups.text
+                    text: grp.modelData.label
+                  }
+                  Small {
+                    objectName: "accountPausedIcon"
+                    visible: grp.modelData.paused
+                    anchors.verticalCenter: parent.verticalCenter
+                    elide: Text.ElideNone
+                    color: view.soft
+                    text: "\u{F03E4}"
                   }
                 }
-                Small {
-                  objectName: "accountPausedIcon"
-                  visible: card.modelData.paused
-                  anchors { right: parent.right; verticalCenter: parent.verticalCenter }
-                  elide: Text.ElideNone
-                  color: view.soft
-                  text: "\u{F03E4}"
-                }
-                HoverHandler { id: accAim }
+                HoverHandler { id: nameAim }
                 Tip {
                   objectName: "accountTip"
-                  open: accAim.hovered && text !== ""
-                  anchors { bottom: parent.top; bottomMargin: Style.space(4); left: parent.left }
-                  text: view.accountTip(card.modelData)
+                  open: nameAim.hovered && text !== ""
+                  anchors { bottom: parent.top; bottomMargin: Style.space(4); horizontalCenter: parent.horizontalCenter }
+                  text: grp.modelData.tip
                   ink: view.otok.filledInk
-                }
-              }
-              Column {
-                visible: !card.compactTwo
-                width: parent.width
-                spacing: Style.space(8)
-                Repeater {
-                  model: card.compactTwo ? [] : card.modelData.limits
-                  LimitBar { compact: true }
-                }
-              }
-              Row {
-                objectName: "pausedCompactRow"
-                visible: card.compactTwo
-                width: parent.width
-                spacing: Style.space(10)
-                Repeater {
-                  model: card.compactTwo ? card.modelData.limits : []
-                  LimitBar { compact: true; width: (parent.width - Style.space(10)) / 2 }
                 }
               }
             }
           }
         }
-        // Fallback when there are no Claude limits: show active providers directly.
-        Repeater {
-          model: view.mainLimits.length === 0 ? view.otherLimits : []
-          LimitBar { compact: false }
-        }
         Item {
           id: moreLimitsRow
           objectName: "moreLimitsRow"
-          visible: view.mainLimits.length > 0 && view.otherLimits.length > 0
+          visible: view.mainLimits.length > 0 && view.otherLimits.length > 0 && !view.othersInline
           width: parent.width
           height: moreLabel.implicitHeight + Style.space(8)
           Rectangle {
@@ -1159,7 +1284,7 @@ Item {
         Column {
           id: otherLimitsCol
           objectName: "otherLimitsCol"
-          visible: view.mainLimits.length > 0 && view.otherLimits.length > 0 && view.moreLimits
+          visible: view.mainLimits.length > 0 && view.otherLimits.length > 0 && !view.othersInline && view.moreLimits
           width: parent.width
           spacing: Style.space(8)
           Repeater {
@@ -1222,123 +1347,68 @@ Item {
     }
   }
 
-  Component {
-    id: doneToday
-    Part {
-      Head { sign: "\u{F05E1}"; tint: view.signInk.done; text: "Danas gotovo" }
-      Small { visible: !view.otok.doneToday.length; elide: Text.ElideNone; font.pixelSize: Style.font.title; text: "\u{F05E1}"; color: Util.alpha(Commons.Color.popups.text, 0.3) }
-      ScrollList {
-        id: doneList
-        objectName: "doneList"
-        rows: view.doneMost
-        grow: view.doneMost
-        onWheeled: { view.tipHold = true; view.tipOff(null) }
-        model: view.otok.doneToday
-        row: Item {
-          id: job
-          objectName: "doneJob"
-          required property var modelData
-          readonly property var steps: modelData.steps || [modelData]
-          readonly property bool many: steps.length > 1
-          readonly property bool open: many && view.jobOpen === view.jobId(modelData)
-          readonly property real baseHeight: jobRow.height  // closed, as the list counts it
-          // Where it stands with every row closed, which is how the rows lie once it is the one open.
-          function closedY() {
-            var y = 0, kids = parent.children
-            for (var i = 0; i < kids.length && kids[i] !== job; i++) if (kids[i].baseHeight !== undefined) y += kids[i].baseHeight
-            return y
-          }
-          width: parent.width
-          height: jobRow.height + (open ? stepsBox.height : 0)
-          Entry {
-            id: jobRow
-            head: Qt.formatTime(new Date(job.modelData.at), "HH:mm")
-            headWidth: Style.space(36)
-            badgeImage: view.doneIcon(job.modelData)
-            badgeGlyph: view.doneGlyph(job.modelData)
-            text: job.modelData.text || job.modelData.name
-            lines: 1
-            count: job.steps.length
-            lit: job.open
-            onHoveredChanged: view.tipHover(jobRow, view.doneTipText(job.modelData))
-            onMoved: view.tipMove(jobRow, view.doneTipText(job.modelData))
-            Component.onDestruction: view.tipOff(jobRow)
-            onClicked: {
-              view.tipOff(jobRow)
-              if (!job.many) { view.otok.openJob(job.modelData); return }
-              view.jobOpen = job.open ? "" : view.jobId(job.modelData)
-              // The open job goes to the top of the list, where there is something to scroll.
-              if (job.open) Qt.callLater(function() { if (doneList.most > 0) doneList.contentY = Math.min(doneList.most, job.closedY()) })
-            }
-          }
-          Item {
-            id: stepsBox
-            objectName: "doneSteps"
-            visible: job.open
-            x: Style.space(8)
-            y: jobRow.height
-            width: parent.width - x
-            height: stepsCol.height + Style.space(4)
-            Rectangle { x: 0; y: Style.space(2); width: Style.space(1); height: stepsCol.height; color: Util.alpha(Commons.Color.popups.text, 0.2) }
-            Column {
-              id: stepsCol
-              x: Style.space(10)
-              width: parent.width - x
-              Repeater {
-                model: job.open ? job.steps : []
-                Entry {
-                  id: stepRow
-                  required property var modelData
-                  small: true
-                  lines: 1
-                  head: Qt.formatTime(new Date(modelData.at), "HH:mm")
-                  headWidth: Style.space(32)
-                  text: modelData.text || modelData.name
-                  onHoveredChanged: view.tipHover(stepRow, view.doneTipText(modelData))
-                  onMoved: view.tipMove(stepRow, view.doneTipText(modelData))
-                  Component.onDestruction: view.tipOff(stepRow)
-                  onClicked: { view.tipOff(stepRow); view.otok.openJob(modelData) }
-                }
-              }
-            }
-          }
-        }
-      }
-    }
-  }
-
   Item {
     id: foot
     anchors.bottom: parent.bottom
     width: parent.width
     height: Style.space(48)
     Rule {}
-    Chip {
-      id: hush
-      objectName: "hush"
-      x: view.pad
-      anchors.verticalCenter: parent.verticalCenter
-      glyph: "\u{F0594}"  // a moon, lit while it is on
-      tipLeft: true
-      tip: view.otok.hushed ? "Isključi Ne ometaj" : "Ne ometaj"
-      tint: Commons.Color.accent
-      glow: view.otok.hushed ? 0.3 : 0
-      onClicked: view.otok.toggleQuiet()
+    // The quick icons: only installed and currently running tools; the row is not there when there are none.
+    Row {
+      id: quickRow
+      objectName: "quickRow"
+      x: view.pad; anchors.verticalCenter: parent.verticalCenter
+      spacing: Style.space(8)
+      Repeater {
+        objectName: "quickRepeater"
+        model: (view.otok.activeTools || []).filter(function(id) { return view.toolMeta(id) !== null })
+        Chip {
+          required property string modelData
+          required property int index
+          readonly property var meta: view.toolMeta(modelData)
+          objectName: meta.name
+          height: Style.space(28)
+          image: meta.image
+          glyph: meta.glyph
+          tip: meta.tip
+          tipLeft: index === 0
+          tipBelow: false
+          onClicked: view.otok.quick(modelData)
+          Rectangle {  // a plus on the logo: a new session
+            visible: parent.meta.plus && parent.pictured
+            anchors { right: parent.right; bottom: parent.bottom; rightMargin: -Style.space(1) }
+            width: Style.space(12); height: width; radius: width / 2
+            color: Commons.Color.accent
+            Plain { anchors.centerIn: parent; elide: Text.ElideNone; font.pixelSize: Style.font.caption; font.bold: true; color: view.otok.filledInk; text: "+" }
+          }
+        }
+      }
     }
-    Chip {
-      visible: !!view.otok.clock
-      anchors { left: hush.right; leftMargin: Style.space(6); verticalCenter: parent.verticalCenter }
-      glyph: "\u{F0954}"
-      tip: "Promijeni sat"
-      onClicked: view.otok.clock.cycleFormat()
-    }
-    Chip {
-      visible: view.otok.wait.length > 0
+    Row {
       anchors { right: parent.right; rightMargin: view.pad; verticalCenter: parent.verticalCenter }
-      glyph: "\u{F012D}"
-      tip: "Sve pročitano"
-      tipRight: true
-      onClicked: view.otok.settleAll()
+      spacing: Style.space(6)
+      Chip {
+        visible: view.otok.wait.length > 0
+        glyph: "\u{F012D}"
+        tip: "Sve pročitano"
+        onClicked: view.otok.settleAll()
+      }
+      Chip {
+        id: hush
+        objectName: "hush"
+        glyph: "\u{F0594}"  // a moon, lit while it is on
+        tip: view.otok.hushed ? "Isključi Ne ometaj" : "Ne ometaj"
+        tint: Commons.Color.accent
+        glow: view.otok.hushed ? 0.3 : 0
+        onClicked: view.otok.toggleQuiet()
+      }
+      Chip {
+        visible: !!view.otok.clock
+        glyph: "\u{F0954}"
+        tip: "Promijeni sat"
+        tipRight: true
+        onClicked: view.otok.clock.cycleFormat()
+      }
     }
   }
 }

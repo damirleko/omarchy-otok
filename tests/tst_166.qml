@@ -159,43 +159,43 @@ Item {
       svc.destroy()
     }
 
-    function test_06_the_overview_marks_the_row_and_says_it_on_the_mouse() {
+    // 1.69.0: the overview draws the limits as rings (LimitRing.qml), so the mark and the words on the mouse are the ring's.
+    function test_06_the_overview_marks_the_ring_and_says_it_on_the_mouse() {
       var svc = loadRealService()
       var f = five().forecast, w = week().forecast
       svc.takeNews({ limits: [five({ pct: 62, forecast: f }), week({ forecast: w, pct: 63 }),
         { key: "limit:claude:Fable Weekly", provider: "claude", group: "Claude Fable", short: "tj", rowLabel: "Fable", pct: 10, active: true, stale: false, resets: "pon" }], prs: [], open: [], events: [] })
       var view = overviewComp.createObject(root, { otok: svc })
       wait(50)
-      var bars = findAllByName(view, "limitBar")
-      compare(bars.length, 3)
-      var marks = findAllByName(view, "limitForecast").filter(function(m) { return m.visible })
-      compare(marks.length, 2, "samo reci s procjenom")
-      compare(marks[0].text, "▲ 15:40")
-      compare(marks[1].text, "▲ sub")
-      verify(marks[0].visible)
-      compare(findByName(bars[0], "limitTip").text, "Nestaje oko 15:40 · obnova 17:00")
-      compare(findByName(bars[1], "limitTip").text, "Nestaje oko sub · obnova pon 21:00")
-      verify(findByName(bars[2], "limitForecast") === null || !findByName(bars[2], "limitForecast").visible)
-      verify(findByName(bars[2], "limitTip").text.indexOf("Nestaje") < 0)
+      var rings = findAllByName(view, "limitRing")
+      compare(rings.length, 3)
+      var marks = findAllByName(view, "limitRuns").filter(function(m) { return m.visible })
+      compare(marks.length, 2, "samo prsteni s procjenom")
+      compare(marks[0].text, "\u25B2")
+      compare(rings[0].tipText, "Nestaje oko 15:40 · obnova 17:00")
+      compare(rings[1].tipText, "Nestaje oko sub · obnova pon 21:00")
+      verify(!rings[2].runs)
+      verify(rings[2].tipText.indexOf("Nestaje") < 0)
+      var tip = findByName(rings[0], "limitRingTip")
+      verify(tip && !tip.visible, "riječi tek na miš")
       // postotak je i dalje tu
-      compare(text(bars[0], "limitPct"), "38 %")
+      compare(rings[0].shown, 38)
+      compare(svc.percent(rings[0].shown).replace(/\s/g, " "), "38 %")
       view.destroy(); svc.destroy()
     }
 
-    function test_07_the_name_and_the_mark_and_the_percent_all_fit_in_the_row() {
+    function test_07_every_ring_fits_in_the_right_column() {
       var svc = loadRealService()
       svc.takeNews({ limits: [five(), week()], prs: [], open: [], events: [] })
       var view = overviewComp.createObject(root, { otok: svc })
       wait(50)
-      findAllByName(view, "limitBar").forEach(function(b) {
-        var name = findByName(b, "limitName"), mark = findByName(b, "limitForecast"), pct = findByName(b, "limitPct")
-        verify(mark.x >= name.x + name.contentWidth - 0.5, "znak ne prekriva ime")
-        verify(mark.x + mark.width <= pct.x + 0.5, "znak ne prekriva postotak")
-        verify(!name.truncated, "ime nije skraćeno")
+      var box = findByName(view, "ringsFlow")
+      findAllByName(view, "limitRing").forEach(function(r) {
+        var at = r.mapToItem(box, 0, 0).x
+        verify(at >= -0.5 && at + r.width <= box.width + 0.5, "prsten stane u stupac: " + at + " " + r.width + " " + box.width)
+        verify(!findByName(r, "limitRuns").visible || findByName(r, "limitRuns").text !== "", "znak ima oblik")
       })
-      var plain = week()
-      delete plain.forecast
-      verify(view.limitWidth(week()) > view.limitWidth(plain), "stupac računa i na znak s vremenom")
+      verify(view.factsWidth >= view.factsMin && view.factsWidth <= view.factsMost)
       view.destroy(); svc.destroy()
     }
 
@@ -205,9 +205,11 @@ Item {
       svc.limitsMode = "used"
       var view = overviewComp.createObject(root, { otok: svc })
       wait(50)
-      var bar = findByName(view, "limitBar")
-      compare(text(bar, "limitPct"), "62 %")
-      compare(text(bar, "limitForecast"), "▲ 15:40")
+      var ring = findByName(view, "limitRing")
+      compare(ring.shown, 62)
+      compare(svc.percent(ring.shown).replace(/\s/g, " "), "62 %")
+      verify(findByName(ring, "limitRuns").visible, "znak ostaje i u prikazu potrošeno")
+      compare(String(ring.tone), String(svc.limitTint(ring.rest)), "boja je po ostatku, ne po prikazu")
       view.destroy(); svc.destroy()
     }
   }
