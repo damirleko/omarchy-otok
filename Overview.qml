@@ -80,6 +80,28 @@ Item {
     if (l.group === "Claude Fable") return "Fable"
     return l.short === "5h" ? "5 h" : "Tj."
   }
+  // The words under a ring (1.69.1): short, so the name of a group is whole under the ring of it ("Claude/GPT" was cut to
+  // "Claude/…"): the label as it is when it is short, else 5 h or Tj.; two limits of a group that would read the same
+  // are told apart by the first word of their label (the whole name is in the tip on the mouse, see LimitRing).
+  function ringBase(l) {
+    var own = limitRowLabel(l)
+    return own.length <= 5 ? own : l.short === "5h" ? "5 h" : "Tj."
+  }
+  function ringsOf(group) {
+    return group.map(function(l, i) {
+      var caption = ringCaption(group, i)
+      return Object.assign({}, l, { ringCaption: caption, ringFull: caption !== limitRowLabel(l) ? l.name || "" : "" })
+    })
+  }
+  function ringCaption(group, at) {
+    var l = group[at], base = ringBase(l)
+    var same = group.filter(function(o) { return ringBase(o) === base })
+    if (same.length < 2) return base
+    var first = function(o) { return limitRowLabel(o).split(/[\s\/·-]+/)[0].slice(0, 6) }
+    var word = first(l)
+    if (same.filter(function(o) { return first(o) === word }).length < 2) return word
+    return base + " " + (group.slice(0, at).filter(function(o) { return ringBase(o) === base }).length + 1)
+  }
   function accountTip(g) {
     var parts = []
     if (g.accountFull || g.account) parts.push(g.accountFull || g.account)
@@ -572,19 +594,21 @@ Item {
     // that is `counted: false` (a pause in the line of the day) is no row of the `rows`, but has its height when it lies
     // between two that are. `keep` rows of the first one's height are the least it is, so it does not shrink under
     // something typed beside it.
-    height: {
+    // The height of the first `count` rows (and the pauses between them), by the rules above.
+    function heightOf(count) {
       var h = 0, n = 0, first = 0, kids = col.children
       for (var i = 0; i < kids.length; i++) {
         if (!kids[i].visible || kids[i].height <= 0) continue
         var b = kids[i].baseHeight !== undefined ? kids[i].baseHeight : kids[i].height
-        if (kids[i].counted === false) { if (n > 0 && n < rows) h += b; continue }
-        if (n < rows) h += b
+        if (kids[i].counted === false) { if (n > 0 && n < count) h += b; continue }
+        if (n < count) h += b
         if (n === 0) first = b
         n++
       }
       h = Math.max(h, keep * first)
       return grow > 0 && n < 3 ? Math.max(h, Math.min(contentHeight, grow * first)) : h
     }
+    height: heightOf(rows)
     contentHeight: col.implicitHeight
     // Clipped only while there is more under the wheel: with all rows in view the tips of their buttons are whole.
     clip: most > 0
@@ -858,6 +882,8 @@ Item {
         }
       }
     }
+    // What is over in the higher column goes here, so the bottom parts of the two sides (Zapiši, Limiti) begin at the same height.
+    Item { width: 1; height: view.leftGapH }
     // A quick note into ~/Work/inbox.md, and the newest open ones under it; a check ticks one off (Damir, 14.12.2026.).
     Part {
       id: jotPart
@@ -996,36 +1022,85 @@ Item {
   // What the left side shows in the room the right one leaves (1.69.0): the open PRs past the fifth, then the 4th and
   // 5th note. Counted when it opens, and kept while it is open, so the field of a note does not run away under the
   // fingers: counted again only until two counts agree (the PRs come a moment after it opens) and nothing is typed.
+  // 1.69.1: the bottom parts (Zapiši, Limiti) begin at the same height, the height of the higher top part (music, asks,
+  // PRs; Amp, the line of the day). The PRs past the fifth and the rows of the line past the eighth fill what the lower
+  // side lacks to it, as many as there are and fit; what is left is a gap over the bottom part. What comes after the
+  // count (the music, an agent) may only take rows away (late), never add: the window does not grow for rows and the
+  // side that is taller than the other is never cut.
   property int prShown: prMost
   property int notesShown: notesMost
+  property int tlExtra: 0
+  property real leftGapH: 0
+  property real rightGapH: 0
+  // What the settled count gave: a later count may give less (no room), never more, and gives it back when the room returns.
+  property int prCap: 0
+  property int tlCap: 0
+  property int notesCap: 0
   property bool settled: false
   property bool prsCounted: false  // the PRs have been seen by a settled count; those that come later are counted once
   readonly property bool typingNote: otok.typingKey === "jot"
+  readonly property bool aligned: limitsPart.visible && jotPart.visible
   // Room for the PR rows that are over: a row that lacks a few pixels is let in.
   readonly property real prSlack: Style.space(6)
   function fitRows(spare, each, most) { return each > 0 ? Math.max(0, Math.min(most, Math.floor((spare + prSlack) / each))) : 0 }
+  // Rows of the line past the ones shown that fit in `room` (pauses between them have their height).
+  function fitLine(room, most) {
+    var k = 0, base = tlList.heightOf(tlRows)
+    while (k < most && tlList.heightOf(tlRows + k + 1) - base <= room) k++
+    return k
+  }
   // Counted after the layout is composed (the heights of both sides change), not at the moment the PRs come: the left
-  // side does not yet have them then. Settled when a second count gives the same.
-  function settle() {
-    if (settled || typingNote) return
+  // side does not yet have them then. Settled when a second count gives the same; `late` is a count after that.
+  function count(late) {
     var n = otok.openPrs.length, first = prsList.firstHeight()
     var jots = (otok.jots || []).length, one = jotRepeater.count > 0 && jotRepeater.itemAt(0) ? jotRepeater.itemAt(0).height : Style.space(36)
-    // What there is to give: what the right side leaves over, and what an earlier count has already taken.
+    var prs = prMost, notes = notesMost, line = 0, leftBase = 0, rightBase = 0, lineHad = 0, common = 0, leftTop = 0, rightTop = 0, top = 0, extra = 0
     var spare = facts.implicitHeight - people.implicitHeight + (notesShown - notesMost) * one + (n > prMost ? (prShown - prMost) * first : 0)
-    var prs = prMost, notes = notesMost
-    if (n > prMost && first > 0) {
-      var extra = fitRows(spare, first, n - prMost)
-      prs += extra
-      spare -= extra * first
+    if (aligned) {
+      // Tops without the rows that are over, and the common height of the bottoms.
+      leftBase = people.implicitHeight - jotPart.implicitHeight - leftGapH - (n > prMost ? (prShown - prMost) * first : 0)
+      lineHad = tlList.heightOf(tlRows + tlExtra) - tlList.heightOf(tlRows)
+      rightBase = facts.implicitHeight - limitsPart.implicitHeight - rightGapH - lineHad
+      common = Math.max(leftBase, rightBase)
+      if (n > prMost && first > 0) prs += fitRows(common - leftBase, first, n - prMost)
+      line = fitLine(common - rightBase, tlAgents + tlEvents - tlRows)
+      if (late) { prs = Math.min(prs, prCap); line = Math.min(line, tlCap) }
+      leftTop = leftBase + (prs - prMost) * (n > prMost ? first : 0)
+      rightTop = rightBase + tlList.heightOf(tlRows + line) - tlList.heightOf(tlRows)
+      top = Math.max(leftTop, rightTop)
+      spare = limitsPart.implicitHeight - jotPart.implicitHeight + (notesShown - notesMost) * one
+      if (Math.abs(top - leftTop - leftGapH) > 0.5) leftGapH = Math.max(0, top - leftTop)
+      if (Math.abs(top - rightTop - rightGapH) > 0.5) rightGapH = Math.max(0, top - rightTop)
+    } else {
+      leftGapH = 0
+      rightGapH = 0
+      if (n > prMost && first > 0) {
+        extra = fitRows(spare, first, n - prMost)
+        prs += extra
+        spare -= extra * first
+      }
+      if (late) prs = Math.min(prs, prCap)
     }
     while (notes < 5 && jots > notes && spare >= one) { notes++; spare -= one }
-    var same = prs === prShown && notes === notesShown
+    if (late) notes = Math.min(notes, notesCap)
+    var same = prs === prShown && notes === notesShown && line === tlExtra
     prShown = prs
     notesShown = notes
-    settled = same
-    if (same && n > 0) prsCounted = true
+    tlExtra = line
+    return same
+  }
+  function settle() {
+    if (settled || typingNote) return
+    settled = count(false)
+    if (settled) { prCap = prShown; tlCap = tlExtra; notesCap = notesShown }
+    if (settled && otok.openPrs.length > 0) prsCounted = true
   }
   function settleLater() { if (!settled) Qt.callLater(settle) }
+  // After it settled, a change of the top parts (the music above the PRs, an agent, the limits gone) takes rows away only
+  // for lack of room (and gives them back, up to the settled count), and the gaps follow (measured by heights, not by
+  // the y of the parts, which runs through values while a row moves), unless a note is typed (then nothing moves; it is counted when he is done).
+  function trimLater() { if (settled && !typingNote) Qt.callLater(trim) }
+  function trim() { if (settled && !typingNote) count(true) }
   Connections {
     target: view.otok
     function onOpenPrsChanged() {
@@ -1035,6 +1110,9 @@ Item {
   }
   Connections { target: people; function onImplicitHeightChanged() { view.settleLater() } }
   Connections { target: facts; function onImplicitHeightChanged() { view.settleLater() } }
+  Connections { target: people; function onImplicitHeightChanged() { view.trimLater() } }
+  Connections { target: facts; function onImplicitHeightChanged() { view.trimLater() } }
+  onAlignedChanged: trimLater()
   // While a note is typed the PR part keeps the height it had, and takes the one it should have when that is over.
   property real prsFrozen: -1
   onTypingNoteChanged: {
@@ -1042,6 +1120,7 @@ Item {
     if (typingNote) return
     if (settled && !prsCounted && otok.openPrs.length > 0) settled = false  // the PRs came while typing
     settleLater()
+    trimLater()  // what came while typing: the gaps follow now
   }
   Component.onCompleted: {
     factsWidth = Math.max(factsMin, Math.min(factsMost, factsNeed))
@@ -1104,14 +1183,16 @@ Item {
       ScrollList {
         id: tlList
         objectName: "timelineList"
-        rows: view.tlRows
+        rows: view.tlRows + view.tlExtra
         grow: 5
         onWheeled: { view.tipHold = true; view.tipOff(null) }
         model: keyedTl
         row: TimelineRow {}
       }
     }
+    Item { width: 1; height: view.rightGapH }
     Part {
+      id: limitsPart
       objectName: "limitsPart"
       visible: view.otok.limits.length > 0
       first: !view.hasAmp && view.tlItems.length === 0
@@ -1182,10 +1263,11 @@ Item {
               Row {
                 anchors.horizontalCenter: parent.horizontalCenter
                 Repeater {
-                  model: grp.modelData.limits
+                  model: view.ringsOf(grp.modelData.limits)
                   LimitRing {
                     otok: view.otok
-                    caption: view.limitRowLabel(modelData)
+                    caption: modelData.ringCaption
+                    fullName: modelData.ringFull
                     marks: true
                     optical: true
                     size: Style.space(42)

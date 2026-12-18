@@ -11,6 +11,7 @@ Column {
   required property var otok
   required property var modelData
   property string caption: ""
+  property string fullName: ""  // the whole name of the limit when the caption is shortened: first in the tip
   property bool marks: false
   property bool optical: false  // the digits stand in the middle of the ring by their ink, not by their line (the overview)
   property bool onScreen: true  // for the beat of a limit that is nearly gone
@@ -31,6 +32,7 @@ Column {
     var r = otok.renewsIn(modelData)
     return r ? "\u{F0150} Obnova za " + r : ""
   }
+  readonly property string tipFull: marks && fullName !== "" ? (tipText !== "" ? fullName + " · " + tipText : fullName) : tipText
   spacing: Style.space(2)
   Beat { id: beat; objectName: "limitBeat"; beating: one.rest <= 5 && one.rest > 0 && !one.muted && one.onScreen }
   Item {
@@ -77,7 +79,7 @@ Column {
       objectName: "limitRingTip"
       open: aim.hovered && text !== ""
       anchors { top: parent.bottom; topMargin: Style.space(2); horizontalCenter: parent.horizontalCenter }
-      text: one.tipText
+      text: one.tipFull
       ink: one.otok.filledInk
     }
   }
