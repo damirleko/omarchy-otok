@@ -779,4 +779,257 @@ Item {
       Commons.Color.background = "#08090A"; Commons.Color.popups.text = "#F1F1EC"
     }
   }
+
+  // 1.69.1: more PR rows than five only as many as fit without the left column being taller than the right one, whatever
+  // order the music, the limits, the jobs and the PRs come in (before, while and after it opens).
+  property var player: ({ trackTitle: "Pjesma", trackArtist: "Izvođač", identity: "Chrome", trackArtUrl: "", isPlaying: true,
+    canGoPrevious: true, canTogglePlaying: true, canGoNext: true, previous: function() {}, togglePlaying: function() {}, next: function() {} })
+  function accountList() {
+    var out = []
+    ;["a", "b"].forEach(function(id) {
+      ;["5h", "tj"].forEach(function(sh) { out.push({ provider: "claude", accountId: id, account: id, active: true, group: "Claude", short: sh, rowLabel: sh, pct: 10, stale: false, main: true }) })
+    })
+    return out
+  }
+  function tops(view) {
+    var jot = findByName(view, "jotPart"), lim = findByName(view, "limitsPart")
+    return { left: jot.y - view.leftGapH, right: lim.y - view.rightGapH, jot: jot.y, lim: lim.y }
+  }
+
+  TestCase {
+    name: "Sitnice1691"
+    when: windowShown
+
+    // The count is not final: what comes after the PRs were counted (the music above them) is counted again, so the left
+    // column is never taller than the right one because of the rows past the fifth.
+    function check(arrive, label) {
+      var jobs = []
+      for (var i = 0; i < 12; i++) jobs.push(done("p" + i, 0.1 + i * 0.2))
+      var amp = function(n, exec) { return { key: "amp:t" + n, app: "amp", chat: "t" + n, exec: exec, name: "Amp", avatar: "", text: "x", since: 1765642000000 } }
+      var otok = mockOtokComp.createObject(root, { jots: jotList(5), doneToday: jobs, ampOrbs: [amp(1, "orb")], ampRunner: [amp(2, "runner")] })
+      var view = overviewComp.createObject(root, { otok: otok, rows: work(3) })
+      wait(60)
+      arrive(otok)
+      wait(300)
+      var t = tops(view)
+      if (view.aligned) compare(t.jot, t.lim, label + ": donji dijelovi nisu u istoj ravnini")
+      if (view.prShown > view.prMost)
+        verify(t.left <= t.right + view.prSlack, label + ": lijevo je više za " + (t.left - t.right) + " px, a redaka je " + view.prShown)
+      view.destroy(); otok.destroy()
+    }
+    function test_the_music_that_comes_after_the_prs_does_not_leave_the_left_side_taller() {
+      var self = this
+      check(function(o) { o.openPrs = prList(12); self.wait(150); o.music = player }, "glazba nakon PR-ova")
+    }
+    // 1.69.1, point 3: Zapiši and Limiti begin at the same height, with or without music, with 1 and 8 PRs, a short and a
+    // long line of the day, with Amp and with 5 notes; the window is never taller than the higher of the two sides.
+    function aligned(music, prs, jobsN, withAmp, jots, label) {
+      var jobs = []
+      for (var i = 0; i < jobsN; i++) jobs.push(done("p" + i, 0.1 + i * 0.2))
+      var amp = function(n, exec) { return { key: "amp:t" + n, app: "amp", chat: "t" + n, exec: exec, name: "Amp", avatar: "", text: "x", since: 1765642000000 } }
+      var otok = mockOtokComp.createObject(root, { jots: jotList(jots), doneToday: jobs, openPrs: prList(prs), limits: accountList(),
+        music: music ? player : null, ampOrbs: withAmp ? [amp(1, "orb")] : [], ampRunner: withAmp ? [amp(2, "runner")] : [] })
+      var view = overviewComp.createObject(root, { otok: otok, rows: work(2) })
+      wait(250)
+      var t = tops(view)
+      compare(t.jot, t.lim, label + ": donji dijelovi nisu u istoj ravnini")
+      var people = findByName(view, "peopleColumn"), facts = findByName(view, "factsColumn")
+      var top = Math.max(t.left, t.right)
+      verify(people.implicitHeight <= top + Math.max(findByName(view, "jotPart").implicitHeight, findByName(view, "limitsPart").implicitHeight) + 1, label + ": lijevo je više")
+      view.destroy(); otok.destroy()
+    }
+    function test_the_bottom_parts_begin_at_the_same_height() {
+      var cases = [[false, 1, 3, false, 2], [true, 1, 3, false, 2], [false, 8, 3, false, 2], [true, 8, 3, false, 2],
+        [true, 8, 14, false, 2], [false, 8, 14, true, 5], [true, 12, 14, true, 5], [true, 0, 0, false, 0], [false, 8, 1, true, 5]]
+      cases.forEach(function(c) { aligned(c[0], c[1], c[2], c[3], c[4], JSON.stringify(c)) })
+    }
+    function test_the_field_does_not_move_while_a_note_is_typed_and_the_gaps_stay() {
+      var jobs = []
+      for (var i = 0; i < 10; i++) jobs.push(done("p" + i, 0.1 + i * 0.2))
+      var otok = mockOtokComp.createObject(root, { jots: jotList(2), doneToday: jobs, openPrs: prList(8), limits: accountList(), music: player })
+      var view = overviewComp.createObject(root, { otok: otok, rows: work(2) })
+      wait(250)
+      otok.typingKey = "jot"
+      var field = findByName(view, "jotInput"), at = field.mapToItem(view, 0, 0).y
+      var seq = [function() { view.rows = work(5) }, function() { otok.openPrs = prList(2) },
+        function() { otok.openPrs = prList(12) }, function() { view.rows = work(0) }]
+      seq.forEach(function(f) { f(); wait(100); compare(field.mapToItem(view, 0, 0).y, at, "polje stoji") })
+      view.destroy(); otok.destroy()
+    }
+    function test_without_limits_the_layout_is_as_before_and_a_tall_ask_cuts_nothing() {
+      var otok = mockOtokComp.createObject(root, { jots: jotList(3), openPrs: prList(8), music: player })
+      var view = overviewComp.createObject(root, { otok: otok, rows: work(1) })
+      wait(250)
+      compare(view.leftGapH, 0)
+      compare(view.rightGapH, 0)
+      verify(!view.aligned)
+      view.destroy(); otok.destroy()
+    }
+    // 1.69.1, point 2: the words under a ring are short ("Claude/GPT" was cut to "Claude/…"); the name of the group stays,
+    // the whole name of the limit is in the tip; two limits of one group differ; the small card is as it was.
+    function test_a_ring_has_a_short_caption_and_the_whole_name_is_in_the_tip() {
+      var lim = function(group, short, row, name, main) { return { provider: main ? "claude" : "agy", accountId: "a", account: "a", active: true, group: group, short: short, rowLabel: row, name: name, pct: 20, stale: false, main: main } }
+      var one = [lim("Claude", "5h", "5 h", "Claude 5 sati", true), lim("Claude", "tj", "Tj.", "Claude tjedni", true), lim("Claude Fable", "tj", "Fable", "Claude Fable tjedni", true),
+        lim("Claude Google", "tj", "Claude/GPT", "Claude Google tjedni", false)]
+      var otok = mockOtokComp.createObject(root, { limits: one })
+      var view = overviewComp.createObject(root, { otok: otok })
+      wait(60)
+      var rings = findAllByName(view, "limitRing")
+      compare(rings.map(function(r) { return r.caption }), ["5 h", "Tj.", "Fable", "Tj."])
+      compare(rings[3].fullName, "Claude Google tjedni")
+      verify(rings[3].tipFull.indexOf("Claude Google tjedni") === 0, "puni naziv u oblačiću")
+      compare(rings[0].fullName, "", "kratka oznaka je cijela: nema što dodati")
+      compare(findAllByName(view, "accountName").map(function(n) { return n.text }).slice(-1)[0], "Google")
+      view.destroy(); otok.destroy()
+      // Two limits of one group that would read the same.
+      var two = one.slice(0, 2).concat([lim("Claude Google", "tj", "Claude/GPT", "Claude Google tjedni", false), lim("Claude Google", "tj", "Gemini Pro", "Gemini Pro tjedni", false)])
+      otok = mockOtokComp.createObject(root, { limits: two })
+      view = overviewComp.createObject(root, { otok: otok })
+      wait(60)
+      rings = findAllByName(view, "limitRing")
+      var caps = rings.map(function(r) { return r.caption })
+      compare(caps.slice(2), ["Claude", "Gemini"])
+      verify(caps.every(function(c) { return c.length <= 6 }))
+      view.destroy(); otok.destroy()
+      // The same first word: told apart by the number.
+      var three = [lim("Claude", "5h", "5 h", "x", true), lim("Claude Google", "tj", "Claude/GPT", "a", false), lim("Claude Google", "tj", "Claude/Opus", "b", false)]
+      otok = mockOtokComp.createObject(root, { limits: three })
+      view = overviewComp.createObject(root, { otok: otok })
+      wait(60)
+      caps = findAllByName(view, "limitRing").map(function(r) { return r.caption })
+      verify(caps[1] !== caps[2], "dva limita iste skupine se razlikuju: " + caps)
+      view.destroy(); otok.destroy()
+    }
+    function tallRight(extra) {
+      var jobs = []
+      for (var i = 0; i < 14; i++) jobs.push(done("p" + i, 0.1 + i * 0.2))
+      var amp = function(n, exec) { return { key: "amp:t" + n, app: "amp", chat: "t" + n, exec: exec, name: "Amp", avatar: "", text: "x", since: 1765642000000 } }
+      return Object.assign({ jots: jotList(5), doneToday: jobs, ampOrbs: [amp(1, "orb")], ampRunner: [amp(2, "runner")] }, extra || {})
+    }
+
+    // Review, point 1: the limits go away while it is open: the gap goes, the window is as without them.
+    function test_the_gap_goes_when_the_limits_go_and_comes_when_they_come() {
+      var otok = mockOtokComp.createObject(root, tallRight({ openPrs: prList(1), limits: accountList() }))
+      var view = overviewComp.createObject(root, { otok: otok, rows: work(2) })
+      wait(250)
+      var t = tops(view)
+      compare(t.jot, t.lim)
+      otok.limits = []
+      wait(250)
+      verify(!view.aligned)
+      compare(view.leftGapH, 0, "stari razmak ode")
+      compare(view.rightGapH, 0)
+      var bare = mockOtokComp.createObject(root, tallRight({ openPrs: prList(1) }))
+      var fresh = overviewComp.createObject(root, { otok: bare, rows: work(2) })
+      wait(250)
+      compare(view.implicitHeight, fresh.implicitHeight, "prozor kao bez limita")
+      otok.limits = accountList()
+      wait(250)
+      t = tops(view)
+      verify(view.aligned)
+      compare(t.jot, t.lim, "limiti se vrate: crte su opet u istoj ravnini")
+      fresh.destroy(); bare.destroy(); view.destroy(); otok.destroy()
+    }
+
+    // Point 2: what comes while a note is typed is aligned when he is done; while he types nothing moves.
+    function test_the_lines_are_aligned_when_the_typing_is_over() {
+      var otok = mockOtokComp.createObject(root, { jots: jotList(3), doneToday: [done("a", 1), done("b", 2)], openPrs: prList(3), limits: accountList() })
+      var view = overviewComp.createObject(root, { otok: otok, rows: work(1) })
+      wait(250)
+      var t = tops(view)
+      compare(t.jot, t.lim)
+      otok.typingKey = "jot"
+      var field = findByName(view, "jotInput"), at = field.mapToItem(view, 0, 0).y
+      otok.openPrs = prList(2)
+      wait(150)
+      compare(field.mapToItem(view, 0, 0).y, at, "dok se tipka polje stoji")
+      otok.typingKey = ""
+      wait(300)
+      t = tops(view)
+      compare(t.jot, t.lim, "nakon tipkanja crte su u istoj ravnini")
+      // The music comes while he types: aligned when he is done.
+      otok.typingKey = "jot"
+      otok.music = player
+      wait(150)
+      otok.typingKey = ""
+      wait(300)
+      t = tops(view)
+      compare(t.jot, t.lim, "glazba za vrijeme tipkanja: crte se poravnaju na kraju")
+      view.destroy(); otok.destroy()
+    }
+
+    // Point 3: fewer PRs for a moment (and fewer jobs, notes) is no reason to keep fewer rows for good.
+    function test_a_short_dip_of_the_data_does_not_take_rows_for_good() {
+      var otok = mockOtokComp.createObject(root, tallRight({ openPrs: prList(12), limits: accountList() }))
+      var view = overviewComp.createObject(root, { otok: otok, rows: work(2) })
+      wait(300)
+      var prs = view.prShown, line = view.tlExtra, notes = view.notesShown, gap = view.leftGapH
+      verify(prs > view.prMost, "ima viška: " + prs)
+      var jobs = otok.doneToday, jots = otok.jots
+      otok.openPrs = prList(2); otok.doneToday = jobs.slice(0, 3); otok.jots = jots.slice(0, 1)
+      wait(300)
+      otok.openPrs = prList(12); otok.doneToday = jobs; otok.jots = jots
+      wait(300)
+      compare(view.prShown, prs, "PR-ovi se vrate")
+      compare(view.tlExtra, line, "crta dana se vrati")
+      compare(view.notesShown, notes, "bilješke se vrate")
+      verify(Math.abs(view.leftGapH - gap) < 1.5, "razmak " + view.leftGapH + " umjesto " + gap)
+      var t = tops(view)
+      compare(t.jot, t.lim)
+      view.destroy(); otok.destroy()
+    }
+
+    // Point 4: the left side really is the higher one: music, 12 PRs, few jobs, no Amp. Five rows, not more.
+    function test_when_the_left_side_is_higher_there_are_five_rows() {
+      ;[true, false].forEach(function(lim) {
+        var otok = mockOtokComp.createObject(root, { jots: jotList(3), doneToday: [done("a", 1), done("b", 2)], openPrs: prList(12), music: player, limits: lim ? accountList() : [] })
+        var view = overviewComp.createObject(root, { otok: otok, rows: work(1) })
+        wait(300)
+        compare(view.prShown, view.prMost, "limiti " + lim)
+        if (lim) { var t = tops(view); compare(t.jot, t.lim) }
+        view.destroy(); otok.destroy()
+      })
+    }
+
+    // Point 4b: the room comes back after it settled (the music goes): no row is added to what was counted.
+    function test_the_room_that_comes_after_the_count_adds_no_rows() {
+      var otok = mockOtokComp.createObject(root, tallRight({ openPrs: prList(12), limits: accountList(), music: player }))
+      var view = overviewComp.createObject(root, { otok: otok, rows: work(2) })
+      wait(300)
+      var prs = view.prShown, line = view.tlExtra
+      otok.music = null
+      view.rows = work(0)
+      wait(300)
+      verify(view.prShown <= prs, "bez novih redaka: " + view.prShown + " > " + prs)
+      verify(view.tlExtra <= line)
+      view.destroy(); otok.destroy()
+    }
+
+    // Point 5: while the question of an agent comes in (the rows move for a moment) the rows and the gaps do not flicker.
+    function test_a_question_that_comes_in_does_not_flicker_the_count() {
+      var otok = mockOtokComp.createObject(root, tallRight({ openPrs: prList(12), limits: accountList() }))
+      var view = overviewComp.createObject(root, { otok: otok, rows: work(2) })
+      wait(300)
+      var seen = [view.prShown]
+      view.rows = work(2).concat([{ id: "q1", kind: "need", jobs: [{ key: "q1", name: "Claude", app: "claude", text: "Smijem li?", since: Date.now() }] }])
+      for (var i = 0; i < 30; i++) { wait(16); if (seen[seen.length - 1] !== view.prShown) seen.push(view.prShown) }
+      wait(300)
+      if (seen[seen.length - 1] !== view.prShown) seen.push(view.prShown)
+      verify(seen.length <= 2, "PR redaka mijenja više puta: " + seen)
+      var t = tops(view)
+      compare(t.jot, t.lim)
+      view.destroy(); otok.destroy()
+    }
+    function test_the_music_before_the_prs() {
+      check(function(o) { o.music = player; o.openPrs = prList(12) }, "glazba prije PR-ova")
+    }
+    function test_the_limits_and_the_music_after_the_prs() {
+      var self = this
+      check(function(o) { o.openPrs = prList(12); self.wait(150); o.limits = accountList(); self.wait(100); o.music = player }, "limiti pa glazba")
+    }
+    function test_the_music_goes_away_and_comes_back() {
+      var self = this
+      check(function(o) { o.music = player; o.openPrs = prList(12); self.wait(150); o.music = null; self.wait(150); o.music = player }, "glazba ode i vrati se")
+    }
+  }
 }
