@@ -1071,7 +1071,7 @@ Item {
       var tip = findByName(view, "rowTip")
       verify(!tip.visible)
       mouseMove(row, 100, 10); mouseMove(row, 103, 11)
-      wait(250)
+      wait(450)
       verify(tip.visible)
       compare(tip.text, "Tijelo " + row.newest.summary, "jedna obavijest: samo tijelo")
       // Five of one sender are ONE row, no edges; its bubble says the body and how many.
@@ -1082,7 +1082,7 @@ Item {
       var pile = rows[0]
       compare(findAllByName(pile, "noteEdge").length, 0, "nema hrpe")
       mouseMove(pile, 100, 10); mouseMove(pile, 103, 11)
-      wait(250)
+      wait(450)
       compare(tip.text, "Opet · 5 obavijesti")
       row = findAllByName(list, "noteEntry").filter(function(e) { return e.group.notes.length === 1 })[0]
       var cross = findByName(row, "noteForget"), at = cross.mapToItem(row, cross.width / 2, cross.height / 2)
@@ -1091,14 +1091,14 @@ Item {
       verify(cross.enabled && cross.opacity === 1, "× je tu")
       verify(!tip.visible, "nad × nema oblačića retka")
       mouseMove(row, 100, 10); mouseMove(row, 103, 11)
-      wait(250)
+      wait(450)
       verify(tip.visible)
       ;["Ivo", "Eva", "Tea", "Maja"].forEach(function(n) { box.receive(fake({ summary: n })) })
       wait(50)
       verify(list.contentHeight > list.height, "ima što skrolati")
       row = findAllByName(list, "noteEntry").filter(function(e) { return e.group.notes.length === 1 })[0]
       mouseMove(row, 100, 10); mouseMove(row, 103, 11)
-      wait(250)
+      wait(450)
       verify(tip.visible)
       mouseWheel(list, 100, 60, 0, -120)
       wait(250)
@@ -1234,7 +1234,7 @@ Item {
     function hoverDone(view, i) {
       var rows = findAllByName(findByName(view, "timelineList"), "doneJob")
       mouseMove(rows[i], 200, 10); mouseMove(rows[i], 203, 11)
-      wait(250)
+      wait(450)
     }
     function test_45_same_snapshot_keeps_the_done_bubble_and_the_rows() {
       var svc = loadRealService()
@@ -1276,7 +1276,7 @@ Item {
         var top = { id: "chat:c", key: "c", app: "orca", name: "Treći", text: "Treći posao", at: t, ms: 100, said: "Treći kaže", steps: [{ key: "c", app: "orca", name: "Treći", text: "Treći posao", at: t, ms: 100, said: "Treći kaže" }] }
         return [top].concat(jobs)
       }))
-      wait(300)
+      wait(450)
       var rows = findAllByName(findByName(view, "timelineList"), "doneJob")
       compare(rows.length, 3)
       verify(tip.visible, "oblačić je odmah opet na poslu pod mišem")

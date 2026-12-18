@@ -88,7 +88,6 @@ Column {
         return mid + Math.max(-left, Math.min(0, one.within.width - (left + width)))
       }
       text: one.tipFull
-      ink: one.otok.filledInk
     }
   }
   Plain { width: parent.width; horizontalAlignment: Text.AlignHCenter; font.pixelSize: Style.font.caption; maximumLineCount: 2; lineHeight: 0.9; text: one.caption }

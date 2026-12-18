@@ -1638,7 +1638,7 @@ Item {
       var y0 = rows[0].y
       mouseMove(rows[0], rows[0].width / 2, 10)
       mouseMove(rows[0], rows[0].width / 2 + 2, 11)
-      wait(250)
+      wait(450)
       verify(tip.visible && tip.opacity === 1)
       compare(tip.text, otok.duration(jobs[0].ms) + " · " + jobs[0].said)
       // (Item.contains() takes a point, not an item: it was "false" only because the bubble stood outside the list's box by luck.)
@@ -1653,7 +1653,7 @@ Item {
       // On a row without a reply the bubble says only how long it took.
       mouseMove(rows[1], rows[1].width / 2, 10)
       mouseMove(rows[1], rows[1].width / 2 + 2, 11)
-      wait(250)
+      wait(450)
       verify(tip.visible)
       compare(tip.text, otok.duration(jobs[1].ms))
       // A step has its own.
@@ -1662,7 +1662,7 @@ Item {
       var step = findAllByName(findAllByName(rows[0], "doneSteps")[0], "entryText").map(function(t) { return t.parent })[1]
       mouseMove(step, step.width / 2, 5)
       mouseMove(step, step.width / 2 + 2, 6)
-      wait(250)
+      wait(450)
       compare(tip.text, otok.duration(jobs[0].steps[1].ms) + " · Odgovor koraka")
       verify(tip.visible)
       // The mouse leaves: it goes. A scroll takes it too, and it comes back only when the mouse moves.
@@ -1671,7 +1671,7 @@ Item {
       verify(!tip.visible)
       mouseMove(step, step.width / 2, 5)
       mouseMove(step, step.width / 2 + 2, 6)
-      wait(250)
+      wait(450)
       verify(tip.visible)
       mouseWheel(list, list.width / 2, list.height / 2, 0, -120)
       wait(250)
@@ -1679,7 +1679,7 @@ Item {
       list.contentY = 0
       wait(30)
       mouseMove(step, step.width / 2, 7)
-      wait(250)
+      wait(450)
       verify(tip.visible, "miš se pomakne: opet je tu")
       // A row that goes takes it.
       otok.doneToday = []

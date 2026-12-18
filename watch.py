@@ -487,6 +487,182 @@ def turn_facts(path):
     return ""  # the turn began before what was read: a part of the count would mislead
 
 
+# ---- what a session does now (1.71.0): a sign and the step of its plan; never what is in a command or a file
+
+TESTS_NOW = re.compile(TESTS.pattern + r"|\bqmltestrunner\b")
+LOOKS = {"cat", "head", "tail", "ls", "find", "wc", "grep", "rg", "pwd", "cd", "stat", "file", "tree", "du", "df", "less", "sort", "uniq", "cut", "tr", "echo", "true"}
+LOOKS_GIT = {"log", "show", "diff", "status", "blame", "branch", "rev-parse", "ls-files"}
+SEEING = ("Read", "Grep", "Glob", "WebSearch", "WebFetch")
+STEPS_AT = 4 << 20  # the first time only this much of the end of a transcript is read
+PR_MADE = re.compile(r"\bgh\s+pr\s+create\b")
+doing_state = {}  # transcript -> {"pos", "id", "doing", "plan": [[title, status], ...], "making": ids of calls that make a pull request, "made": how many did in this turn}
+
+
+FIND_RUNS = {"-delete", "-exec", "-execdir", "-ok", "-okdir", "-fprint", "-fprint0", "-fprintf", "-fls"}  # find that does something
+BRANCH_LOOKS = {"-a", "-r", "-v", "-vv", "-l", "-i", "--all", "--remotes", "--verbose", "--list", "--show-current", "--contains", "--no-contains",
+                "--merged", "--no-merged", "--points-at", "--sort", "--format", "--color", "--no-color", "--column", "--no-column", "--abbrev",
+                "--no-abbrev", "--ignore-case"}  # git branch that only lists
+BRANCH_TAKES = {"-l", "--list", "--contains", "--no-contains", "--merged", "--no-merged", "--points-at"}  # after these a word is a pattern or a commit
+
+
+def reads(word, words):
+    """One tool of LOOKS with the words it was given: does it only read?"""
+    if word == "sed":
+        return "-n" in words and not any(x.startswith("-") and "i" in x[1:] and not x.startswith("--") for x in words)
+    if word == "git":
+        if len(words) < 2 or words[1] not in LOOKS_GIT:
+            return False
+        if words[1] != "branch":
+            return True
+        rest = words[2:]
+        if any(x.startswith("-") and x.split("=")[0] not in BRANCH_LOOKS for x in rest):
+            return False
+        return all(x.startswith("-") for x in rest) or any(x.split("=")[0] in BRANCH_TAKES for x in rest)
+    if word == "find":
+        return not FIND_RUNS & set(words)
+    if word == "sort":
+        return not any(x.startswith("--output") or x.startswith("--compress-program") or (x.startswith("-") and not x.startswith("--") and "o" in x[1:]) for x in words)
+    return word in LOOKS
+
+
+def looks_only(cmd):
+    """A shell command that only reads: every part of it is one of LOOKS, and nothing is written."""
+    if ">" in cmd or "`" in cmd or "$(" in cmd:
+        return False
+    for part in re.split(r"&&|\|\||;|\|", cmd):
+        words = part.split()
+        while words and re.match(r"^\w+=", words[0]):
+            words = words[1:]
+        if not words:
+            continue
+        if not reads(os.path.basename(words[0]), words):
+            return False
+    return True
+
+
+def sign_of(name, given):
+    """"write", "test", "read", "run", or "" for a tool that says nothing"""
+    if name in EDITS:
+        return "write"
+    if name in SEEING:
+        return "read"
+    if name == "Bash":
+        cmd = str(given.get("command") or "")
+        return "test" if TESTS_NOW.search(cmd) else "read" if looks_only(cmd) else "run"
+    return ""
+
+
+def move_plan(plan, given):
+    """update_plan: a new list (`items`), or a move in the old one: `advance`, `done` and `start` (from 1)"""
+    items = given.get("items")
+    if isinstance(items, list):
+        return [[str(t.get("content") or ""), str(t.get("status") or "")] for t in items if isinstance(t, dict)]
+    plan = [list(t) for t in plan]
+    if given.get("advance") is True:
+        now = next((t for t in plan if t[1] == "in_progress"), None)
+        if now:
+            now[1] = "completed"
+        nxt = next((t for t in plan if t[1] == "pending"), None)
+        if nxt:
+            nxt[1] = "in_progress"
+    for key, status in (("done", "completed"), ("start", "in_progress")):
+        for n in given.get(key) if isinstance(given.get(key), list) else [given.get(key)] if isinstance(given.get(key), int) else []:
+            if isinstance(n, int) and 1 <= n <= len(plan):
+                plan[n - 1][1] = status
+    return plan
+
+
+def steps_of(plan):
+    """{"n", "of", "text"}: the step that is in progress, else the first that waits; None for a plan of one step or a finished one"""
+    if len(plan) < 2:
+        return None
+    n = next((i for i, t in enumerate(plan) if t[1] == "in_progress"), None)
+    if n is None:
+        n = next((i for i, t in enumerate(plan) if t[1] != "completed"), None)
+    return None if n is None else {"n": n + 1, "of": len(plan), "text": clip(plan[n][0], 80)}
+
+
+MADE_NEW = 120  # s; a pull request made longer ago is not news when a session is read (the first time, or again)
+
+
+def recent(d):
+    """Was this line written lately? One without a time (or one that cannot be read) counts as lately"""
+    try:
+        at = datetime.fromisoformat(str(d.get("timestamp")).replace("Z", "+00:00")).timestamp()
+    except ValueError:
+        return True
+    return time.time() - at < MADE_NEW
+
+
+def take_turns(state, data):
+    """Lines of a transcript, in order, into the state of what its session does"""
+    for line in data.split(b"\n"):
+        if b'"user"' not in line and b'"tool_use"' not in line and b'"tool_result"' not in line:
+            continue
+        try:
+            d = json.loads(line)
+            if not isinstance(d, dict) or d.get("isSidechain"):
+                continue
+            if is_prompt(d):
+                state["doing"], state["plan"] = "", []  # `made` and `making` stay: a count of the session, a new message does not take it back
+                continue
+            c = (d.get("message") or {}).get("content")
+            for x in c if isinstance(c, list) else []:
+                if not isinstance(x, dict):
+                    continue
+                if x.get("type") == "tool_result":
+                    # A pull request is made when its call has an answer that is not an error: only then GitHub is asked.
+                    if x.get("tool_use_id") in state["making"]:
+                        state["making"].discard(x.get("tool_use_id"))
+                        state["made"] += 0 if x.get("is_error") or not recent(d) else 1
+                    continue
+                if d.get("type") != "assistant" or x.get("type") != "tool_use" or not isinstance(x.get("name"), str):
+                    continue
+                name, given = x["name"], x.get("input") if isinstance(x.get("input"), dict) else {}
+                if name.endswith("update_plan"):
+                    state["plan"] = move_plan(state["plan"], given)
+                elif name == "TodoWrite" and isinstance(given.get("todos"), list):
+                    state["plan"] = [[str(t.get("content") or ""), str(t.get("status") or "")] for t in given["todos"] if isinstance(t, dict)]
+                else:
+                    state["doing"] = sign_of(name, given) or state["doing"]
+                    if name == "Bash" and PR_MADE.search(str(given.get("command") or "")) and isinstance(x.get("id"), str):
+                        state["making"].add(x["id"])
+        except (ValueError, AttributeError, TypeError):
+            continue
+
+
+def file_doing(path):
+    """(sign, steps, pull requests made by the session) of what a Claude session does: read again only from where it was read before; a file that
+    is shorter or another one is read from its end again. Half a line waits until it is whole."""
+    try:
+        s = os.stat(path)
+    except (OSError, TypeError):
+        return "", None, 0
+    state = doing_state.get(path)
+    if state and (state["id"] != (s.st_dev, s.st_ino) or s.st_size < state["pos"]):
+        state = None
+    first = not state
+    if first:
+        if len(doing_state) > 50:
+            doing_state.clear()
+        state = doing_state[path] = {"id": (s.st_dev, s.st_ino), "pos": max(0, s.st_size - STEPS_AT), "doing": "", "plan": [], "making": set(), "made": 0}
+        first = state["pos"] > 0  # it begins inside a line
+    if s.st_size > state["pos"]:
+        try:
+            with open(path, "rb") as f:
+                f.seek(state["pos"])
+                data = f.read(s.st_size - state["pos"])
+        except OSError:
+            return state["doing"], steps_of(state["plan"]), state["made"]
+        end, cut = data.rfind(b"\n") + 1, 0
+        if first:
+            cut = data.find(b"\n") + 1  # the rest of that line is not a whole one
+        if end > cut:
+            state["pos"] += end
+            take_turns(state, data[cut:end])
+    return state["doing"], steps_of(state["plan"]), state["made"]
+
+
 def is_mail(prompt):
     """From Orca or another agent, not written by Damir"""
     return prompt.startswith(("────", "[Orca"))
@@ -708,6 +884,17 @@ def read_ask(sid, waiting, since, now):
     return {}
 
 
+def session_job(d, pid, desktop, key, at):
+    """The job of a Claude session that is in a turn: its words, the sign of what it does now and the step of its plan"""
+    job = {"app": "claude" if desktop else "terminal", "name": "Claude", "avatar": "",
+           "bot": "", "selector": "", "chat": str(d.get("hostSessionId") or ""), "key": key, "since": at,
+           "text": clip(d.get("name") or os.path.basename(str(d.get("cwd") or ""))),
+           "pids": [] if desktop else parents(pid), "tx": transcript(d)}
+    job["said"] = file_said(job["tx"])
+    job["doing"], job["steps"], job["made"] = file_doing(job["tx"])
+    return job
+
+
 def read_sessions(files, now):
     """(sessions in a turn, sessions asking Damir, keys of those that are idle)"""
     active, needs, idle = {}, {}, set()
@@ -759,11 +946,7 @@ def read_sessions(files, now):
         if status not in ("busy", "waiting"):
             idle.add(key)
             continue
-        job = {"app": "claude" if desktop else "terminal", "name": "Claude", "avatar": "",
-               "bot": "", "selector": "", "chat": str(d.get("hostSessionId") or ""), "key": key, "since": at,
-               "text": clip(d.get("name") or os.path.basename(str(d.get("cwd") or ""))),
-               "pids": [] if desktop else parents(pid), "tx": transcript(d)}
-        job["said"] = file_said(job["tx"])
+        job = session_job(d, pid, desktop, key, at)
         active[key] = job  # still in its turn while it asks
         if status == "waiting":
             k = "%s:%s" % (key, at)
@@ -1069,7 +1252,7 @@ class Tracker:
             if k in self.active:
                 active[k] = dict(j, since=min(j["since"], self.active[k]["since"]))
         # A new reply in a turn that goes on, or a way to answer, changes only what a row shows.
-        said = lambda d: {k: (j.get("said"), j.get("to")) for k, j in d.items()}
+        said = lambda d: {k: (j.get("said"), j.get("to"), j.get("doing"), j.get("steps"), j.get("made")) for k, j in d.items()}
         changed = (self.first or bool(events) or set(active) != set(self.active) or set(wait) != set(self.wait)
                    or said(active) != said(self.active) or said(wait) != said(self.wait))
         self.active, self.wait, self.first = active, wait, False
@@ -1451,7 +1634,7 @@ def main():
             changed, events = claude.update(active, needs, {}, now, idle)
             for e in events:
                 if e["k"] == "done" and e["job"].get("tx"):
-                    e["job"] = dict(e["job"], said=file_said(e["job"]["tx"]) or e["job"].get("said", ""), facts=turn_facts(e["job"]["tx"]))
+                    e["job"] = dict(e["job"], said=file_said(e["job"]["tx"]) or e["job"].get("said", ""), facts=turn_facts(e["job"]["tx"]), made=file_doing(e["job"]["tx"])[2])
             if changed:
                 report(events)
         if HEALTH != told_health:

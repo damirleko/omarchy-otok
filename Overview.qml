@@ -249,7 +249,6 @@ Item {
         open: headAim.hovered
         anchors { left: parent.right; leftMargin: Style.space(4); verticalCenter: parent.verticalCenter }
         text: head.text
-        ink: view.otok.filledInk
       }
     }
     AmpIcon {
@@ -272,7 +271,9 @@ Item {
     Hair { objectName: "partRule"; visible: !parent.first; x: view.pad; y: Style.space(9); width: parent.width - 2 * x }
     Column { id: body; x: view.pad + Style.space(2); y: Style.space(10); width: parent.width - 2 * x; topPadding: Style.space(11); bottomPadding: Style.space(10) }
   }
-  // One quick note: one line, its words and a check that ticks it off; when it was written is in the bubble on the mouse.
+  // One quick note: one line, its words and a check that ticks it off. While the mouse is on the row, when it was written
+  // is in the row (dim), and "Gotovo" in its place while the mouse is on the check: no bubble, and the words never move, for the
+  // place of both is kept. A note that does not fit has a bubble with all its words.
   component JotRow: Item {
     id: jotRow
     property var note: null
@@ -281,18 +282,33 @@ Item {
     height: Style.space(28)
     z: jotAim.hovered ? 20 : 0  // its bubble over the rows under it
     readonly property string said: jotRow.note ? view.jotWhen(jotRow.note.at) : ""
+    readonly property real keep: Math.max(whenText.implicitWidth, doneText.implicitWidth) + Style.space(8)  // the room of the date, always kept
     HoverHandler { id: jotAim }
-    Small { id: jotText; objectName: "jotText"; anchors.verticalCenter: parent.verticalCenter; width: parent.width - tickChip.width - Style.space(10); text: jotRow.note ? jotRow.note.text : "" }
-    Tip {
-      objectName: "jotTip"
-      open: jotAim.hovered
-      x: 0; y: parent.height - Style.space(2)
-      maxWidth: Math.min(Style.space(280), parent.width)
-      lines: 4
-      // The date, and the whole note when the row cuts it.
-      text: [jotRow.said, jotText.truncated ? jotRow.note.text : ""].filter(Boolean).join(" · ")
-      ink: view.otok.filledInk
+    Small { id: jotText; objectName: "jotText"; anchors.verticalCenter: parent.verticalCenter; width: parent.width - tickChip.width - Style.space(10) - jotRow.keep; text: jotRow.note ? jotRow.note.text : "" }
+    Small {
+      id: whenText
+      objectName: "jotWhen"
+      anchors { right: tickChip.left; rightMargin: Style.space(4); verticalCenter: parent.verticalCenter }
+      elide: Text.ElideNone
+      color: view.soft
+      opacity: jotAim.hovered && !tickChip.hovered ? 1 : 0
+      Behavior on opacity { NumberAnimation { duration: Style.duration(120) } }
+      text: jotRow.said
     }
+    Small {
+      id: doneText
+      objectName: "jotDone"
+      anchors { right: tickChip.left; rightMargin: Style.space(4); verticalCenter: parent.verticalCenter }
+      elide: Text.ElideNone
+      color: view.signInk.done
+      opacity: tickChip.hovered ? 1 : 0
+      Behavior on opacity { NumberAnimation { duration: Style.duration(120) } }
+      text: "Gotovo"
+    }
+    // Its words are said by the bubble of the overview (jotTip), under the last note, so no note is covered and no rule runs through it.
+    readonly property bool wide: jotAim.hovered && jotText.truncated
+    onWideChanged: view.jotHot = wide ? jotRow : (view.jotHot === jotRow ? null : view.jotHot)
+    Component.onDestruction: if (view.jotHot === jotRow) view.jotHot = null
     // The check alone, no circle; its place to click is as big as it was.
     Chip {
       id: tickChip
@@ -302,8 +318,8 @@ Item {
       color: "transparent"
       border.width: 0
       ink: hovered ? Commons.Color.popups.text : view.soft
-      tip: "Gotovo"
-      tipRight: true
+      tip: "Gotovo"  // only the name for the reader of the screen; the word is drawn in the row
+      bubble: false
       onClicked: if (jotRow.note) view.otok.tick(jotRow.note)
     }
   }
@@ -435,7 +451,6 @@ Item {
       open: entry.tip !== "" && entryMouse.containsMouse && entryMouse.mouseX >= entryEnd.x - Style.space(8)
       anchors { right: entryEnd.left; rightMargin: Style.space(6); verticalCenter: entryEnd.verticalCenter }
       text: entry.tip
-      ink: view.otok.filledInk  // on a tip the color of the text
     }
     MouseArea { id: entryMouse; anchors.fill: parent; hoverEnabled: true; onPositionChanged: function(m) { if (view.mouseMoved(entryMouse, m)) entry.moved() }  cursorShape: Qt.PointingHandCursor; acceptedButtons: Qt.LeftButton | Qt.RightButton; onClicked: function(e) { if (e.button === Qt.RightButton) entry.rightClicked(); else entry.clicked() } }
   }
@@ -833,7 +848,6 @@ Item {
         open: aim.hovered && text !== ""
         anchors { bottom: parent.top; bottomMargin: Style.space(4); horizontalCenter: parent.horizontalCenter }
         text: limit.hoverTip
-        ink: view.otok.filledInk
       }
     }
     Rectangle {
@@ -1363,7 +1377,6 @@ Item {
                   open: nameAim.hovered && text !== ""
                   anchors { bottom: parent.top; bottomMargin: Style.space(4); horizontalCenter: parent.horizontalCenter }
                   text: grp.modelData.tip
-                  ink: view.otok.filledInk
                 }
               }
             }
@@ -1428,6 +1441,34 @@ Item {
     }
   }
 
+  // The whole words of a note that does not fit: one bubble for all the notes, under the last of them and inside the card; where
+  // that leaves no room (the foot), above the field. It never lies over another note, and is over every rule.
+  property var jotHot: null
+  Tip {
+    objectName: "jotTip"
+    who: view.jotHot
+    open: view.jotHot !== null
+    text: view.jotHot && view.jotHot.note ? view.jotHot.note.text : ""
+    lines: 4
+    maxWidth: Math.min(Style.space(280), jotField.width)
+    // Under the last note and over the card; else above the field; else (no room for either) in the right column, level with its note and
+    // as far up as it must go to be all inside the card.
+    readonly property bool aside: {
+      var last = view.jotHot ? jotRepeater.itemAt(jotRepeater.count - 1) : null
+      if (!last) return false
+      var below = last.mapToItem(view, 0, last.height).y + Style.space(3)
+      return below + height > view.height - foot.height && jotField.mapToItem(view, 0, 0).y - height - Style.space(3) < 0
+    }
+    x: !view.jotHot ? 0 : aside ? Math.min(facts.x + view.pad, view.width - view.pad - width) : jotField.mapToItem(view, 0, 0).x
+    y: {
+      var last = view.jotHot ? jotRepeater.itemAt(jotRepeater.count - 1) : null
+      if (!last) return 0
+      if (aside) return Math.max(0, Math.min(view.jotHot.mapToItem(view, 0, 0).y, view.height - height - Style.space(3)))
+      var below = last.mapToItem(view, 0, last.height).y + Style.space(3)
+      return below + height <= view.height - foot.height ? below : jotField.mapToItem(view, 0, 0).y - height - Style.space(3)
+    }
+  }
+
   // What a row does not write: how long a job or a step of "Danas gotovo" took and what it said last, and when a
   // notification came, in a bubble on the mouse. A list clips what is in it, so the bubble is
   // the overview's own: over the row (under it only when there is no room above), inside the card. It goes when the mouse
@@ -1458,12 +1499,12 @@ Item {
   function doneTipText(j) { return [j.ms > 0 ? otok.duration(j.ms) : "", j.said].filter(Boolean).join(" · ") }
   Tip {
     objectName: "rowTip"
+    who: view.tipRow
     open: view.tipRow !== null
     text: view.tipText
     // The bubble of a card says more; that of "+N" has a line for each of those that wait.
     lines: !view.tipRow ? 4 : view.tipRow.tipLines > 0 ? view.tipRow.tipLines : view.tipRow.cardTip === true ? 6 : 4
     maxWidth: Math.min(Style.space(280), view.width - 2 * view.pad)
-    ink: view.otok.filledInk
     x: Math.max(view.pad, Math.min(view.tipX, view.width - view.pad - width))
     y: view.tipY - height - Style.space(3) < 0 ? view.tipY + view.tipH + Style.space(3) : view.tipY - height - Style.space(3)
   }
