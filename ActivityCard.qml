@@ -1,0 +1,155 @@
+import QtQuick
+import Quickshell.Widgets
+import qs.Commons
+import qs.Commons as Commons
+
+// One activity on top of the big overview (1.70.0), as a card 64 high: the picture or the cover, the name, one fact,
+// and on the right what can be done (the buttons of the song, the end of the recording, deleting a reminder). The ground
+// is drawn from the colors of the cover or of the face, only from three by two points of it, so no detail of it shows.
+// A line at the bottom: full where the end is known (the song, a reminder), else a light that goes along the edge.
+// The card is tied to its activity (`act`): new data changes what it says, not the card. What ended while the row stood
+// still keeps what it said, without the buttons (they would do nothing).
+ClippingRectangle {
+  id: card
+  required property var view
+  required property var otok
+  required property var act
+  property real go: 0.5  // where the light is, 0 to 1 (one clock for all the cards, see ActivityStrip)
+  readonly property bool narrow: width < Style.space(330)
+  readonly property bool light: view.lightTheme
+  readonly property color text1: Commons.Color.popups.text
+
+  MusicInfo { id: song; otok: card.otok; active: card.view.live && card.view.visible && card.act.kind === "music" }
+
+  // What it is read from, live; null when it is over.
+  readonly property var row: act.kind === "agent" ? view.agentRow(act.rid) : null
+  readonly property var job: row ? (view.fresh[row.id] || row).jobs[0] || null : null
+  readonly property var rem: act.kind === "reminder" ? otok.film.reminders.find(function(r) { return r.timer === card.act.timer }) || null : null
+  readonly property var player: act.kind === "music" ? song.player : null
+  readonly property bool going: act.kind === "rec" ? otok.film.rec > 0 : act.kind === "music" ? !!player : act.kind === "agent" ? !!job : !!rem
+  readonly property bool ended: !going
+
+  // A very long title would push the time out of the bubble (6 lines): its end is cut.
+  function tipTitle(t) { return t.length > 110 ? t.slice(0, 109) + "\u2026" : t }
+  function pictureOf(j) { return j.avatar ? Qt.resolvedUrl("assets/" + j.avatar + ".png") : view.doneIcon(j) }
+  // What the card says now, as plain values; `held` is the last of them, for a card whose activity is over.
+  readonly property var fresh: !going ? null : act.kind === "music" ? ({
+      title: player.trackTitle || "", datum: player.trackArtist || player.identity || "", art: song.art, who: "",
+      track: song.timed ? song.position / song.length : -1, paused: player.isPlaying !== true, busy: false, long: false, hue: Commons.Color.accent,
+      tip: tipTitle(player.trackTitle || "") + "\n" + [player.trackArtist, player.identity].filter(Boolean).join(" · ")
+        + (song.timed ? "\n" + song.clock(song.position) + " / " + song.clock(song.length) : "") + (player.isPlaying !== true ? " · pauzirano" : "") })
+    : act.kind === "agent" ? ({
+      title: job.name || "", datum: job.text || "", art: "", who: pictureOf(job), avatar: job.avatar || "", worker: job.worker === true,
+      icon: view.doneIcon(job), track: -1, paused: false, busy: true, long: otok.now - job.since > otok.longMs, hue: Commons.Color.accent, job: job,
+      tip: [otok.duration(Math.max(0, otok.now - job.since)), job.said].filter(Boolean).join(" · ") })
+    : act.kind === "rec" ? ({
+      title: otok.film.recTime, datum: "", art: "", who: "", track: -1, paused: false, busy: true, long: false, hue: Commons.Color.urgent, tip: "" })
+    : ({
+      title: rem.label || "", datum: Qt.formatTime(new Date(rem.at), "HH:mm"), art: "", who: "", track: otok.film.part(rem) / 100, paused: false,
+      busy: false, long: false, hue: Commons.Color.accent,
+      tip: (rem.label || "") + (otok.film.until ? "\nza " + otok.film.until(rem) : "") })
+  property var held: ({ title: "", datum: "", art: "", who: "", track: -1, paused: false, busy: false, long: false, hue: Commons.Color.accent, tip: "" })
+  onFreshChanged: if (fresh) held = fresh
+  Component.onCompleted: if (fresh) held = fresh
+  readonly property var d: fresh || held
+  // The bubble is the overview's own (a card clips what is in it): the name of the button while the mouse is on it, else
+  // what the card says.
+  readonly property string endTip: stopKey.hovered ? stopKey.tip : dropKey.hovered ? dropKey.tip : ""
+  readonly property string tipText: endTip || d.tip
+  readonly property bool hovered: aim.hovered
+  readonly property bool cardTip: true  // its bubble may have 6 lines (the others 4)
+
+  radius: Style.space(16)
+  color: Util.alpha(d.hue, d.art || d.who ? 0.1 : 0.2)
+  // The colors of the cover or of the face: the picture in 3 by 2 points, drawn out smoothly over the card.
+  Image { objectName: "cardWash"; anchors.fill: parent; source: card.d.art || card.d.who; fillMode: Image.Stretch; smooth: true; sourceSize.width: 3; sourceSize.height: 2 }
+  // Dimmed so the words read on any cover, a white one or a black one: a little less while it plays than while it is paused.
+  Rectangle { anchors.fill: parent; color: Util.alpha(Commons.Color.popups.background, card.light ? (card.d.paused ? 0.92 : 0.86) : card.d.paused ? 0.84 : 0.72) }
+  Rectangle { anchors.fill: parent; color: Util.alpha(card.text1, 0.06) }
+
+  HoverHandler { id: aim }
+  onHoveredChanged: view.tipHover(card, tipText)
+  onTipTextChanged: {
+    if (view.tipRow === card) { if (tipText) view.tipText = tipText; else view.tipOff(card) }
+    else if (hovered && tipText) view.tipHover(card, tipText)
+  }
+  Component.onDestruction: view.tipOff(card)
+  // A click on an agent does what a click on its row of the line did.
+  MouseArea {
+    objectName: "cardOpen"
+    anchors.fill: parent
+    enabled: card.act.kind === "agent" && !card.ended
+    cursorShape: Qt.PointingHandCursor
+    onClicked: { card.view.tipOff(card); card.otok.openJob(card.d.job) }
+  }
+
+  Item {
+    id: icon
+    x: Style.space(10)
+    anchors.verticalCenter: parent.verticalCenter
+    width: Style.space(44); height: width
+    Face {
+      visible: card.act.kind === "agent"
+      width: parent.width
+      radius: Style.space(11)
+      avatar: card.d.avatar || ""
+      worker: card.d.worker === true
+      appIcon: card.d.icon || ""
+    }
+    ClippingRectangle {
+      visible: card.act.kind !== "agent"
+      anchors.fill: parent
+      radius: Style.space(11)
+      color: Util.alpha(card.text1, 0.1)
+      Image { id: cover; objectName: "cardCover"; anchors.fill: parent; source: card.d.art; sourceSize.width: 128; sourceSize.height: 128; fillMode: Image.PreserveAspectCrop; asynchronous: true }
+      Plain { anchors.centerIn: parent; visible: card.act.kind === "music" && cover.status !== Image.Ready; elide: Text.ElideNone; font.pixelSize: Style.font.title; text: "\u{F075A}" }
+      Rectangle { anchors.centerIn: parent; visible: card.act.kind === "rec"; width: Style.space(14); height: width; radius: width / 2; color: Commons.Color.urgent }
+      Gauge { anchors.centerIn: parent; visible: card.act.kind === "reminder"; width: Style.space(26); height: width; tint: Commons.Color.accent; pct: card.rem ? card.otok.film.part(card.rem) : 0 }
+    }
+  }
+  Column {
+    anchors { left: icon.right; leftMargin: Style.space(12); right: ends.left; rightMargin: Style.space(12); verticalCenter: parent.verticalCenter }
+    spacing: Style.space(1)
+    // A long name goes into a second line (the artist is then in the bubble); an agent's stays one line.
+    Plain { id: name; objectName: "cardTitle"; width: parent.width; font.pixelSize: Style.font.body; font.bold: true; text: card.d.title; wrapMode: card.act.kind === "agent" ? Text.NoWrap : Text.Wrap; maximumLineCount: card.act.kind === "agent" ? 1 : 2 }
+    Plain { objectName: "cardDatum"; visible: text !== "" && name.lineCount < 2; width: parent.width; font.pixelSize: Style.font.bodySmall; color: card.otok.dim(0.85); text: card.d.datum }
+  }
+  Row {
+    id: ends
+    anchors { right: parent.right; rightMargin: Style.space(14); verticalCenter: parent.verticalCenter }
+    spacing: Style.space(card.narrow ? 14 : 22)
+    MusicKey { objectName: "cardPrev"; visible: !card.ended && card.act.kind === "music"; anchors.verticalCenter: parent.verticalCenter; text: "\u{F04AE}"; can: !!card.player && card.player.canGoPrevious === true; onClicked: card.player.previous() }
+    MusicKey { objectName: "cardPlay"; visible: !card.ended && card.act.kind === "music"; anchors.verticalCenter: parent.verticalCenter; text: card.player && card.player.isPlaying ? "\u{F03E4}" : "\u{F040A}"; can: !!card.player && card.player.canTogglePlaying === true; onClicked: card.player.togglePlaying() }
+    MusicKey { objectName: "cardNext"; visible: !card.ended && card.act.kind === "music"; anchors.verticalCenter: parent.verticalCenter; text: "\u{F04AD}"; can: !!card.player && card.player.canGoNext === true; onClicked: card.player.next() }
+    Chip { id: stopKey; objectName: "cardStop"; bubble: false; visible: !card.ended && card.act.kind === "rec"; height: Style.space(28); glyph: "\u{F04DB}"; tip: "Zaustavi"; tint: Commons.Color.urgent; glow: 1; ink: card.otok.filledInk; onClicked: card.otok.stopFilm() }
+    Chip { id: dropKey; objectName: "cardDrop"; bubble: false; visible: !card.ended && card.act.kind === "reminder"; height: Style.space(28); glyph: "\u{F0156}"; tip: "Obriši"; onClicked: card.otok.dropReminder(card.rem) }
+  }
+  // The line under the words. A track only where the end is known (the song, a reminder); who works and the recording have
+  // none: a light, faded at both ends, that goes along the edge (with reduced motion it stands in the middle).
+  Item {
+    objectName: "cardEdge"
+    anchors { left: parent.left; right: parent.right; bottom: parent.bottom }
+    height: Style.space(3)
+    Rectangle { objectName: "cardTrack"; visible: card.d.track >= 0; anchors.fill: parent; color: Util.alpha(card.text1, 0.14) }
+    Rectangle {
+      objectName: "cardFill"
+      visible: card.d.track >= 0
+      width: parent.width * Math.max(0, Math.min(1, card.d.track)); height: parent.height; radius: height / 2
+      color: card.act.kind === "reminder" ? card.otok.ink(Commons.Color.accent) : Util.alpha(card.text1, card.d.paused ? 0.6 : 0.9)
+    }
+    Rectangle {
+      id: piece
+      objectName: "cardLight"
+      readonly property color tone: card.otok.ink(card.act.kind === "rec" ? Commons.Color.urgent : card.d.long ? Commons.Color.warning : Commons.Color.accent)
+      visible: card.d.busy && !card.ended
+      width: parent.width * 0.6; height: parent.height
+      x: (parent.width + width) * card.go - width
+      gradient: Gradient {
+        orientation: Gradient.Horizontal
+        GradientStop { position: 0; color: Util.alpha(piece.tone, 0) }
+        GradientStop { position: 0.5; color: piece.tone }
+        GradientStop { position: 1; color: Util.alpha(piece.tone, 0) }
+      }
+    }
+  }
+}

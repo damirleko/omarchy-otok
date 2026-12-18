@@ -219,6 +219,19 @@ Item {
   onPlayingChanged: if (playing) played = playing
   property var demoMusic: null
   readonly property var music: demo ? demoMusic : playing || (played && Mpris.players.values.indexOf(played) >= 0 && played.trackTitle ? played : null)
+  // Since when the song is paused, kept while the island runs (1.70.0): the card of the big overview is not shown for a song paused
+  // for more than 10 minutes. 0: it plays, or there is none. After a restart of the bar a paused one counts from the start.
+  // Another player or another song in the pause (someone is looking for what to play) starts the 10 minutes again.
+  property double musicPausedAt: 0
+  readonly property bool musicPlays: !!music && music.isPlaying === true
+  function notePause(anew) {
+    var plays = !!music && music.isPlaying === true
+    musicPausedAt = !music || plays ? 0 : anew === true || musicPausedAt <= 0 ? Date.now() : musicPausedAt
+  }
+  onMusicChanged: notePause(true)
+  onMusicPlaysChanged: notePause()
+  Connections { target: root.music; function onTrackTitleChanged() { root.notePause(true) } }
+  Component.onCompleted: notePause()
 
   // ---- the screen recording and reminders, before the clock (sketch B, Damir, 7.12.2026.)
 

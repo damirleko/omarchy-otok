@@ -16,6 +16,7 @@ Rectangle {
   property bool tipRight: false  // the tip ends where the button ends, for one at the right edge
   property bool tipLeft: false  // the tip begins where the button begins, for one at the left edge
   property bool tipBelow: false  // under the button, for one at the top edge
+  property bool bubble: true  // false: the tip is only the name of the button, someone else says it (a card that clips its bubble)
   signal clicked()
   property color tint: "transparent"
   property color ink: Commons.Color.popups.text
@@ -57,7 +58,7 @@ Rectangle {
   }
   Ring { visible: chip.glyph !== "" && chip.done; anchors.centerIn: parent; width: Style.space(16); kind: "done"; tint: chip.ink; live: chip.done }
   Tip {
-    open: chip.tip !== "" && mouse.containsMouse
+    open: chip.bubble && chip.tip !== "" && mouse.containsMouse
     text: chip.tip
     y: chip.tipBelow ? chip.height + Style.space(4) : -height - Style.space(4)
     x: chip.tipRight ? chip.width - width : chip.tipLeft ? 0 : (chip.width - width) / 2

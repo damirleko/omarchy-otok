@@ -5,10 +5,13 @@ import qs.Commons
 import qs.Commons as Commons
 import "Notes.js" as N
 import "Timeline.js" as TL
+import "Activities.js" as AC
 
-// Overview card (1.69.0): on the left who asks, the open pull requests and the quick notes; on the right Amp's places
-// (only while Amp works), one line of the day (agents that work, jobs done and notifications, newest first) and the
-// limits as rings. The quick icons are in the foot. A part with nothing in it is not shown.
+// Overview card (1.70.0): on top, over both sides, a card for each thing that goes on (the recording, the music, the agents
+// that work, the reminders); under them, on the left, who asks, the open pull requests and the quick notes; on the right
+// Amp's places (only while Amp works), one line of the day (jobs done and notifications, newest first, with the agents
+// that have no card) and the limits as rings. Both sides are as wide. The quick icons are in the foot. A part with nothing
+// in it is not shown.
 Item {
   id: view
   required property var otok
@@ -19,6 +22,30 @@ Item {
   readonly property var asks: rows.filter(function(r) { return r.kind !== "work" })
   readonly property var works: rows.filter(function(r) { return r.kind === "work" })
   readonly property color soft: otok.dim(0.65)
+  // What goes on now (1.70.0). The row of cards stands still while a note or an answer is typed and while the mouse is on a
+  // question of an agent (the buttons of the question must not run away); when that is over it takes what there is at once.
+  property bool musicOld: false  // a song paused for long when the overview opened is no activity
+  readonly property bool musicPlays: !!otok.music && otok.music.isPlaying === true
+  onMusicPlaysChanged: if (musicPlays) musicOld = false  // once it plays it is an activity again, whatever it was
+  readonly property bool musicOn: !!otok.music && (otok.music.isPlaying === true || !musicOld)
+  readonly property var actsNow: AC.collect({
+    rec: otok.film.rec > 0, music: musicOn, reminders: otok.film.reminders,
+    works: works.map(function(r) { var j = (fresh[r.id] || r).jobs[0] || {}; return { id: r.id, app: j.app } }) })
+  property var acts: []
+  property var hotAsks: ({})
+  readonly property bool still: otok.typingKey !== "" || Object.keys(hotAsks).length > 0
+  function askHot(id, on) {
+    if (!!hotAsks[id] === on) return
+    var next = Object.assign({}, hotAsks)
+    if (on) next[id] = true; else delete next[id]
+    hotAsks = next
+  }
+  function takeActs() { if (!still && AC.key(actsNow) !== AC.key(acts)) acts = actsNow }
+  onActsNowChanged: takeActs()
+  onStillChanged: { takeActs(); if (!still && fontLate) { fontLate = false; Qt.callLater(measureLeft) } }
+  // The agents that have a card are not in the line of the day.
+  readonly property var carded: AC.carded(acts)
+  readonly property real bandH: strip.height
   readonly property real pad: Style.space(18)
   // A long list shows this many rows and scrolls the rest in the same place, with no "Još" row
   // (Damir, 14.12.2026.; the row went 15.12.2026.).
@@ -71,7 +98,7 @@ Item {
     return min
   }
   readonly property int otherShown: otherMinRest >= 0 ? (view.otok.limitsUsed ? 100 - otherMinRest : otherMinRest) : -1
-  implicitHeight: Math.max(people.implicitHeight, facts.implicitHeight) + foot.height
+  implicitHeight: bandH + Math.max(people.implicitHeight, facts.implicitHeight) + foot.height
 
   component Small: Plain { font.pixelSize: Style.font.bodySmall }
   function limitLabel(l) { return otok.limitLabel(l) }
@@ -805,27 +832,15 @@ Item {
     }
   }
 
+  ActivityStrip { id: strip; objectName: "strip"; view: view; otok: view.otok; width: parent.width }
   Column {
     id: people
+    y: view.bandH
     objectName: "peopleColumn"
     width: parent.width - facts.width
     move: Transition { enabled: !Style.reduceMotion; NumberAnimation { properties: "y"; duration: keyedAsks.moving ? Style.duration(220) : 0; easing.type: Easing.OutCubic }
       NumberAnimation { property: "opacity"; to: 1; duration: Style.duration(220); easing.type: Easing.OutCubic } }
     add: Transition { enabled: !Style.reduceMotion; NumberAnimation { property: "opacity"; from: 0; to: 1; duration: Style.duration(220); easing.type: Easing.OutCubic } }
-    Column {
-      visible: view.otok.film.some
-      width: parent.width
-      topPadding: Style.space(5)
-      LiveRows { x: Style.space(9); width: parent.width - 2 * x; otok: view.otok }
-      Item { width: 1; height: Style.space(5) }
-      Rule {}
-    }
-    Column {
-      visible: !!view.otok.music
-      width: parent.width
-      Music { otok: view.otok; width: parent.width; inset: view.pad }
-      Rule {}
-    }
     KeyedModel { id: keyedAsks; source: view.asks }
     Repeater {
       id: askRows
@@ -837,11 +852,15 @@ Item {
         readonly property var modelData: keyedAsks.row(rid) || ({ id: rid, kind: "need", jobs: [{}] })
         readonly property real wanted: asking.wanted + 2 * asking.x
         width: people.width
-        topPadding: Style.space(index ? 0 : 8)
+        topPadding: Style.space(index ? 0 : view.bandH ? 10 : 8)
         Item {
+          objectName: "askRow"
           width: parent.width
           height: asking.height
-          Tile { x: Style.space(10); width: parent.width - 2 * x; height: parent.height; color: Util.alpha(view.otok.waitColor, 0.12) }
+          HoverHandler { onHoveredChanged: view.askHot(ask.rid, hovered) }
+          Component.onDestruction: view.askHot(ask.rid, false)
+          // Under the cards its right edge and the gap are those of a card.
+          Tile { objectName: "askTile"; radius: Style.space(view.bandH ? 16 : 18); x: Style.space(10); width: parent.width - x - Style.space(view.bandH ? 5 : 10); height: parent.height; color: Util.alpha(view.otok.waitColor, 0.12) }
           IslandRow { id: asking; x: Style.space(9); width: parent.width - 2 * x; otok: view.otok; live: view.live; kind: ask.modelData.kind; older: ask.modelData.group === true; jobs: (view.fresh[ask.modelData.id] || ask.modelData).jobs; big: true; overview: true }
         }
         Item { width: 1; height: Style.space(8) }
@@ -934,28 +953,33 @@ Item {
     }
   }
   // Between the two sides.
-  Hair { x: people.width; y: Style.space(18); width: 1; height: view.height - foot.height - Style.space(24) }
+  Hair { x: people.width; y: view.bandH + Style.space(view.bandH ? 12 : 18); width: 1; height: view.height - foot.height - Style.space(6) - y }
 
-  // Both sides grow with their words, so titles and limits are whole, within bounds.
+  // Both sides are as wide, and a question that needs more widens both.
   property real leftWidth: leftMin
-  readonly property real leftMin: Style.space(420)
+  // 470 each (1.70.0); a question widens both, to 520 at most.
+  readonly property real leftMin: Style.space(470)
   readonly property real leftMost: Style.space(520)
-  readonly property real factsMin: Style.space(420)
-  readonly property real factsMost: Style.space(520)
   function measureLeft() {
     var most = 0
     for (var i = 0; i < askRows.count; i++) if (askRows.itemAt(i)) most = Math.max(most, askRows.itemAt(i).wanted)
     leftWidth = Math.max(leftMin, Math.min(leftMost, Math.ceil(most)))
   }
-  FontMetrics { id: plainFont; font.family: Style.font.family; font.pixelSize: Style.font.bodySmall }
+  FontMetrics { id: plainFont; font.family: Style.font.family; font.pixelSize: Style.font.bodySmall; onFontChanged: view.fontCame() }
   FontMetrics { id: boldFont; font.family: Style.font.family; font.pixelSize: Style.font.bodySmall; font.bold: true }
+  // The width of the question is counted again once, when the font is there; not while a note is typed or the mouse is on a
+  // question (the sides must not move under it), then when that is over.
+  property bool fontLate: false
+  function fontCame() { if (still) fontLate = true; else Qt.callLater(measureLeft) }
 
   // The limits as rings (1.69.0): one row, the rings of an account together with its name under them. What is not
   // Claude's is in the row too while it fits; else it waits behind "+N", as before. Claude's are always there.
-  readonly property real ringSlot: Style.space(52)
+  readonly property real ringSlot: Style.space(47)
   readonly property real ringGap: Style.space(16)
+  readonly property real plainPad: Style.space(6)  // what is not Claude's has no dot before its name
   readonly property real ringsAvail: factsWidth - 2 * (pad + Style.space(2))
-  function groupWidth(g) { return Math.max(g.limits.length * ringSlot, plainFont.advanceWidth(g.label) + Style.space(22)) }
+  // `plainFont.height` is read so the widths are counted again when the font is there.
+  function groupWidth(g) { void plainFont.height; return Math.max(g.limits.length * ringSlot, plainFont.advanceWidth(g.label) + (g.dot ? Style.space(22) : plainPad)) }
   function groupsWidth(list) {
     var w = 0
     list.forEach(function(g) { w += groupWidth(g) })
@@ -979,32 +1003,20 @@ Item {
     var w = groupsWidth(ringGroups) - Math.max(0, ringGroups.length - 1) * ringGap
     return ringGroups.length > 1 && w + (ringGroups.length - 1) * ringGap <= ringsAvail ? (ringsAvail - w) / (ringGroups.length - 1) : ringGap
   }
-  readonly property real factsNeed: {
-    var most = groupsWidth(mainLimits.length === 0 ? otherGroups : claudeGroups)
-    // The line of the day: time, face, the whole words, a count and a cross, so no title is cut (as the old "Danas gotovo" did).
-    tlItems.slice(0, tlRows).forEach(function(it) {
-      most = Math.max(most, Style.space(54 + 6 + 20 + 8 + 8 + 30) + plainFont.advanceWidth(tlWords(it)))
-    })
-    if (mainLimits.length > 0 && otherLimits.length > 0) {
-      let rightText = otherShown >= 0 ? otok.percent(otherShown) : String(otherLimits.length)
-      most = Math.max(most, Style.space(16 + 4 + 12) + plainFont.advanceWidth(otherLimitNames) + plainFont.advanceWidth(rightText))
-    }
-    return Math.ceil(most + 2 * (pad + Style.space(2)) + Style.space(4))
-  }
-  property real factsWidth: factsMin
+  readonly property real factsWidth: leftWidth
   property var seenHere: ({})  // PRs right-clicked as seen while it is open
 
   // The line of the day: agents, then jobs and notifications. The rows are rebuilt only when the line changes (a key
   // of what is drawn), not at each reading; a row reads what it shows from the live data by its id.
-  readonly property var tlNow: TL.build(works.map(function(r) { return r.id }), TL.merge(otok.doneToday, noteGroups), more)
+  readonly property var tlNow: TL.build(works.filter(function(r) { return carded.indexOf(r.id) < 0 }).map(function(r) { return r.id }), TL.merge(otok.doneToday, noteGroups), more)
   readonly property string tlKey: TL.key(tlNow)
   readonly property var tlItems: JSON.parse(tlKey)
   // The rows are kept by their id: a new reading changes what a row says, not the row (and not its bubble).
   KeyedModel { id: keyedTl; source: view.tlItems }
   readonly property int tlAgents: tlItems.filter(function(i) { return i.kind === "agent" }).length
   readonly property int tlEvents: tlItems.filter(function(i) { return i.kind === "job" || i.kind === "note" }).length
-  readonly property int tlRows: TL.rowLimit(tlAgents, tlEvents)
-  // The words of a row, by kind (the row draws them, and the column is as wide as the longest of the rows in view).
+  readonly property int tlRows: TL.rowLimit(tlAgents, tlEvents, bandH > 0)
+  // The words of a row, by kind (the row draws them; a title longer than the row ends in "…").
   function tlWords(it) {
     if (it.kind === "agent") {
       var r = agentRow(it.agent), w = r ? (fresh[r.id] || r).jobs[0] : null
@@ -1123,7 +1135,8 @@ Item {
     trimLater()  // what came while typing: the gaps follow now
   }
   Component.onCompleted: {
-    factsWidth = Math.max(factsMin, Math.min(factsMost, factsNeed))
+    musicOld = !!otok.music && otok.music.isPlaying !== true && AC.pausedOld(otok.musicPausedAt || 0, Date.now())
+    acts = actsNow
     Qt.callLater(measureLeft)
     settleLater()
   }
@@ -1133,6 +1146,7 @@ Item {
     id: facts
     objectName: "factsColumn"
     x: people.width
+    y: view.bandH
     width: view.factsWidth
     Part {
       objectName: "ampPart"
@@ -1411,7 +1425,7 @@ Item {
     objectName: "rowTip"
     open: view.tipRow !== null
     text: view.tipText
-    lines: 4
+    lines: view.tipRow && view.tipRow.cardTip === true ? 6 : 4  // the bubble of a card says more
     maxWidth: Math.min(Style.space(280), view.width - 2 * view.pad)
     ink: view.otok.filledInk
     x: Math.max(view.pad, Math.min(view.tipX, view.width - view.pad - width))
