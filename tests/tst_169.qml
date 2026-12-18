@@ -230,7 +230,7 @@ Item {
   function fake(props) { return fakeComp.createObject(root, props || {}) }
   function work(n) {
     var list = []
-    for (var i = 0; i < n; i++) list.push({ id: "w" + i, kind: "work", jobs: [{ key: "w" + i, name: "Agent " + i, text: "Posao " + i, since: Date.now() - 60000 }] })
+    for (var i = 0; i < n; i++) list.push({ id: "w" + i, kind: "work", jobs: [{ key: "w" + i, name: "Agent " + i, text: "Posao " + i, app: "amp", since: Date.now() - 60000 }] })
     return list
   }
   // A job done `hoursAgo` ago, with `steps` steps (1 = no steps to open).
@@ -428,7 +428,7 @@ Item {
       var otok = mockOtokComp.createObject(root, { notes: box })
       var view = overviewComp.createObject(root, { otok: otok })
       wait(20)
-      verify(view.factsWidth <= view.factsMost)
+      verify(view.factsWidth <= view.leftMost)
       var row = findByName(view, "noteEntry")
       verify(findByName(row, "entryText").width > 0)
       view.destroy(); otok.destroy(); box.destroy()
@@ -754,9 +754,9 @@ Item {
 
     // 8. The sign of the line is the color of the words; every picture on the line has one box and one corner.
     function test_the_sign_of_the_line_is_the_color_of_the_text_and_the_faces_are_like_the_icons() {
-      var avatars = [{ key: "w0", avatar: "Doktor", name: "Doktor", text: "Posao", since: Date.now() - 60000 },
-        { key: "w1", avatar: "Cistac", worker: true, name: "Čistač", text: "Posao", since: Date.now() - 60000 },
-        { key: "w2", name: "Claude", app: "claude", text: "Posao", since: Date.now() - 60000 }]
+      var avatars = [{ key: "w0", avatar: "Doktor", app: "amp", name: "Doktor", text: "Posao", since: Date.now() - 60000 },
+        { key: "w1", avatar: "Cistac", app: "amp", worker: true, name: "Čistač", text: "Posao", since: Date.now() - 60000 },
+        { key: "w2", name: "Claude", app: "amp", text: "Posao", since: Date.now() - 60000 }]
       var rows = avatars.map(function(j, i) { return { id: "w" + i, kind: "work", jobs: [j] } })
       var light = false
       for (var round = 0; round < 2; round++) {
@@ -813,8 +813,10 @@ Item {
       wait(300)
       var t = tops(view)
       if (view.aligned) compare(t.jot, t.lim, label + ": donji dijelovi nisu u istoj ravnini")
+      // Without the limits the bottom parts are not aligned and the lower part of the right side is no place to measure: then the columns.
+      var left = view.aligned ? t.left : findByName(view, "peopleColumn").implicitHeight, right = view.aligned ? t.right : findByName(view, "factsColumn").implicitHeight
       if (view.prShown > view.prMost)
-        verify(t.left <= t.right + view.prSlack, label + ": lijevo je više za " + (t.left - t.right) + " px, a redaka je " + view.prShown)
+        verify(left <= right + view.prSlack, label + ": lijevo je više za " + (left - right) + " px, a redaka je " + view.prShown)
       view.destroy(); otok.destroy()
     }
     function test_the_music_that_comes_after_the_prs_does_not_leave_the_left_side_taller() {

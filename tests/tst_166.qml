@@ -195,7 +195,7 @@ Item {
         verify(at >= -0.5 && at + r.width <= box.width + 0.5, "prsten stane u stupac: " + at + " " + r.width + " " + box.width)
         verify(!findByName(r, "limitRuns").visible || findByName(r, "limitRuns").text !== "", "znak ima oblik")
       })
-      verify(view.factsWidth >= view.factsMin && view.factsWidth <= view.factsMost)
+      verify(view.factsWidth >= view.leftMin && view.factsWidth <= view.leftMost)
       view.destroy(); svc.destroy()
     }
 

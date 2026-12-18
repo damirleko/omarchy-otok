@@ -188,7 +188,7 @@ Item {
     function makeWorkRows(n) {
       var list = []
       for (var i = 0; i < n; i++) {
-        list.push({ id: "w" + i, kind: "work", jobs: [{ key: "w" + i, name: "Agent " + i, text: "Posao " + i, since: 1765642700000 }] })
+        list.push({ id: "w" + i, kind: "work", jobs: [{ key: "w" + i, name: "Agent " + i, text: "Posao " + i, app: "amp", since: 1765642700000 }] })
       }
       return list
     }
@@ -1181,23 +1181,26 @@ Item {
       wait(0)
     }
 
-    // Damir 15.12.2026.: desni stupac je 420 px (najviše 520), a naslov u „Danas gotovo” ne puca u dva retka.
-    function test_23_right_column_is_420_and_fits_the_done_titles() {
-      var width = function(title) {
+    // Damir 15.12.2026.: naslov u „Danas gotovo” ne puca u dva retka. Od 1.70.0 su oba stupca jednako široka (470, najviše 520
+    // kad to traži pitanje agenta), pa dug naslov više ne širi desni stupac: ostaje u jednom retku s „…”.
+    function test_23_both_columns_are_470_and_a_long_title_stays_in_one_row() {
+      var sizes = function(title) {
         var otok = mockOtokComp.createObject(root, {
           limits: makeLimits(),
           doneToday: [{ at: 1765640000000, name: "Agent", text: title, ms: 120000 }]
         })
         var view = overviewComp.createObject(root, { otok: otok, rows: makeWorkRows(3) })
         wait(20)
-        var w = view.factsWidth
+        var out = { facts: view.factsWidth, left: view.leftWidth, row: findByName(view, "entryText").lineCount }
         view.destroy(); otok.destroy()
-        return w
+        return out
       }
-      compare(width("Kratki"), 420, "kratki naslov: najmanje 420")
-      var mid = width("x".repeat(50))
-      verify(mid > 420 && mid < 520, "naslov od 50 znakova širi stupac: " + mid)
-      compare(width("x".repeat(200)), 520, "preduga riječ staje na 520")
+      ;["Kratki", "x".repeat(50), "x".repeat(200)].forEach(function(title) {
+        var r = sizes(title)
+        compare(r.facts, 470, "desni stupac 470")
+        compare(r.left, 470, "lijevi stupac 470")
+        compare(r.row, 1, "naslov u jednom retku")
+      })
     }
 
     function shownTexts(item, out) {
@@ -1638,7 +1641,10 @@ Item {
       wait(250)
       verify(tip.visible && tip.opacity === 1)
       compare(tip.text, otok.duration(jobs[0].ms) + " · " + jobs[0].said)
-      verify(!list.contains(tip) && tip.parent === view, "izvan liste")
+      // (Item.contains() takes a point, not an item: it was "false" only because the bubble stood outside the list's box by luck.)
+      var inList = false
+      for (var up = tip.parent; up; up = up.parent) if (up === list) inList = true
+      verify(!inList && tip.parent === view, "izvan liste")
       var p = tip.mapToItem(view, 0, 0)
       verify(p.x >= 0 && p.y >= 0 && p.x + tip.width <= view.width && p.y + tip.height <= view.height, "unutar kartice")
       verify(tip.width <= Style.space(280))
