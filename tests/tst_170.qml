@@ -544,7 +544,7 @@ Item {
       mouseMove(more, 20, 20)
       mouseMove(more, 22, 21)
       wait(200)
-      compare(tip.lines, 4)
+      compare(tip.lines, 3, "„+N” ima redak za svakoga tko čeka (1.70.1): glazba i pet agenata, tri iza „+N”")
       mouseMove(s.view, 930, 790)
       wait(250)
       gone(s)

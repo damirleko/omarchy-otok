@@ -79,7 +79,7 @@ Item {
     onExited: if (live.again) live.next()
   }
   onDemoChanged: if (!demo) { next(); soon.restart() }
-  onAwakeChanged: if (awake) soon.restart()
+  onAwakeChanged: if (awake) { soon.restart(); read.restart() }  // what was kept while asleep is old
   Timer { id: read; interval: 200; running: true; onTriggered: live.next() }
   // Its file stays until the film is saved, or for good if the recorder fails.
   Timer { interval: 3000; repeat: true; running: live.rec > 0 && !live.demo; onTriggered: if (!reader.running) live.start(["rec"]) }

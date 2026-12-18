@@ -157,8 +157,36 @@ Item {
   // A note is kept with Enter; the field stays, empty, for the next one.
   function keep(text) {
     if (String(text).trim() === "") return
+    if (offered) { offered = false; view.otok.jotDrop() }  // the words that came back leave the queue (they come back if the write fails again)
     view.otok.jot(text)
-    jotInput.text = ""
+    blank()
+    offerJot()
+  }
+  // A note that could not be saved is offered in the field of the overview that is open, and only when the field is empty and
+  // the keyboard is free. It stays in the queue of the service until it is sent again or Damir empties the field (`offered`).
+  property bool open: true
+  property bool offered: false
+  property bool blanking: false
+  property int lostSeen: 0
+  function blank() { blanking = true; jotInput.text = ""; blanking = false; offered = false }
+  function offerJot() {
+    var lost = otok.jotLost
+    if (otok.keys === true && otok.replyKey !== "") return  // the keyboard belongs to the question (SUPER + P): its numbers must not go into a note
+    if (!open || !settled || !lost || lost.length === 0 || jotInput.text !== "" || (otok.typingKey !== "" && otok.typingKey !== "jot")) return
+    otok.startJot()
+    jotInput.text = lost[0]
+    offered = true
+  }
+  onOpenChanged: if (open) offerJot()
+  onSettledChanged: if (settled) offerJot()  // not before the heights are counted: typing freezes them
+  Connections {
+    target: view.otok
+    function onJotLostChanged() {
+      var n = (view.otok.jotLost || []).length
+      var grew = n > view.lostSeen
+      view.lostSeen = n
+      if (grew) view.offerJot()
+    }
   }
   // "danas 22:40", "jučer 18:10" or "12.12. 9:05" from "2026-12-14 22:40".
   function jotWhen(at) {
@@ -494,6 +522,7 @@ Item {
     readonly property string kind: modelData.kind
     objectName: kind === "job" ? "doneJob" : kind === "note" ? "noteEntry" : kind === "agent" ? "workRow" : kind === "pause" ? "tlPause" : "tlMore"
     readonly property bool counted: kind !== "pause" && kind !== "more"
+    readonly property bool leads: kind === "more"  // it stands before the rows (a pause never does)
     readonly property bool first: index === 0
     readonly property bool last: index === view.tlItems.length - 1
     readonly property var list: parent && parent.parent && parent.parent.parent && parent.parent.parent.contentY !== undefined ? parent.parent.parent : null
@@ -619,7 +648,8 @@ Item {
     width: parent ? parent.width + 2 * out : 0
     // A row may have a baseHeight (it is closed): the list is as tall as its first rows closed, an open one scrolls. A row
     // that is `counted: false` (a pause in the line of the day) is no row of the `rows`, but has its height when it lies
-    // between two that are. `keep` rows of the first one's height are the least it is, so it does not shrink under
+    // between two that are; "+N" (`leads`) has its height also as the first, or it would push the last row out of the list.
+    // `keep` rows of the first one's height are the least it is, so it does not shrink under
     // something typed beside it.
     // The height of the first `count` rows (and the pauses between them), by the rules above.
     function heightOf(count) {
@@ -627,7 +657,7 @@ Item {
       for (var i = 0; i < kids.length; i++) {
         if (!kids[i].visible || kids[i].height <= 0) continue
         var b = kids[i].baseHeight !== undefined ? kids[i].baseHeight : kids[i].height
-        if (kids[i].counted === false) { if (n > 0 && n < count) h += b; continue }
+        if (kids[i].counted === false) { if ((n > 0 || kids[i].leads === true) && n < count) h += b; continue }
         if (n < count) h += b
         if (n === 0) first = b
         n++
@@ -927,8 +957,11 @@ Item {
           readonly property bool mine: view.otok.typingKey === "jot"
           // Focus comes with the keyboard the island takes for typing.
           // Given up (Esc, or 30 s without a key): the words go, as in the field of an answer.
-          onMineChanged: if (mine) forceActiveFocus(); else { focus = false; text = "" }
-          onTextChanged: if (mine) view.otok.typed = text
+          onMineChanged: if (mine) forceActiveFocus(); else { focus = false; view.blank() }
+          onTextChanged: {
+            if (mine) view.otok.typed = text
+            if (text === "" && view.offered && !view.blanking) { view.offered = false; view.otok.jotDrop() }  // Damir emptied the words that came back
+          }
           Keys.onReturnPressed: view.keep(text)
           Keys.onEnterPressed: view.keep(text)
           // Esc gives up the words first; in an empty field it closes the island.
@@ -1137,6 +1170,7 @@ Item {
   Component.onCompleted: {
     musicOld = !!otok.music && otok.music.isPlaying !== true && AC.pausedOld(otok.musicPausedAt || 0, Date.now())
     acts = actsNow
+    lostSeen = (otok.jotLost || []).length
     Qt.callLater(measureLeft)
     settleLater()
   }
@@ -1280,6 +1314,7 @@ Item {
                   model: view.ringsOf(grp.modelData.limits)
                   LimitRing {
                     otok: view.otok
+                    within: view
                     caption: modelData.ringCaption
                     fullName: modelData.ringFull
                     marks: true
@@ -1425,7 +1460,8 @@ Item {
     objectName: "rowTip"
     open: view.tipRow !== null
     text: view.tipText
-    lines: view.tipRow && view.tipRow.cardTip === true ? 6 : 4  // the bubble of a card says more
+    // The bubble of a card says more; that of "+N" has a line for each of those that wait.
+    lines: !view.tipRow ? 4 : view.tipRow.tipLines > 0 ? view.tipRow.tipLines : view.tipRow.cardTip === true ? 6 : 4
     maxWidth: Math.min(Style.space(280), view.width - 2 * view.pad)
     ink: view.otok.filledInk
     x: Math.max(view.pad, Math.min(view.tipX, view.width - view.pad - width))

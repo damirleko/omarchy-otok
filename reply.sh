@@ -3,8 +3,12 @@
 # chat as if typed there; to ask:<id>, to the hook (ask.py) of a question Claude asks.
 # Prints "ok", or "error: <why>".
 to="$1"; text="$2"
-# The JSON answers of up to four questions (ask.py) may be longer; anything else, also to a question, is cut at 2000.
-if [[ "$to" =~ ^ask: && "$text" == '{"a":'* ]]; then text="${text:0:20000}"; else text="${text:0:2000}"; fi
+# The shell may start this without a UTF-8 locale: bash would cut by bytes and the end of "čćšž" would be lost.
+export LC_ALL=C.UTF-8
+# The JSON answers of up to four questions (ask.py) may be longer; anything else to a question is cut at 2000. To a chat of
+# Orca 2400: Damir's 2000 characters come after "Odgovor na stavku #N: <120 characters>" and two newlines (Service.qml,
+# watch.py `about`; 150 at most), which must not take the end of his words.
+if [[ "$to" =~ ^ask: && "$text" == '{"a":'* ]]; then text="${text:0:20000}"; elif [[ "$to" =~ ^ask: ]]; then text="${text:0:2000}"; else text="${text:0:2400}"; fi
 [[ "$text" =~ [^[:space:]] ]] || { echo "error: prazna poruka"; exit 0; }
 if [[ "$to" =~ ^ask:([0-9a-f]{32})$ ]]; then
   umask 077
@@ -35,7 +39,7 @@ else
   echo "error: Orca nije pronađena"
   exit 0
 fi
-out=$(cd /tmp && timeout 15 "$orca_cli" agent send --id "$to" --text "$text" --json 2>&1)
+out=$(cd /tmp && timeout 15 "$orca_cli" agent send --id "$to" --text "$text" --json 2>/dev/null)  # a warning on stderr is not an answer
 if printf %s "$out" | jq -e '.ok == true' >/dev/null 2>&1; then
   echo ok
 else

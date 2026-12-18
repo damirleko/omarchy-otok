@@ -22,8 +22,11 @@ Item {
   height: implicitHeight
   Behavior on height { enabled: !Style.reduceMotion; NumberAnimation { duration: Style.duration(220); easing.type: Easing.OutCubic } }
 
+  // A card that stays (an urgent one) shows its time as it goes.
+  property double now: Date.now()
+  Timer { objectName: "noteClock"; interval: 10000; repeat: true; running: card.visible; onTriggered: card.now = Date.now() }
   function when(n) {
-    var ms = Date.now() - n.at
+    var ms = Math.max(now, n.at) - n.at
     return ms < 60000 ? "sada" : otok.duration(ms)
   }
 

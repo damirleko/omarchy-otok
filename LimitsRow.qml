@@ -70,6 +70,7 @@ Item {
       model: row.shownLimits
       LimitRing {
         otok: row.otok
+        within: row
         caption: row.label(modelData)
         onScreen: row.visible
         width: (rings.width - row.moreSlot) / Math.max(1, row.shownLimits.length)

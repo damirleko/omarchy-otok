@@ -305,6 +305,7 @@ Item {
       svc.movedAt = 0
       root.findAll(island, "answer")[0].clicked()
       tryVerify(function() { return root.findAll(island, "review").length === 2 }, 2000)
+      wait(450)  // a second click on "Pošalji" right after the answer moved the card is not meant (1.70.1)
       root.findByName(island, "forward").clicked()
       tryVerify(function() { return svc.replies["cc:s1:100"] === "sending" }, 2000, "poslano")
       compare(svc.picks["cc:s1:100"], "Limiti, Bilješke · Odmah")

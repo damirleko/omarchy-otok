@@ -48,7 +48,7 @@ Item {
   readonly property var v: answerable && !group ? otok.view(job) : null
   readonly property var options: !answerable ? [] : v ? (v.review ? [] : v.q.options) : (job.options || [])
   readonly property var notes: v ? (v.review ? [] : v.q.notes) : (job.notes || [])
-  readonly property int best: v ? (v.review ? -1 : v.q.best) : job.best
+  readonly property int best: v ? (v.review ? -1 : v.q.best) : (job.best === undefined ? -1 : job.best)
   readonly property string ask: group ? "" : v ? (v.review ? "Tvoji odgovori" : String(v.q.ask)) : String(job.ask || "")
   readonly property bool askShown: ask !== "" && (big || replying)  // the whole question is under the title
   readonly property var perm: kind === "need" && !many && job.perm ? job.perm : null  // a permission: what it wants, verbatim (ask.py)
@@ -460,7 +460,7 @@ Item {
           tint: "#3FB950"; glow: 1; ink: row.otok.filledInk
           number: row.otok.keys ? "\u21B5" : ""
           text: row.v ? row.v.label : ""
-          onClicked: row.otok.forward(row.job)
+          onClicked: if (Date.now() - row.otok.movedAt > 400) row.otok.forward(row.job)  // not a second click meant for the card before
         }
       }
     }
