@@ -495,7 +495,7 @@ LOOKS_GIT = {"log", "show", "diff", "status", "blame", "branch", "rev-parse", "l
 SEEING = ("Read", "Grep", "Glob", "WebSearch", "WebFetch")
 STEPS_AT = 4 << 20  # the first time only this much of the end of a transcript is read
 PR_MADE = re.compile(r"\bgh\s+pr\s+create\b")
-doing_state = {}  # transcript -> {"pos", "id", "doing", "plan": [[title, status], ...], "making": ids of calls that make a pull request, "made": how many did in this turn}
+doing_state = {}  # transcript -> {"pos", "id", "doing", "plan": [[title, status], ...], "making": ids of calls that make a pull request, "made": how many did in this turn, "size": tokens of the last request, "worker"}
 
 
 FIND_RUNS = {"-delete", "-exec", "-execdir", "-ok", "-okdir", "-fprint", "-fprint0", "-fprintf", "-fls"}  # find that does something
@@ -594,15 +594,69 @@ def recent(d):
     return time.time() - at < MADE_NEW
 
 
+# How full a conversation is: the tokens of the request of its last answer, as ~/.claude/hooks/puna-glavna.py counts them, against
+# the limit that hook warns at (300,000; 200,000 for a worker, a session that was told "Ti si radna").
+LOAD_LIMIT, WORKER_LIMIT, LOAD_SHOWN = 300_000, 200_000, 80  # tokens, tokens, percent from which the number is told
+USAGE = ("input_tokens", "cache_read_input_tokens", "cache_creation_input_tokens")
+STARTED_BY_SESSION = "Background (from the session that started this one)"
+NEW_MAIN_RE = re.compile(r"^Task:\s*Ti si glavna\b", re.MULTILINE | re.IGNORECASE)
+# What an app may put before the instruction, as the hook has it: reminders, the one-line introduction of T3 Code ("[T3 Code: ...]") and
+# its line about the role ("Act as the ... sub-agent for this task."). The group is atomic: without it many reminders take minutes to check.
+INTRO = r"(?><system-reminder>.*?</system-reminder>|\[T3 Code:[^\n]*\]|Act as the [^\n]*sub-agent for this task\.)"
+WORKER_RE = re.compile(rf"(?:\s*{INTRO})*\s*Ti si radna\b", re.DOTALL | re.IGNORECASE)
+HEAD = 16 << 20  # bytes from the start of a transcript in which its first message is looked for (read once per file)
+
+
+def request_size(usage):
+    """Tokens of the request an answer was made for; 0 where it says none"""
+    if not isinstance(usage, dict):
+        return 0
+    return sum(v for v in (usage.get(k) for k in USAGE) if isinstance(v, int) and not isinstance(v, bool) and v > 0)
+
+
+def is_worker(first):
+    return (STARTED_BY_SESSION in first and not NEW_MAIN_RE.search(first)) or bool(WORKER_RE.match(first))
+
+
+def first_worker(path):
+    """Is this a worker's conversation: its first message (not of a helper agent) tells; only the start of the file is read, line by
+    line up to HEAD bytes, so a long first message (a task with a whole plan in it) is read to its end.
+    None while there is no whole first message to tell by (an empty file, a message still being written)."""
+    try:
+        with open(path, "rb") as f:
+            read = 0
+            while read < HEAD:
+                line = f.readline(HEAD - read)
+                if not line:
+                    return None
+                read += len(line)
+                try:
+                    d = json.loads(line)
+                except ValueError:
+                    continue
+                if not isinstance(d, dict) or d.get("isSidechain") or d.get("type") != "user":
+                    continue
+                c = (d.get("message") or {}).get("content")
+                text = c if isinstance(c, str) else " ".join(str(x.get("text") or "") for x in c or [] if isinstance(x, dict))
+                return is_worker(text)
+    except (OSError, TypeError):
+        return None
+    return False  # a start that is all read and has none will not get one
+
+
 def take_turns(state, data):
     """Lines of a transcript, in order, into the state of what its session does"""
     for line in data.split(b"\n"):
-        if b'"user"' not in line and b'"tool_use"' not in line and b'"tool_result"' not in line:
+        if b'"user"' not in line and b'"tool_use"' not in line and b'"tool_result"' not in line and b'"usage"' not in line and b"compact_boundary" not in line:
             continue
         try:
             d = json.loads(line)
             if not isinstance(d, dict) or d.get("isSidechain"):
                 continue
+            if d.get("type") == "system" and d.get("subtype") == "compact_boundary":
+                state["size"] = 0  # the conversation was made short: the old number is not true any more
+            elif d.get("type") == "assistant":
+                state["size"] = request_size((d.get("message") or {}).get("usage")) or state["size"]
             if is_prompt(d):
                 state["doing"], state["plan"] = "", []  # `made` and `making` stay: a count of the session, a new message does not take it back
                 continue
@@ -645,8 +699,10 @@ def file_doing(path):
     if first:
         if len(doing_state) > 50:
             doing_state.clear()
-        state = doing_state[path] = {"id": (s.st_dev, s.st_ino), "pos": max(0, s.st_size - STEPS_AT), "doing": "", "plan": [], "making": set(), "made": 0}
+        state = doing_state[path] = {"id": (s.st_dev, s.st_ino), "pos": max(0, s.st_size - STEPS_AT), "doing": "", "plan": [], "making": set(), "made": 0, "size": 0, "worker": None, "looked": 0}
         first = state["pos"] > 0  # it begins inside a line
+    if state["worker"] is None and s.st_size > state["looked"]:  # not told yet: looked for again when the file has grown
+        state["looked"], state["worker"] = s.st_size, first_worker(path)
     if s.st_size > state["pos"]:
         try:
             with open(path, "rb") as f:
@@ -661,6 +717,15 @@ def file_doing(path):
             state["pos"] += end
             take_turns(state, data[cut:end])
     return state["doing"], steps_of(state["plan"]), state["made"]
+
+
+def file_load(path):
+    """How full the conversation is, in percent, once it is 80 or more (it goes past 100); else 0. Read by `file_doing`, which reads the file."""
+    state = doing_state.get(path)
+    if not state:
+        return 0
+    limit = WORKER_LIMIT if state["worker"] else LOAD_LIMIT
+    return state["size"] * 100 // limit if state["size"] * 100 >= LOAD_SHOWN * limit else 0
 
 
 def is_mail(prompt):
@@ -716,6 +781,7 @@ def detect_tools():
 
     return {
         "claude": has("claude-desktop", "/usr/bin/claude-desktop", "/usr/local/bin/claude-desktop"),
+        "t3": has("t3code", "/usr/bin/t3code", "/usr/lib/t3code/t3code"),
         "github": has("github-desktop", "/usr/bin/github-desktop", "/usr/local/bin/github-desktop", "/opt/github-desktop/github-desktop"),
         "amp": bool(AMP) or has("amp-desktop", "amp", "/usr/bin/amp-desktop", "/opt/amp/amp-desktop"),
         "orca": has(CLI, "orca-ide", "orca", HOME + "/Applications/orca-linux.AppImage", *orca_shims()),
@@ -884,14 +950,34 @@ def read_ask(sid, waiting, since, now):
     return {}
 
 
-def session_job(d, pid, desktop, key, at):
+T3_ENVIRONMENT = HOME + "/.t3/userdata/environment-id"
+UUID = re.compile(r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}")
+t3_threads = {}  # (pid, its start) -> "<environment>/<thread>" of a session in T3 Code
+
+
+def t3_chat(pid):
+    """"<environment>/<thread>" of the T3 Code thread a Claude process works in, or "": the thread is the one key read from the
+    environment of the process (nothing else of it is kept) and the environment is in a file of T3 Code. Both must be ids."""
+    try:
+        with open("/proc/%d/environ" % pid, "rb") as f:
+            entries = f.read(1 << 20).split(b"\0")
+        thread = next((e[17:].decode("ascii", "replace") for e in entries if e.startswith(b"T3CODE_THREAD_ID=")), "")
+        with open(T3_ENVIRONMENT) as f:
+            env = f.read(100).strip()
+    except (OSError, ValueError):
+        return ""
+    return env + "/" + thread if UUID.fullmatch(thread) and UUID.fullmatch(env) else ""
+
+
+def session_job(d, pid, app, key, at, chat=""):
     """The job of a Claude session that is in a turn: its words, the sign of what it does now and the step of its plan"""
-    job = {"app": "claude" if desktop else "terminal", "name": "Claude", "avatar": "",
-           "bot": "", "selector": "", "chat": str(d.get("hostSessionId") or ""), "key": key, "since": at,
+    job = {"app": app, "name": "Claude", "avatar": "",
+           "bot": "", "selector": "", "chat": chat or str(d.get("hostSessionId") or ""), "key": key, "since": at,
            "text": clip(d.get("name") or os.path.basename(str(d.get("cwd") or ""))),
-           "pids": [] if desktop else parents(pid), "tx": transcript(d)}
+           "pids": parents(pid) if app == "terminal" else [], "tx": transcript(d)}
     job["said"] = file_said(job["tx"])
     job["doing"], job["steps"], job["made"] = file_doing(job["tx"])
+    job["load"] = file_load(job["tx"])
     return job
 
 
@@ -920,8 +1006,8 @@ def read_sessions(files, now):
             continue
         if d.get("kind") != "interactive" or str(d.get("procStart") or started) != started:
             continue
-        desktop = d.get("entrypoint") == "claude-desktop"
-        if not desktop:
+        desktop, t3 = d.get("entrypoint") == "claude-desktop", d.get("entrypoint") == "t3-code"
+        if not (desktop or t3):
             if (pid, started) not in orca_sessions:
                 orca_sessions[pid, started] = d.get("entrypoint") == "orca" or in_orca(parents(pid))
             if orca_sessions[pid, started]:
@@ -946,7 +1032,14 @@ def read_sessions(files, now):
         if status not in ("busy", "waiting"):
             idle.add(key)
             continue
-        job = session_job(d, pid, desktop, key, at)
+        chat = ""
+        if t3:
+            chat = t3_threads.get((pid, started)) or t3_chat(pid)  # an unreadable one is tried again, a good one is kept
+            if chat:
+                if len(t3_threads) > 50:
+                    t3_threads.clear()
+                t3_threads[pid, started] = chat
+        job = session_job(d, pid, "claude" if desktop else "t3" if t3 else "terminal", key, at, chat)
         active[key] = job  # still in its turn while it asks
         if status == "waiting":
             k = "%s:%s" % (key, at)
@@ -1373,7 +1466,7 @@ def done_jobs(done):
         jobs.setdefault(id, []).append(s)
     out = []
     for id, group in jobs.items():
-        titles = [s["text"] for s in group if s.get("app") in ("claude", "terminal")]
+        titles = [s["text"] for s in group if s.get("app") in ("claude", "terminal", "t3")]
         if titles:
             title = titles[0]
         else:

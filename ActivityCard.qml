@@ -2,6 +2,7 @@ import QtQuick
 import Quickshell.Widgets
 import qs.Commons
 import qs.Commons as Commons
+import "Doing.js" as D
 
 // One activity on top of the big overview (1.70.0), as a card 64 high: the picture or the cover, the name, one fact,
 // and on the right what can be done (the buttons of the song, the end of the recording, deleting a reminder). The ground
@@ -10,7 +11,8 @@ import qs.Commons as Commons
 // The card is tied to its activity (`act`): new data changes what it says, not the card. What ended while the row stood
 // still keeps what it said, without the buttons (they would do nothing). An agent that is Claude has on the right the sign of what
 // it does now (writes, a command, looks, tests) and, when its plan has steps, "3 / 6", and the line under the words is divided
-// by the steps (1.71.0; watch.py reads both from its transcript, never what is in a command or a file).
+// by the steps (1.71.0); before them, in yellow, how full its conversation is, from 80 % (1.72.0). watch.py reads all of it from
+// its transcript, never what is in a command or a file (Doing.qml). Claude in T3 Code has a small T3 in the corner of its face.
 ClippingRectangle {
   id: card
   required property var view
@@ -34,15 +36,6 @@ ClippingRectangle {
 
   // A very long title would push the time out of the bubble (6 lines): its end is cut.
   function tipTitle(t) { return t.length > 110 ? t.slice(0, 109) + "\u2026" : t }
-  // What an agent does, as a sign: the glyph and its color (on a light theme darker, through otok.ink).
-  readonly property var marks: ({
-    write: { glyph: "\u{F03EB}", tint: "#E3B341" }, run: { glyph: "\u{F018D}", tint: "#58A6FF" },
-    read: { glyph: "\u{F0349}", tint: "#BC8CFF" }, test: { glyph: "\u{F0093}", tint: "#3FB950" } })
-  function stepsOf(j) {
-    var t = j.steps
-    return t && typeof t.n === "number" && typeof t.of === "number" && t.of > 1 && t.n >= 1 && t.n <= t.of ? t : null
-  }
-  function stepTip(t) { return t ? "Korak " + t.n + " od " + t.of + (t.text ? ": " + String(t.text) : "") : "" }
   function pictureOf(j) { return j.avatar ? Qt.resolvedUrl("assets/" + j.avatar + ".png") : view.doneIcon(j) }
   // What the card says now, as plain values; `held` is the last of them, for a card whose activity is over.
   readonly property var fresh: !going || (act.kind === "rec" && !(otok.film.rec > 0)) ? null : act.kind === "music" ? ({
@@ -53,15 +46,15 @@ ClippingRectangle {
     : act.kind === "agent" ? ({
       title: job.name || "", datum: job.text || "", art: "", who: pictureOf(job), avatar: job.avatar || "", worker: job.worker === true,
       icon: view.doneIcon(job), track: -1, paused: false, busy: true, long: otok.now - job.since > otok.longMs, hue: Commons.Color.accent, job: job,
-      doing: marks[job.doing] ? job.doing : "", steps: stepsOf(job),
-      tip: [stepTip(stepsOf(job)), otok.duration(Math.max(0, otok.now - job.since)), job.said].filter(Boolean).join(" · ") })
+      doing: D.signOf(job), steps: D.stepsOf(job), load: D.loadOf(job), badge: view.otok.appBadge(job),
+      tip: [D.stepTip(D.stepsOf(job)), D.loadTip(D.loadOf(job), otok.percent), otok.duration(Math.max(0, otok.now - job.since)), job.said].filter(Boolean).join(" · ") })
     : act.kind === "rec" ? ({
       title: otok.film.recTime, datum: "", art: "", who: "", track: -1, paused: false, busy: true, long: false, hue: Commons.Color.urgent, tip: "" })
     : ({
       title: rem.label || "", datum: Qt.formatTime(new Date(rem.at), "HH:mm"), art: "", who: "", track: otok.film.part(rem) / 100, paused: false,
       busy: false, long: false, hue: Commons.Color.accent,
       tip: (rem.label || "") + (otok.film.until ? "\nza " + otok.film.until(rem) : "") })
-  property var held: ({ title: "", datum: "", art: "", who: "", track: -1, paused: false, busy: false, long: false, hue: Commons.Color.accent, doing: "", steps: null, tip: "" })
+  property var held: ({ title: "", datum: "", art: "", who: "", track: -1, paused: false, busy: false, long: false, hue: Commons.Color.accent, doing: "", steps: null, load: 0, badge: "", tip: "" })
   onFreshChanged: if (fresh) held = fresh
   Component.onCompleted: if (fresh) held = fresh
   readonly property var d: fresh || held
@@ -98,6 +91,7 @@ ClippingRectangle {
 
   Item {
     id: icon
+    objectName: "cardIcon"
     x: Style.space(10)
     anchors.verticalCenter: parent.verticalCenter
     width: Style.space(44); height: width
@@ -108,6 +102,16 @@ ClippingRectangle {
       avatar: card.d.avatar || ""
       worker: card.d.worker === true
       appIcon: card.d.icon || ""
+    }
+    // Claude in T3 Code: the face of Claude, and a small T3 in its corner.
+    Image {
+      objectName: "cardBadge"
+      visible: card.act.kind === "agent" && !!card.d.badge
+      x: parent.width - width + Style.space(3); y: parent.height - height + Style.space(3)
+      width: Style.space(20); height: width
+      source: card.d.badge || ""
+      sourceSize: Qt.size(width * 2, height * 2)
+      mipmap: true
     }
     ClippingRectangle {
       visible: card.act.kind !== "agent"
@@ -132,13 +136,15 @@ ClippingRectangle {
     objectName: "cardEnds"
     anchors { right: parent.right; rightMargin: Style.space(14); verticalCenter: parent.verticalCenter }
     spacing: Style.space(card.narrow ? 14 : 22)
-    Plain { objectName: "cardStepsText"; visible: !card.ended && card.act.kind === "agent" && !!card.d.steps; anchors.verticalCenter: parent.verticalCenter; elide: Text.ElideNone; font.pixelSize: Style.font.bodySmall; font.bold: true; color: card.otok.dim(0.85); text: card.d.steps ? card.d.steps.n + " / " + card.d.steps.of : "" }
-    // A box of its own size, so a new sign moves nothing.
-    Item {
-      visible: !card.ended && card.act.kind === "agent" && card.d.doing !== ""
+    Doing {
+      otok: card.otok
+      prefix: "card"
+      gap: ends.spacing
       anchors.verticalCenter: parent.verticalCenter
-      width: Style.space(20); height: width
-      Plain { objectName: "cardSign"; anchors.centerIn: parent; elide: Text.ElideNone; font.pixelSize: Style.font.title; color: card.d.doing !== "" ? card.otok.ink(Qt.color(card.marks[card.d.doing].tint)) : "transparent"; text: card.d.doing !== "" ? card.marks[card.d.doing].glyph : "" }
+      shown: !card.ended && card.act.kind === "agent"
+      steps: card.d.steps
+      sign: card.d.doing || ""
+      load: card.d.load || 0
     }
     MusicKey { objectName: "cardPrev"; visible: !card.ended && card.act.kind === "music"; anchors.verticalCenter: parent.verticalCenter; text: "\u{F04AE}"; can: !!card.player && card.player.canGoPrevious === true; onClicked: card.player.previous() }
     MusicKey { objectName: "cardPlay"; visible: !card.ended && card.act.kind === "music"; anchors.verticalCenter: parent.verticalCenter; text: card.player && card.player.isPlaying ? "\u{F03E4}" : "\u{F040A}"; can: !!card.player && card.player.canTogglePlaying === true; onClicked: card.player.togglePlaying() }

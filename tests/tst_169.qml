@@ -107,6 +107,7 @@ Item {
       function limitTint(l) { return Commons.Color.accent }
       function duration(ms) { return Math.max(1, Math.round(ms / 60000)) + " min" }
       function appIcon(j) { return "" }
+      function appBadge(j) { return "" }
       function toggleQuiet() {}
       function toggleAll(s, t) {}
       function settleAll() {}

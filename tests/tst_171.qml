@@ -104,6 +104,7 @@ Item {
       function limitTint(l) { return Commons.Color.accent }
       function duration(ms) { return Math.max(1, Math.round(ms / 60000)) + " min" }
       function appIcon(j) { return "" }
+      function appBadge(j) { return "" }
       function toggleQuiet() {}
       function settleAll() {}
       // What a question of an agent asks of the service.
@@ -181,7 +182,6 @@ Item {
   Component { id: cardComp; NoteCard { width: 420 } }
   Component { id: overviewComp; Overview { width: 900; rows: []; fresh: ({}); more: 0; live: false } }
   Component { id: rowComp; IslandRow { width: 500; kind: "need"; big: true; live: true } }
-  Component { id: limitsComp; LimitsRow { width: 400 } }
   Component { id: liveComp2; Live { demo: true; script: "x" } }
   Component { id: liveComp; Live { script: "live.py" } }
 
