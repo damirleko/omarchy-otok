@@ -104,6 +104,7 @@ Item {
       function limitTint(l) { return Commons.Color.accent }
       function duration(ms) { return Math.max(1, Math.round(ms / 60000)) + " min" }
       function appIcon(j) { return "" }
+      function appBadge(j) { return "" }
       function toggleQuiet() {}
       function settleAll() {}
       // What a question of an agent asks of the service.
@@ -181,7 +182,6 @@ Item {
   Component { id: cardComp; NoteCard { width: 420 } }
   Component { id: overviewComp; Overview { width: 900; rows: []; fresh: ({}); more: 0; live: false } }
   Component { id: rowComp; IslandRow { width: 500; kind: "need"; big: true; live: true } }
-  Component { id: limitsComp; LimitsRow { width: 400 } }
   Component { id: liveComp2; Live { demo: true; script: "x" } }
   Component { id: liveComp; Live { script: "live.py" } }
 
@@ -598,7 +598,7 @@ Item {
       view.destroy(); otok.destroy()
     }
 
-    // 11: the tip of the last ring of the limits is inside the overview, and of the small card too.
+    // 11: the tip of the last ring of the limits is inside the overview.
     function test_11_the_tip_of_the_last_ring_stays_inside_the_overview() {
       var s = setup({ limits: eightRings() }, []); wait(60)
       var rings = findAllByName(s.view, "limitRing"), last = rings[rings.length - 1]
@@ -609,22 +609,6 @@ Item {
       verify(p.x >= 0 && p.x + tip.width <= s.view.width, "oblačić " + Math.round(p.x) + " do " + Math.round(p.x + tip.width) + " od " + s.view.width)
       mouseMove(s.view, 5, 790); wait(100)
       gone(s)
-    }
-
-    function test_11_the_tip_of_the_first_and_the_last_ring_of_the_small_card_stay_inside_it() {
-      var otok = mockOtokComp.createObject(root, { limits: eightRings().slice(0, 5) })
-      var card = limitsComp.createObject(root, { otok: otok })
-      wait(60)
-      var rings = findAllByName(card, "limitRing")
-      ;[rings[0], rings[rings.length - 1]].forEach(function(r) {
-        var spot = r.mapToItem(card, r.width / 2, r.size / 2)
-        mouseMove(card, spot.x - 5, spot.y); mouseMove(card, spot.x, spot.y); wait(150)
-        var tip = findByName(r, "limitRingTip"), p = tip.mapToItem(card, 0, 0)
-        verify(tip.open, "miš je na prstenu")
-        verify(p.x >= 0 && p.x + tip.width <= card.width, Math.round(p.x) + " do " + Math.round(p.x + tip.width) + " od " + card.width)
-        mouseMove(card, 5, 700); wait(100)
-      })
-      card.destroy(); otok.destroy()
     }
 
     // 12: the bubble of "+N" has a line for each of those that wait.

@@ -8,6 +8,7 @@ import qs.Commons
 import qs.Commons as Commons
 import "Notes.js" as N
 import "Bar.js" as Bar
+import "Activities.js" as AC
 
 // What the island shows and when. One copy for all monitors: watch.py reports what
 // happens in Orca, Island.qml draws the open island, BarWidget.qml the small one.
@@ -84,8 +85,12 @@ Item {
   // Claude Desktop, Claude Code, GitHub Desktop, Amp and Orca wear their app's icon; fallback path if not in theme.
   readonly property string claudeIcon: Quickshell.iconPath("claude-desktop", true) || "file:///usr/share/icons/hicolor/256x256/apps/claude-desktop.png"
   readonly property string githubIcon: Quickshell.iconPath("github-desktop", true) || "file:///usr/share/icons/hicolor/256x256/apps/github-desktop.png"
+  readonly property string t3Icon: Quickshell.iconPath("t3code", true) || "file:///usr/share/icons/hicolor/256x256/apps/t3code.png"
   readonly property string ampIcon: Quickshell.iconPath("amp-desktop", true) || "file:///usr/share/icons/hicolor/256x256/apps/amp-desktop.png"
-  function appIcon(j) { return j.avatar ? "" : j.app === "amp" ? ampIcon : j.app === "claude" || j.app === "terminal" || j.name === "Claude Code" ? claudeIcon : "" }
+  // Claude in T3 Code wears the icon of Claude (the pill has no T3); its card and row have a small T3 in the corner (appBadge).
+  function isClaude(j) { return j.app === "claude" || j.app === "terminal" || j.app === "t3" || j.name === "Claude Code" }
+  function appIcon(j) { return j.avatar ? "" : j.app === "amp" ? ampIcon : isClaude(j) ? claudeIcon : "" }
+  function appBadge(j) { return j.app === "t3" ? t3Icon : "" }
   readonly property string orcaIcon: Quickshell.iconPath("orca-ide", true) || Quickshell.iconPath("orca", true) || ("file://" + Quickshell.env("HOME") + "/.local/share/icons/orca-ide.png")
 
   // ---- quick actions and active tools (only installed & running)
@@ -122,6 +127,9 @@ Item {
     if (inst.amp === true && (hasWin(/(^|[.-])amp($|[.-])/i) || active.some(function(a) { return a.app === "amp" }))) {
       out.push("amp")
     }
+    if (inst.t3 === true && (hasWin(/^com\.t3tools\.T3Code$/i) || active.some(function(a) { return a.app === "t3" }))) {
+      out.push("t3")
+    }
     return out
   }
 
@@ -137,6 +145,7 @@ Item {
         : what === "github" ? ["bash", script("github-window.sh"), "focus"]
         : what === "orca" ? ["bash", script("orca-window.sh"), "focus"]
         : what === "amp" ? ["bash", script("amp-window.sh"), "focus"]
+        : what === "t3" ? ["bash", script("t3-window.sh"), "focus"]
         : null
       if (cmd) Quickshell.execDetached(cmd)
     }
@@ -224,12 +233,17 @@ Item {
   // Another player or another song in the pause (someone is looking for what to play) starts the 10 minutes again.
   property double musicPausedAt: 0
   readonly property bool musicPlays: !!music && music.isPlaying === true
+  // The song counts for the list only while it plays or was paused for no more than 10 minutes (the rule is AC.pausedOld).
+  // Whether the open list has the song, kept while it is open: from its opening (musicListed) and from a song that starts under it.
+  // The close, the click and what the island draws all go by this, so an old pause that was no part of the list cannot hold it open.
+  property bool musicHeld: false
+  function musicListed() { return !!music && !AC.pausedOld(musicPausedAt, Date.now()) }
   function notePause(anew) {
     var plays = !!music && music.isPlaying === true
     musicPausedAt = !music || plays ? 0 : anew === true || musicPausedAt <= 0 ? Date.now() : musicPausedAt
   }
-  onMusicChanged: notePause(true)
-  onMusicPlaysChanged: notePause()
+  onMusicChanged: { notePause(true); closeEmpty() }  // a list of only the music is over with it
+  onMusicPlaysChanged: { notePause(); if (musicPlays && shown) musicHeld = true }
   Connections { target: root.music; function onTrackTitleChanged() { root.notePause(true) } }
   Component.onCompleted: notePause()
 
@@ -446,7 +460,10 @@ Item {
     closeEmpty()
   }
   function limitTint(left) { return left <= 5 ? Commons.Color.urgent : left <= 20 ? Commons.Color.warning : Commons.Color.accent }
-  readonly property bool hasList: wait.length + busy.length + prs.length + limits.length > 0
+  // Something to list: who asks, who works, pull requests and music. The limits are not a list (1.72.0): they are the rings of the overview.
+  // What the open list has to show. closeEmpty asks the function, not the property: a handler of `music` runs before the property is made anew.
+  function listHeld() { return wait.length + busy.length + prs.length > 0 || (!!music && musicHeld) }
+  readonly property bool hasList: listHeld()
   function openPr(job) {
     seenPr(job)
     if (!demo && /^https:\/\/github\.com\/[A-Za-z0-9-]+\/(?!\.\.?\/)[A-Za-z0-9._-]+\/pull\/[0-9]+$/.test(job.url || "")) Quickshell.execDetached(["xdg-open", job.url])
@@ -505,7 +522,7 @@ Item {
   // an Orca bot with its picture is its own, and so is a worker of it.
   function tool(j) {
     return j.avatar ? "bot:" + j.avatar + (j.worker === true ? ":worker" : "")
-      : j.app === "amp" ? "amp" : j.app === "claude" || j.app === "terminal" || j.name === "Claude Code" ? "claude" : "app:" + (j.app || j.name || "")
+      : j.app === "amp" ? "amp" : isClaude(j) ? "claude" : "app:" + (j.app || j.name || "")
   }
   readonly property bool permWaits: wait.some(function(j) { return !!j.perm })
   function minutes(since) {
@@ -636,6 +653,7 @@ Item {
     noteOn = shown && isNoteKind(shown.k) ? shown.jobs[0] : null  // not isNote: its binding may lag here
     if (left && !(noteOn && noteOn.key === left.key)) { if (noteStays(left)) noteBack(left); else quietLet(left.notes) }  // a summary lets go of all it counted
     if (shown) { filmBack(); dropAbort(); useBack(); if (!looking) { live = false; calm.stop() }; return }
+    musicHeld = false
     olderOpen = false  // a closed card or overview opens again with the group shut
     if (ended) rest.restart()
     looking = onMini = opening = hovered = false
@@ -655,7 +673,7 @@ Item {
   // Its last row is gone.
   function closeEmpty() {
     if (shown && (shown.k === "alert" ? !wait.length : shown.k === "live" ? !film.some : isNote ? !shown.jobs[0].notes.length
-        : shown.k === "list" && !(looking ? listRows().length : hasList))) close()
+        : shown.k === "list" && !(looking ? listRows().length : listHeld()))) close()
   }
   function queue(events) {
     // What Damir looks at just ended: its row says so, and that is enough.
@@ -737,15 +755,19 @@ Item {
 
   // The island opens for every start, also of an app whose window Damir is looking at (Damir, 7.12.2026.).
   // In that window he needs no notification. The card of what is done says it there too (Damir, 7.12.2026.).
-  readonly property string frontApp: !ToplevelManager.activeToplevel || !ToplevelManager.activeToplevel.activated ? ""
-      : ToplevelManager.activeToplevel.appId === "orca" ? "orca"
-      : ToplevelManager.activeToplevel.appId === "com.anthropic.Claude" ? "claude"
-      : /(^|[.-])amp($|[.-])/i.test(ToplevelManager.activeToplevel.appId) ? "amp" : "other"
+  function frontOf(appId) {
+    return appId === "orca" ? "orca" : appId === "com.anthropic.Claude" ? "claude" : /^com\.t3tools\.T3Code$/i.test(appId) ? "t3"
+      : /(^|[.-])amp($|[.-])/i.test(appId) ? "amp" : "other"
+  }
+  readonly property string frontApp: !ToplevelManager.activeToplevel || !ToplevelManager.activeToplevel.activated ? "" : frontOf(ToplevelManager.activeToplevel.appId)
   readonly property int frontPid: Hyprland.activeToplevel && Hyprland.activeToplevel.lastIpcObject
       ? Hyprland.activeToplevel.lastIpcObject.pid || 0 : 0
   function away(job) {
-    if (demo || frontApp === "") return true
-    return job.app === "terminal" ? frontApp !== "other" || (job.pids || []).indexOf(frontPid) < 0 : job.app !== frontApp
+    return demo || frontApp === "" ? true : awayFrom(frontApp, frontPid, job)
+  }
+  // Is the job's own window not the one in front? A terminal is looked at by its pid; T3 Code in front is as Claude Desktop in front.
+  function awayFrom(front, pid, job) {
+    return job.app === "terminal" ? front !== "other" || (job.pids || []).indexOf(pid) < 0 : job.app !== front
   }
   readonly property bool locked: !!shell && shell.sessionLocked === true
   readonly property bool covered: locked || full(Hyprland.focusedMonitor)
@@ -1393,7 +1415,7 @@ Item {
   }
   // What a button that opens a job says: the app it opens (Claude's two are the same program to Damir).
   function openLabel(job, pr) {
-    return pr ? "Otvori PR" : job.app === "claude" || job.app === "terminal" ? "Otvori Claude" : job.app === "amp" ? "Otvori nit" : "Otvori chat"
+    return pr ? "Otvori PR" : job.app === "claude" || job.app === "terminal" ? "Otvori Claude" : job.app === "t3" ? "Otvori T3 Code" : job.app === "amp" ? "Otvori nit" : "Otvori chat"
   }
   // What a click on a row opens: its chat, window or pull request.
   function openJob(job) {
@@ -1417,13 +1439,16 @@ Item {
     openFor("all", screenName, there)
   }
   // A click on the small island: everything there is, and closed with the next one (Damir, 6.12.2026.).
+  function listable() { return wait.length + busy.length + prs.length > 0 || musicListed() }
   function toggleList(screenName, there) {
-    if (browsing && !looking && (shown.k !== "live" || !hasList)) { close(); return }
-    if (!hasList || covered || calendar || typingKey !== "") return
+    if (browsing && !looking && (shown.k !== "live" || !listable())) { close(); return }
+    if (covered || calendar || typingKey !== "") return
+    if (!listable()) { toggleAll(screenName, there); return }  // nothing to list: the overview, as with a right click
     openFor("list", screenName, there)
   }
   function openFor(k, screenName, there) {
     if (!onScreen(screenName)) shown = null  // it opens anew, on this screen
+    if (k === "list") musicHeld = musicListed()
     looking = false
     lookJob = null
     onMini = there === true  // not when another panel lies over the bar: the bar passes that click on, and nobody would leave

@@ -101,6 +101,7 @@ Item {
       function canTalk(j) { return j.app === "orca" && /^bot:/.test(j.key || "") && !!j.chat }
       function talk(j) { return Object.assign({}, j, { key: "done:" + j.key, to: j.chat, options: [], about: "" }) }
       function appIcon(j) { return "" }
+      function appBadge(j) { return "" }
       function openLabel(j, pr) { return pr ? "Otvori PR" : "Otvori chat" }
       property var openedJobs: []
       function openJob(j) { openedJobs = openedJobs.concat([j]) }
@@ -122,10 +123,8 @@ Item {
   }
 
   Component {
-    id: limitsRowComp
-    LimitsRow {
-      width: 360
-    }
+    id: limitRingComp
+    LimitRing {}
   }
 
   Component {
@@ -779,140 +778,6 @@ Item {
       wait(0)
     }
 
-    function test_6_limits_row_claude_only_plus_badge_and_fallback() {
-      var otok = mockOtokComp.createObject(root, { limits: makeLimits() })
-      var lrow = limitsRowComp.createObject(root, { otok: otok })
-      wait(20)
-
-      // 3 Claude/Fable rings + "+2" badge for Gemini 5h (99 %) and Gemini tj. (100 %)
-      compare(lrow.shownLimits.length, 3)
-      compare(lrow.otherLimits.length, 2)
-      verify(lrow.hasMore)
-      verify(!lrow.otherLow)
-      compare(lrow.otherTip, "Gemini 5 h 99\u202F% · tj. 100\u202F%")
-      compare(findAllByName(lrow, "limitRing").length, 3)
-
-      var wrap = findByName(lrow, "moreLimitsWrap")
-      var badge = findByName(lrow, "moreLimitsBadge")
-      var badgeText = findByName(lrow, "moreLimitsText")
-      var badgeTip = findByName(lrow, "moreLimitsTip")
-      verify(wrap && wrap.visible)
-      verify(badge && badgeText && badgeTip)
-      compare(badgeText.text, "+2")
-      compare(badgeTip.text, "Gemini 5 h 99\u202F% · tj. 100\u202F%")
-      compare(String(badgeText.color), String(otok.dim(0.75)))
-      var wantedCollapsed = lrow.wanted
-
-      // Clicking badge opens full overview via toggleAll("", false)
-      mouseClick(badge, badge.width / 2, badge.height / 2)
-      wait(10)
-      compare(otok.toggleAllCalls.length, 1)
-      compare(otok.toggleAllCalls[0], ["", false])
-
-      // Warning color and bounded tooltip when all 3 non-Claude limits are present on a 360 px card
-      otok.limits = [
-        { group: "Claude", short: "5h", pct: 7, stale: false, resets: "3 h" },
-        { group: "Claude", short: "7d", pct: 96, stale: false, resets: "2 d" },
-        { group: "Claude Fable", short: "7d", pct: 56, stale: false, resets: "4 d" },
-        { group: "Gemini", short: "5h", pct: 0, stale: false, resets: "4 h" },
-        { group: "Gemini", short: "7d", pct: 0, stale: false, resets: "6 d" },
-        { group: "Claude Google", short: "7d", pct: 85, stale: false, resets: "1 d" }
-      ]
-      wait(10)
-      compare(lrow.otherLimits.length, 3)
-      compare(badgeText.text, "+3")
-      compare(lrow.otherMinRest, 15)
-      verify(lrow.otherLow)
-      compare(String(badgeText.color), String(otok.ink(Commons.Color.warning)))
-      compare(lrow.otherTip, "Gemini 5 h 100\u202F% · tj. 100\u202F% · Google tj. 15\u202F%")
-      verify(badgeTip.width <= 340, "moreTip width (" + badgeTip.width + ") prelazi 340 px")
-      verify(badgeTip.mapToItem(lrow, 0, 0).x >= 0, "moreTip izlazi lijevo (x=" + badgeTip.mapToItem(lrow, 0, 0).x + ")")
-
-      // Even an extra-long hidden limits list stays clamped inside 340 px and x >= 0
-      otok.limits = [
-        { group: "Claude", short: "5h", pct: 7, stale: false },
-        { group: "Gemini", short: "5h", pct: 0, stale: false },
-        { group: "Gemini", short: "7d", pct: 0, stale: false },
-        { group: "Claude Google", short: "5h", pct: 10, stale: false },
-        { group: "Claude Google", short: "7d", pct: 15, stale: false },
-        { group: "Vrlo dugi naziv limita", short: "7d", pct: 20, stale: false }
-      ]
-      wait(10)
-      verify(badgeTip.width <= 340, "clamped moreTip width (" + badgeTip.width + ") prelazi 340 px")
-      verify(badgeTip.mapToItem(lrow, 0, 0).x >= 0, "clamped moreTip izlazi lijevo (x=" + badgeTip.mapToItem(lrow, 0, 0).x + ")")
-
-      // Urgent color when <= 5 % left (pct = 97 -> 3 % left)
-      otok.limits = [
-        { group: "Claude", short: "5h", pct: 10, stale: false },
-        { group: "Gemini", short: "5h", pct: 97, stale: false }
-      ]
-      wait(10)
-      compare(lrow.otherMinRest, 3)
-      verify(lrow.otherLow)
-      compare(String(badgeText.color), String(otok.ink(Commons.Color.urgent)))
-
-      // Stale low hidden limit does not trigger warning color
-      otok.limits = [
-        { group: "Claude", short: "5h", pct: 10, stale: false },
-        { group: "Gemini", short: "5h", pct: 97, stale: true }
-      ]
-      wait(10)
-      compare(lrow.otherMinRest, -1)
-      verify(!lrow.otherLow)
-      compare(String(badgeText.color), String(otok.dim(0.75)))
-
-      // 5 non-Claude limits take more wanted width than 3 Claude + "+2"
-      otok.limits = [
-        { group: "Gemini", short: "5h", pct: 1, stale: false },
-        { group: "Gemini", short: "7d", pct: 2, stale: false },
-        { group: "Claude Google", short: "5h", pct: 3, stale: false },
-        { group: "Claude Google", short: "7d", pct: 4, stale: false },
-        { group: "Ostali", short: "7d", pct: 5, stale: false }
-      ]
-      wait(10)
-      verify(lrow.wanted > wantedCollapsed)
-
-      // Two Claude accounts in LimitsRow: only active/primary account in rings, second account + Gemini in "+N"
-      otok.limits = [
-        { provider: "claude", accountId: "main", account: "Max", accountFull: "Claude Max", active: true, primary: true, group: "Claude", short: "5h", rowLabel: "5 h", pct: 20, stale: false },
-        { provider: "claude", accountId: "main", account: "Max", accountFull: "Claude Max", active: true, primary: true, group: "Claude", short: "tj", rowLabel: "Tj.", pct: 95, stale: false },
-        { provider: "claude", accountId: "claude-drugi", account: "Pro", accountFull: "Claude Pro", active: false, primary: false, paused: true, group: "Claude", short: "5h", rowLabel: "5 h", pct: 0, stale: true },
-        { provider: "agy", accountId: "", account: "", active: true, group: "Gemini", short: "5h", rowLabel: "5 h", pct: 44, stale: false }
-      ]
-      wait(10)
-      compare(lrow.shownLimits.length, 2)
-      compare(lrow.otherLimits.length, 2)
-      compare(badgeText.text, "+2")
-      compare(lrow.otherTip, "Claude Pro 5 h 100\u202F% · Gemini 5 h 56\u202F%")
-      // Switch to Potrošeno mode: shown percentages flip, colors stay based on limitLeft (95 % used = 5 % left -> urgent!)
-      otok.toggleLimitsMode()
-      wait(10)
-      compare(lrow.otherTip, "Claude Pro 5 h 0\u202F% · Gemini 5 h 44\u202F%")
-      var rings = findAllByName(lrow, "limitRing")
-      compare(rings.length, 2)
-      compare(rings[0].shown, 20)
-      compare(rings[1].shown, 95)
-      compare(String(rings[1].tone), String(Commons.Color.urgent))
-      otok.toggleLimitsMode()
-      wait(10)
-
-      // Fallback without Claude limits: shows other limits directly, hides "+N"
-      otok.limits = [
-        { group: "Gemini", short: "5h", pct: 1, stale: false },
-        { group: "Claude Google", short: "7d", pct: 5, stale: false }
-      ]
-      wait(10)
-      compare(lrow.mainLimits.length, 0)
-      compare(lrow.shownLimits.length, 2)
-      verify(!lrow.hasMore)
-      verify(!wrap.visible)
-      compare(findAllByName(lrow, "limitRing").length, 2)
-
-      lrow.destroy()
-      wait(0)
-      otok.destroy()
-    }
-
     function test_7_music_uses_clipping_rectangle_and_island_row_done_big_works() {
       var otok = mockOtokComp.createObject(root, {
         music: {
@@ -1482,20 +1347,14 @@ Item {
       limRow.destroy()
       wait(0)
 
-      // 2) LimitsRow muted ring uses 0.28 alpha (never clamped to 0.9 by dim() in light theme)
-      var lightOtok = mockOtokComp.createObject(root, {
-        limits: [
-          { provider: "claude", accountId: "main", account: "Max", accountFull: "Claude Max", active: true, primary: true, group: "Claude", short: "5h", rowLabel: "5 h", pct: 0, stale: false, blocked: true },
-          { provider: "claude", accountId: "main", account: "Max", accountFull: "Claude Max", active: true, primary: true, group: "Claude", short: "tj", rowLabel: "Tj.", pct: 100, stale: false }
-        ]
-      })
-      var lrow = limitsRowComp.createObject(root, { otok: lightOtok })
+      // 2) A muted ring uses 0.28 alpha (never clamped to 0.9 by dim() in light theme)
+      var lightOtok = mockOtokComp.createObject(root, { limits: [] })
+      var ring = limitRingComp.createObject(root, { otok: lightOtok,
+        modelData: { provider: "claude", accountId: "main", account: "Max", accountFull: "Claude Max", active: true, primary: true, group: "Claude", short: "5h", rowLabel: "5 h", pct: 0, stale: false, blocked: true } })
       wait(20)
-      var rings = findAllByName(lrow, "limitRing")
-      compare(rings.length, 2)
-      verify(rings[0].muted)
-      verify(Math.abs(rings[0].tone.a - 0.28) < 0.02, "Očekivan alpha ~0.28 za prigušeni prsten, dobiveno: " + rings[0].tone.a)
-      lrow.destroy()
+      verify(ring.muted)
+      verify(Math.abs(ring.tone.a - 0.28) < 0.02, "Očekivan alpha ~0.28 za prigušeni prsten, dobiveno: " + ring.tone.a)
+      ring.destroy()
       lightOtok.destroy()
       otok.destroy()
       wait(0)

@@ -151,7 +151,7 @@ Item {
     if (j.app === "orca") return "O"
     if (j.app === "amp") return "\u{F0415}"
     if (j.app === "terminal") return "\u{F018D}"
-    if (j.app === "claude") return "✻"
+    if (j.app === "claude" || j.app === "t3") return "✻"
     return "\u{F05E1}"
   }
   // A note is kept with Enter; the field stays, empty, for the next one.
@@ -202,6 +202,7 @@ Item {
     if (id === "github") return { name: "quickGithub", image: view.otok.githubIcon, glyph: "\u{F02A4}", tip: "GitHub Desktop", plus: false }
     if (id === "orca") return { name: "quickOrca", image: view.otok.orcaIcon, glyph: "O", tip: "Orca", plus: false }
     if (id === "amp") return { name: "quickAmp", image: view.otok.ampIcon, glyph: "\u{F0415}", tip: "Amp", plus: false }
+    if (id === "t3") return { name: "quickT3", image: view.otok.t3Icon, glyph: "T3", tip: "T3 Code", plus: false }
     return null
   }
 
@@ -330,6 +331,7 @@ Item {
     property real headWidth: 0
     property string badgeImage: ""
     property string badgeGlyph: ""
+    property string badgeCorner: ""  // a small picture in the corner of the badge (T3 on the face of Claude)
     property string tag: ""
     property string text
     property string end
@@ -389,6 +391,15 @@ Item {
         font.pixelSize: Style.font.caption
         color: view.soft
         text: entry.badgeGlyph
+      }
+      Image {
+        objectName: "entryCorner"
+        visible: entry.badgeCorner !== ""
+        x: parent.width - width + Style.space(2); y: parent.height - height + Style.space(2)
+        width: Style.space(9); height: width
+        source: entry.badgeCorner
+        sourceSize: Qt.size(width * 2, height * 2)
+        mipmap: true
       }
     }
     Rectangle {
@@ -564,6 +575,7 @@ Item {
       return [body, group.notes.length > 1 ? N.notices(group.notes.length) : ""].filter(Boolean).join(" · ") || newest.app || ""
     }
     readonly property string picture: work ? (work.avatar ? Qt.resolvedUrl("assets/" + work.avatar + ".png") : view.doneIcon(work)) : job ? view.doneIcon(job) : group ? group.icon || "" : ""
+    readonly property string corner: work ? view.otok.appBadge(work) : job ? view.otok.appBadge(job) : ""
     readonly property string glyph: work ? view.doneGlyph(work) : job ? view.doneGlyph(job) : "\u{F009A}"
     // The row is not rebuilt when a job says something new, so a bubble that is open says the new words.
     onTipTextChanged: if (view.tipRow === line && tipText) view.tipText = tipText
@@ -588,6 +600,7 @@ Item {
       head: tl.timeText
       badgeImage: tl.picture
       badgeGlyph: tl.glyph
+      badgeCorner: tl.corner
       text: tl.words
       count: tl.steps.length
       lit: tl.open

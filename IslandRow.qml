@@ -1,6 +1,7 @@
 import QtQuick
 import qs.Commons
 import qs.Commons as Commons
+import "Doing.js" as D
 
 // One row of the open island: who, what, and a mark. An alert row can be clicked.
 // Under the mouse nothing in it moves: its mark turns into what can be done to it, and what its job
@@ -117,17 +118,33 @@ Item {
       Repeater {
         id: rowFaces
         model: row.group ? row.otok.toolFaces(row.jobs) : row.jobs.slice(0, 3)
-        Face {
-          objectName: "rowFace"
+        // Claude in T3 Code: the face of Claude, and a small T3 in its corner (of the last face, the others lie under the next).
+        Item {
+          id: slot
           required property var modelData
           required property int index
-          covered: index < rowFaces.count - 1 ? -faces.spacing : 0
-          readonly property bool gemini: modelData.group === "Gemini"
-          avatar: modelData.avatar || ""
-          worker: modelData.worker === true
-          sign: row.pr ? "\u{F04C2}" : gemini ? "✦" : "✻"
-          appIcon: !row.pr && !gemini ? row.otok.appIcon(modelData) : ""
-          ink: row.kind === "prnew" ? row.prInk : row.pr ? Commons.Color.popups.text : gemini ? "#74A8C7" : "#D97757"
+          width: face.width; height: face.height
+          Face {
+            id: face
+            objectName: "rowFace"
+            covered: slot.index < rowFaces.count - 1 ? -faces.spacing : 0
+            readonly property bool gemini: slot.modelData.group === "Gemini"
+            avatar: slot.modelData.avatar || ""
+            worker: slot.modelData.worker === true
+            sign: row.pr ? "\u{F04C2}" : gemini ? "✦" : "✻"
+            appIcon: !row.pr && !gemini ? row.otok.appIcon(slot.modelData) : ""
+            ink: row.kind === "prnew" ? row.prInk : row.pr ? Commons.Color.popups.text : gemini ? "#74A8C7" : "#D97757"
+          }
+          Image {
+            objectName: "rowBadge"
+            readonly property string icon: row.pr || face.covered > 0 || slot.modelData.avatar ? "" : slot.modelData.app === "t3" ? row.otok.t3Icon || "" : ""
+            visible: icon !== ""
+            x: face.width - width + Style.space(3); y: face.height - height + Style.space(3)
+            width: Style.space(15); height: width
+            source: icon
+            sourceSize: Qt.size(width * 2, height * 2)
+            mipmap: true
+          }
         }
       }
     }
@@ -178,6 +195,21 @@ Item {
       anchors { right: parent.right; rightMargin: Style.space(row.overview ? 5 : 12); verticalCenter: parent.verticalCenter }
       spacing: Style.space(4)
       visible: !row.overview || row.busy || row.group
+      // A Claude that works: how full its conversation is, where it is in its plan and what it does, in the place of the time (1.72.0).
+      // The time is in the bubble under the mouse.
+      Doing {
+        id: doing
+        otok: row.otok
+        prefix: "row"
+        gap: Style.space(10)
+        anchors.verticalCenter: parent.verticalCenter
+        shown: row.kind === "work" && !row.many && !row.overview && D.isClaude(row.job)
+        steps: D.stepsOf(row.job)
+        sign: D.signOf(row.job)
+        load: D.loadOf(row.job)
+        tipText: row.doingTip
+        HoverHandler { id: doingHover }
+      }
       Plain {
         objectName: "rowAction"
         readonly property real ran: row.kind === "work" || row.kind === "prwait" ? Math.max(0, row.otok.now - row.job.since) : 0
@@ -189,7 +221,7 @@ Item {
         text: row.busy || row.talked ? ""
             : row.group ? (row.otok.olderOpen ? "Sakrij" : "Pokaži")
             : row.kind === "need" ? (row.big || row.replying || row.typing ? "" : row.answerable ? "Odgovori" : row.openText) : eye ? "\u{F0208}"
-            : row.kind === "work" || row.kind === "prwait" ? row.otok.duration(ran)
+            : (row.kind === "work" && !doing.any) || row.kind === "prwait" ? row.otok.duration(ran)
             : ""
         font.pixelSize: eye ? Style.font.title : Style.font.bodySmall
         Accessible.name: eye ? "Pogledaj" : text
@@ -517,6 +549,7 @@ Item {
       spacing: Style.space(6)
       Rectangle {
         id: main
+        objectName: "rowMain"
         readonly property bool strong: row.alert
         readonly property color ink: strong ? row.otok.filledInk : Commons.Color.popups.text
         // In the overview every question's buttons start on one line, whatever its first one says (Damir 7.12.2026.).
@@ -527,7 +560,7 @@ Item {
           visible: false
           spacing: Style.space(7)
           Plain { elide: Text.ElideNone; font.pixelSize: Style.font.body; text: "\u{F0365}" }
-          Plain { elide: Text.ElideNone; font.pixelSize: Style.font.bodySmall; font.bold: true; text: "Otvori Claude" }
+          Plain { elide: Text.ElideNone; font.pixelSize: Style.font.bodySmall; font.bold: true; text: "Otvori T3 Code" }
         }
         radius: height / 2
         color: strong ? (mainMouse.containsMouse ? Qt.lighter(row.tint, 1.15) : row.tint) : Util.alpha(Commons.Color.popups.text, mainMouse.containsMouse ? 0.16 : 0.09)
@@ -586,5 +619,8 @@ Item {
   }
   // What a question's job said (Amp's description, for one) is not drawn for good: while the mouse is on the question
   // the island draws it in a bubble under the card (Island.qml), and this only tells which words.
-  readonly property string askHint: live && askHover.hovered && big && !overview && kind === "need" && said !== job.text ? said : ""
+  // The words of what Claude does, with the time that is not on the row (1.72.0); in the bubble under the card, as the question's.
+  readonly property string doingTip: !doing.any ? "" : [D.stepTip(D.stepsOf(job)), D.loadTip(D.loadOf(job), otok.percent), otok.duration(Math.max(0, otok.now - job.since))].filter(Boolean).join(" · ")
+  readonly property string askHint: live && askHover.hovered && big && !overview && kind === "need" && said !== job.text ? said
+      : live && doingHover.hovered && doing.any ? doingTip : ""
 }

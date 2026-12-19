@@ -22,7 +22,7 @@ PanelWindow {
   property var fresh: ({})  // id -> the same row with what is new in it, so that its item can stay
   property int more: 0
   property bool listed: false  // the rows are of the list of all
-  property bool limited: false  // and the limits come after them
+  property bool limited: false  // and the music comes after them
   property bool all: false  // the overview
   property bool before: false  // the recording and reminders
   property bool noting: false  // a notification of the system (NoteCard.qml)
@@ -34,10 +34,6 @@ PanelWindow {
   function findSpout() { if (drips && mini && mini.withClock) spout = mini.spout() }  // the capsule stretches meanwhile
   onFlowChanged: findSpout()
   property bool drawn: false  // laid out, so from now on it moves
-  // What the limits' rings need. It does not change under the mouse, so nothing moves there; it catches up once the mouse leaves.
-  property real limitsWide: 0
-  Binding { target: win; property: "limitsWide"; when: !(win.otok.hovered && win.out); value: limitsRow.visible ? Math.ceil(limitsRow.wanted) : 0; restoreMode: Binding.RestoreNone }
-
   readonly property string lead: rows.length ? rows[0].kind : ""
   readonly property bool asks: lead === "need" || lead === "error" || (lead === "sum" && rows[0].jobs[0].ms === undefined)
   readonly property bool urgentNote: noting && !!noteGroup && noteGroup.urgent === true
@@ -331,11 +327,8 @@ PanelWindow {
       return r === win.rows[0] && r.big === true && r.kind === "need" && [j.ask || "", j.said || ""].concat(j.options || [], j.notes || []).join("").length > 450
     })
     // A card is always 400 wide (600 for a long question), whatever its words: a long title takes a second line and
-    // never widens it (Damir, 15.12.2026.; this replaces the card that grew to its rows, 9.12.). Only the limits' rings
-    // may ask for more, so that none is cut; that does not change with a title.
-    readonly property real rowsLeast: Style.space(wordy ? 600 : 400)
-    readonly property real rowsMost: Math.max(rowsLeast, Math.min(Style.space(640), win.modelData.width - Style.space(48)))
-    readonly property real rowsWidth: Math.min(rowsMost, Math.max(rowsLeast, win.limitsWide))
+    // never widens it (Damir, 15.12.2026.; this replaces the card that grew to its rows, 9.12.).
+    readonly property real rowsWidth: Style.space(wordy ? 600 : 400)
     readonly property real openWidth: win.all ? (overview.item ? overview.item.wanted : Style.space(720)) : rowsWidth
     readonly property real openY: Style.bar.sizeHorizontal + Style.space(6)
     // Never past the bottom of the screen: what does not fit is scrolled.
@@ -422,7 +415,7 @@ PanelWindow {
       width: pill.rowsWidth
       opacity: win.rowsShown
       // Away from the round corners, unless it is one line.
-      readonly property bool tall: win.rows.length !== 1 || win.rows[0].big === true || win.limited
+      readonly property bool tall: win.rows.length !== 1 || win.rows[0].big === true || (win.limited && !!win.otok.music && win.otok.musicHeld)
       topPadding: Style.space(tall ? 5 : 0)
       bottomPadding: topPadding
       Loader { active: win.before; visible: active; width: parent.width; sourceComponent: LiveRows { otok: win.otok; inset: Style.space(16) } }
@@ -435,7 +428,7 @@ PanelWindow {
         width: parent.width
         sourceComponent: NoteCard { otok: win.otok; group: win.noteGroup }
       }
-      Loader { active: win.limited && win.up && !!win.otok.music; visible: active; width: parent.width; sourceComponent: Music { otok: win.otok } }
+      Loader { active: win.limited && win.up && !!win.otok.music && win.otok.musicHeld; visible: active; width: parent.width; sourceComponent: Music { otok: win.otok } }
       // Rows that stay slide to their new place; only a new one fades in (Pomocnik 9.12.2026., Apple's HIG).
       move: Transition { enabled: !Style.reduceMotion; NumberAnimation { properties: "y"; duration: keyedRows.moving ? Style.duration(220) : 0; easing.type: Easing.OutCubic }
         // A row still fading in when the card widens is moved, and that stops its fade: this ends it whole.
@@ -474,12 +467,6 @@ PanelWindow {
         width: parent.width
         height: Style.space(34)
         Chip { anchors.centerIn: parent; glyph: "\u{F012D}"; tip: "Sve pročitano"; onClicked: win.otok.settleAll() }
-      }
-      LimitsRow {
-        id: limitsRow
-        visible: win.limited && win.otok.limits.length > 0
-        width: parent.width
-        otok: win.otok
       }
       // What the job under the mouse said last. Always as high, so nothing jumps from row to row.
       Item {

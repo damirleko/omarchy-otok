@@ -2,8 +2,8 @@ import QtQuick
 import qs.Commons
 import qs.Commons as Commons
 
-// One limit as a ring with the percent in it and its words under it: the small card (LimitsRow.qml) and the
-// overview draw the same ring. With `marks` (the overview) a lock stands for a limit that is used up, a triangle for one
+// One limit as a ring with the percent in it and its words under it, in the overview (1.72.0: the small card has no limits). With
+// `marks` a lock stands for a limit that is used up, a triangle for one
 // that will not last, and the tip tells more.
 Column {
   id: one
