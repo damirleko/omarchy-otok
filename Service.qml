@@ -481,11 +481,14 @@ Item {
   property var prs: []  // failed ones not looked at, then those whose checks run
   property var openPrs: []  // every open one, Karlo's too, for the overview
   property var lastNews: ({})
+  property bool openKnown: false  // the last news came with the list of open pull requests
   function takeNews(n) {
+    // The list first: queue may show a card at once, and it is judged by the list its own news came with.
+    openKnown = Array.isArray(n.open)
+    openPrs = (n.open || []).slice(0, 40)
     queue(n.events)
     limits = (n.limits || []).slice(0, 24)
     prs = (n.prs || []).slice(0, 20)
-    openPrs = (n.open || []).slice(0, 40)
     closeEmpty()
   }
   function limitTint(left) { return left <= 5 ? Commons.Color.urgent : left <= 20 ? Commons.Color.warning : Commons.Color.accent }
@@ -880,6 +883,8 @@ Item {
     // A new pull request that waited over an hour (Ne ometaj, the lock) is no news any more; its result stays as it is.
     if (p.pr) {
       var newer = p.pr.jobs.filter(function(j) { return j.kind !== "prnew" || !(j.made > 0) || now - j.made < 3600000 })
+      // A conflict that was settled while the card waited (Ne ometaj, the lock), or whose pull request is gone from the list (merged, closed), is no news any more.
+      newer = newer.filter(function(j) { var o = openPrs.find(function(x) { return x.url === j.url }); return j.kind !== "prconf" || (!o && !openKnown) || (!!o && o.conflict === true) })
       if (newer.length) p.pr = { jobs: newer, at: p.pr.at }; else delete p.pr
     }
     pending = p

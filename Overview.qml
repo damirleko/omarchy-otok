@@ -57,15 +57,57 @@ Item {
   readonly property bool todayRows: otok.todayView === "rows"
   readonly property real prCardH: Style.space(bandH > 0 ? 36 : 38)
   function prDraft(p) { return p.draft === true && p.kind !== "prfail" && p.kind !== "prwait" }
-  // Which PR is the big one: Damir's first with failing checks, else Damir's first finished one that is no draft, else the first
-  // of the list, whose ever it is. Karlo's PR is never red, but it can be the big one.
+  // Which PR is the big one: Damir's first with failing checks; else (1.76.0) Damir's first whose checks run; else Damir's first
+  // finished one that is no draft; else the first of the list, whose ever it is. Karlo's PR is never red, but it can be the big one.
+  // One that was just merged (and stays a moment, saying so) is still what it was.
+  function prPick(p) { return p.kind === "prmerged" ? "prdone" : p.kind }
   readonly property int bigPrAt: {
     var list = otok.openPrs || []
     var at = list.findIndex(function(p) { return !p.author && p.kind === "prfail" })
-    if (at < 0) at = list.findIndex(function(p) { return !p.author && p.kind === "prdone" && !prDraft(p) })
+    if (at < 0) at = list.findIndex(function(p) { return !p.author && p.kind === "prwait" })
+    if (at < 0) at = list.findIndex(function(p) { return !p.author && prPick(p) === "prdone" && !prDraft(p) })
     return at >= 0 ? at : list.length > 0 ? 0 : -1
   }
   readonly property var bigPr: bigPrAt >= 0 ? otok.openPrs[bigPrAt] : null
+  // The big card is kept by its address, so it stays the same card (and its motion goes on) while the readings change.
+  readonly property string bigUrl: bigPr ? String(bigPr.url) : ""
+  function prByUrl(url) { return (otok.openPrs || []).find(function(p) { return p.url === url }) || null }
+  // The motion of the big card (1.76.0), only while the overview has been open for a moment, never for what already stands
+  // there when it opens. fxUrl is the card it is for; with Style.reduceMotion nothing moves, the new state is simply there.
+  property bool warm: false
+  Timer { id: warming; interval: 700; onTriggered: view.warm = true }
+  onLiveChanged: { warm = false; if (live) warming.restart(); else warming.stop() }
+  property string fxUrl: ""
+  property real fxHot: 0  // the card turns red, then calms (0 to 1 and back)
+  property real fxShake: 1  // the triangle shakes while this goes 0 to 1
+  property real fxPop: 1  // the new sign comes in, a little too big first
+  property var prSnap: ({})
+  SequentialAnimation {
+    id: fxHotAnim
+    NumberAnimation { target: view; property: "fxHot"; from: 0; to: 1; duration: Style.duration(300); easing.type: Easing.OutCubic }
+    PauseAnimation { duration: Style.duration(1000) }
+    NumberAnimation { target: view; property: "fxHot"; to: 0; duration: Style.duration(900); easing.type: Easing.InOutCubic }
+  }
+  NumberAnimation { id: fxShakeAnim; target: view; property: "fxShake"; from: 0; to: 1; duration: Style.duration(700); easing.type: Easing.Linear }
+  NumberAnimation { id: fxPopAnim; target: view; property: "fxPop"; from: 0; to: 1; duration: Style.duration(350); easing.type: Easing.OutBack }
+  function playFx(url, conflict) {
+    fxUrl = url
+    fxPopAnim.restart()
+    if (conflict) { fxShakeAnim.restart(); fxHotAnim.restart() }
+  }
+  function takePrSnap() {
+    var next = {}
+    ;(otok.openPrs || []).forEach(function(p) {
+      var old = prSnap[p.url]
+      if (old && warm && !Style.reduceMotion && !p.author) {
+        if (p.conflict === true && !old.conflict) playFx(p.url, true)
+        else if (p.kind === "prdone" && old.kind !== "prdone") playFx(p.url, false)
+      }
+      next[p.url] = { kind: p.kind, conflict: p.conflict === true }
+    })
+    prSnap = next
+  }
+  Connections { target: view.otok; function onOpenPrsChanged() { view.takePrSnap() } }
   readonly property var prsModel: prsRows ? (otok.openPrs || []) : (otok.openPrs || []).filter(function(p, i) { return i !== bigPrAt })
   readonly property int prListN: prsModel.length
   onPrsRowsChanged: { prsList.contentY = 0; tipOff(null); prsFade.restart(); settled = false; settleLater() }
@@ -446,12 +488,13 @@ Item {
   }
   // The card of the upper lists (1.75.0), small (gray) or big (the color of its kind): its ground, its mouse and its bubble; what stands
   // in it is the card's own (a PR below, the day in 1.75.0 B). The colors are the theme's, a ground and an edge that grow while the
-  // mouse is on it or its steps are open. Nothing moves and nothing grows.
+  // mouse is on it or its steps are open. Nothing moves and nothing grows (1.76.0: but the ground of the big PR card, `heat`).
   component ListCard: Item {
     id: card
     property bool big: false
     property color ink: view.signInk.prs  // the color of the kind, for the big card
     property bool lit: false  // open: it looks as if the mouse were on it
+    property real heat: 0  // the big card's ground grows stronger (a conflict that just came, a merge)
     property string tipWords: ""  // what its bubble says (the overview's own bubble)
     property bool bare: false  // no card: a line of the list that only stands there (a quiet of 3 h or more)
     property real hitHeight: -1  // the mouse is on this much of the top of it (the steps of an open job have their own); -1: all
@@ -467,7 +510,7 @@ Item {
       visible: !card.bare
       anchors.fill: parent
       radius: Style.space(card.big ? 16 : 14)
-      color: card.big ? Util.alpha(card.ink, card.on ? 0.16 : 0.11) : Util.alpha(Commons.Color.popups.text, card.on ? 0.12 : 0.07)
+      color: card.big ? Util.alpha(card.ink, (card.on ? 0.16 : 0.11) + 0.17 * card.heat) : Util.alpha(Commons.Color.popups.text, card.on ? 0.12 : 0.07)
       border.width: 1
       border.color: card.big ? Util.alpha(card.ink, card.on ? 0.50 : 0.36) : Util.alpha(Commons.Color.popups.text, card.on ? 0.20 : 0.12)
       Behavior on color { ColorAnimation { duration: Style.duration(140) } }
@@ -491,9 +534,25 @@ Item {
     onTipWordsChanged: if (view.tipRow === card && tipWords) view.tipText = tipWords
     Component.onDestruction: view.tipOff(card)
   }
+  // The ring of checks that run (1.76.0): full as far as the checks that are done; one check, or a number GitHub did not say, is a
+  // short arc that turns (still with Style.reduceMotion).
+  component PrRing: Gauge {
+    id: ring
+    property real done: 0
+    property real total: 0
+    readonly property bool spin: total <= 1
+    onSpinChanged: if (!spin) rotation = 0  // the arc stopped where it was turned: a ring that fills starts from the top
+    pct: spin ? 28 : 100 * Math.min(1, done / total)
+    Behavior on pct { enabled: !ring.spin && !Style.reduceMotion; NumberAnimation { duration: 350; easing.type: Easing.OutCubic } }
+    NumberAnimation on rotation { running: ring.spin && !Style.reduceMotion && view.live; from: 0; to: 360; duration: 1100; loops: Animation.Infinite }
+  }
+  function plural(n, one, few, many) { return n % 10 === 1 && n % 100 !== 11 ? one : n % 10 >= 2 && n % 10 <= 4 && (n % 100 < 12 || n % 100 > 14) ? few : many }
   // One open PR as a card (1.75.0). Small in the view of cards (the number and the repository or author under the title) and, wide,
   // in the view of small ones (one line: the title, the tag, the number); the big one (the number, the tag, the title in up to four
   // lines, the sign of the checks below) stands beside the small ones.
+  // 1.76.0: the sign is the heaviest of what is the matter (checks failed, checks run, a conflict, comments not settled, checks passed),
+  // with its word ("sukob", "2 komentara", "5 / 7", "spojeno") beside it, in the line under the title of a small card, in place of the
+  // tag of a wide one. Karlo's PR shows no comments, and its conflict is a gray sign without a word.
   component PrCard: ListCard {
     id: pc
     required property var modelData
@@ -503,23 +562,65 @@ Item {
     readonly property string number: "#" + String(modelData.url || "").split("/").pop()
     readonly property string tag: author || view.prRepo(modelData)
     readonly property bool draft: view.prDraft(modelData)
+    readonly property bool conflict: modelData.conflict === true
+    readonly property int comments: Math.max(0, Math.floor(Number(modelData.comments) || 0))
+    readonly property int total: Math.max(0, Math.floor(Number(modelData.total) || 0))
+    readonly property int done: Math.max(0, Math.min(total, Math.floor(Number(modelData.done) || 0)))
+    readonly property string mark: kind === "prmerged" ? "merged" : draft ? "draft" : kind === "prfail" ? "fail" : kind === "prwait" ? "wait"
+      : conflict ? "conf" : comments > 0 && !author ? "comm" : kind === "prdone" ? "ok" : "none"
+    readonly property bool ring: mark === "wait" && !author  // Damir's own PR whose checks run: a ring in place of the sign
     readonly property bool red: kind === "prfail" && !author && !view.seenHere[modelData.url]  // Damir's own, failing, not seen yet
-    readonly property string checks: ({ prfail: "Provjere su pale", prwait: "Provjere traju", prdone: "Provjere su prošle" })[kind] || "bez provjera"
-    readonly property string sign: draft ? "\u{F4DD}" : ({ prfail: "\u{F015A}", prwait: "\u{F0150}", prdone: "\u{F05E1}" })[kind] || "\u{F09DE}"
-    readonly property color signInk: red ? view.otok.ink(Commons.Color.urgent) : !draft && kind === "prdone" ? view.otok.ink(Commons.Color.accent) : view.soft
+    readonly property string checks: ({ prfail: "Provjere su pale", prwait: "Provjere traju", prdone: "Provjere su prošle", prmerged: "Spojen" })[kind] || "bez provjera"
+    readonly property string sign: ({ merged: "\u{F062D}", draft: "\u{F4DD}", fail: "\u{F015A}", wait: "\u{F0150}", conf: "\u{F0026}", comm: "\u{F0188}", ok: "\u{F05E1}" })[mark] || "\u{F09DE}"
+    readonly property string word: mark === "merged" ? "spojeno" : author ? "" : mark === "conf" ? "sukob"
+      : mark === "comm" ? comments + " " + view.plural(comments, "komentar", "komentara", "komentara") : mark === "wait" && total > 1 ? done + " / " + total : ""
+    readonly property color signInk: mark === "merged" ? view.signInk.prs : red ? view.otok.ink(Commons.Color.urgent)
+      : mark === "conf" && !author ? view.otok.ink(Commons.Color.urgent) : mark === "comm" ? view.otok.ink(Commons.Color.warning)
+      : ring || mark === "ok" ? view.otok.ink(Commons.Color.accent) : view.soft
     readonly property string stateText: {
       var s = (author ? view.prRepo(modelData) + " \u00B7 " : "") + (modelData.draft === true ? "nacrt \u00B7 " : "") + checks.toLowerCase()
       return author ? s : s.charAt(0).toUpperCase() + s.slice(1)
     }
+    // What the bubble adds to it: the conflict, the comments not settled (Damir's own), how far the checks are.
+    readonly property string moreText: [
+      conflict ? "sukob s mainom" : "",
+      comments > 0 && !author ? comments + " " + view.plural(comments, "neriješen komentar", "neriješena komentara", "neriješenih komentara") : "",
+      kind === "prwait" && total > 1 ? done + " od " + total + " provjera gotovo" : ""
+    ].filter(function(t) { return t !== "" }).join("\n")
     readonly property bool cut: titleMeasure.truncated
     readonly property real titleX: big ? Style.space(12) : Style.space(41)
     readonly property real titleW: big ? width - Style.space(24) : wide ? Math.max(0, tagBox.x - Style.space(8) - titleX) : width - titleX - Style.space(11)
+    // The motion of the big card, only for the card the overview played it for (Overview: playFx).
+    readonly property bool fxOn: big && view.fxUrl === String(modelData.url)
     objectName: big ? "prBig" : "prCard"
-    ink: big && red ? Commons.Color.urgent : view.signInk.prs
-    tipWords: (cut ? modelData.text + "\n" : "") + stateText
-    Accessible.name: number + " " + (modelData.text || "")
+    ink: big ? (red ? Commons.Color.urgent : fxOn && mark === "conf" ? Qt.tint(view.signInk.prs, Util.alpha(Commons.Color.urgent, view.fxHot)) : view.signInk.prs) : view.signInk.prs
+    heat: !big ? 0 : fxOn && mark === "conf" ? view.fxHot : mark === "merged" ? 0.88 : 0
+    tipWords: (cut ? modelData.text + "\n" : "") + stateText + (moreText ? "\n" + moreText : "")
+    Accessible.name: number + " " + (modelData.text || "") + (word ? " " + word : "")
     onClicked: view.otok.openPr(modelData)
     onRightClicked: { view.otok.seenPr(modelData); var s = Object.assign({}, view.seenHere); s[modelData.url] = true; view.seenHere = s }
+    // A new big card comes in, the merged one goes (a second after it says so). Never when the overview has only just opened.
+    transform: Translate { id: leaveShift; x: 0 }
+    ParallelAnimation {
+      id: enterAnim
+      NumberAnimation { target: pc; property: "opacity"; from: 0; to: 1; duration: Style.duration(350); easing.type: Easing.OutCubic }
+      NumberAnimation { target: pc; property: "scale"; from: 0.94; to: 1; duration: Style.duration(350); easing.type: Easing.OutCubic }
+    }
+    SequentialAnimation {
+      id: leaveAnim
+      PauseAnimation { duration: Style.duration(1000) }
+      ParallelAnimation {
+        NumberAnimation { target: pc; property: "opacity"; to: 0; duration: Style.duration(450); easing.type: Easing.OutCubic }
+        NumberAnimation { target: leaveShift; property: "x"; to: -Style.space(60); duration: Style.duration(450); easing.type: Easing.OutCubic }
+      }
+    }
+    NumberAnimation { id: wordIn; targets: [bigWord, smallWord]; property: "opacity"; from: 0; to: 1; duration: Style.duration(300); easing.type: Easing.OutCubic }
+    onMarkChanged: {
+      if (!big || !view.warm || Style.reduceMotion) return
+      if (word) wordIn.restart()
+      if (mark === "merged") leaveAnim.restart()
+    }
+    Component.onCompleted: if (big && view.warm && !Style.reduceMotion) enterAnim.start()
     // The same words at the width they have, not drawn: whether the title is cut says whether the bubble has it whole.
     Plain {
       id: titleMeasure
@@ -532,6 +633,7 @@ Item {
     }
     Plain {  // the sign of the checks: small ones at the left in a field of 22, the big one below, from the left edge of the title
       objectName: "prSign"
+      visible: !pc.ring
       x: pc.big ? Style.space(12) : Style.space(10)
       y: pc.big ? pc.height - height - Style.space(10) : (pc.height - height) / 2
       width: Style.space(pc.big ? 24 : 22)
@@ -540,6 +642,50 @@ Item {
       font.pixelSize: Style.space(pc.big ? 22 : 18)
       color: pc.signInk
       text: pc.sign
+      scale: pc.fxOn ? view.fxPop : 1
+      transform: Translate { x: pc.fxOn ? Style.space(5) * Math.sin(view.fxShake * 23.8) * (1 - view.fxShake) : 0 }
+    }
+    PrRing {
+      objectName: "prRing"
+      visible: pc.ring
+      width: Style.space(pc.big ? 24 : 20)
+      x: pc.big ? Style.space(12) : Style.space(10) + (Style.space(22) - width) / 2
+      y: pc.big ? pc.height - height - Style.space(10) + Style.space(1) : (pc.height - height) / 2
+      line: Style.space(pc.big ? 3 : 2.5)
+      tint: pc.signInk
+      done: pc.done
+      total: pc.total
+    }
+    Plain {  // the word of the big card, beside its sign
+      id: bigWord
+      objectName: "prWord"
+      visible: pc.big && pc.word !== ""
+      x: Style.space(12) + Style.space(30)
+      y: pc.height - Style.space(10) - Style.space(22) / 2 - height / 2 - Style.space(3)
+      width: pc.width - x - Style.space(12)
+      font.pixelSize: Style.font.subtitle
+      font.bold: true
+      color: pc.signInk
+      text: pc.word
+    }
+    Rectangle {  // the big card while checks run: a light line along the bottom (not with Style.reduceMotion)
+      objectName: "prLine"
+      visible: pc.big && pc.ring && !Style.reduceMotion
+      x: Style.space(16); y: pc.height - Style.space(4)
+      width: pc.width - Style.space(32); height: Style.space(3)
+      color: "transparent"
+      clip: true
+      Rectangle {
+        id: runner
+        width: Style.space(100); height: parent.height; radius: height / 2
+        gradient: Gradient {
+          orientation: Gradient.Horizontal
+          GradientStop { position: 0; color: Util.alpha(pc.signInk, 0) }
+          GradientStop { position: 0.5; color: pc.signInk }
+          GradientStop { position: 1; color: Util.alpha(pc.signInk, 0) }
+        }
+        NumberAnimation on x { running: pc.big && pc.ring && !Style.reduceMotion && view.live; from: -runner.width; to: pc.width - Style.space(32); duration: 1800; loops: Animation.Infinite }
+      }
     }
     Plain {
       id: numberText
@@ -554,7 +700,7 @@ Item {
       color: pc.big ? Commons.Color.popups.text : view.soft
       text: pc.number
     }
-    Rectangle {  // the author or the repository, as a small tag
+    Rectangle {  // the author or the repository, as a small tag (a wide card: the word in its place)
       id: tagBox
       objectName: "prTagBox"
       visible: pc.big || pc.wide
@@ -568,8 +714,9 @@ Item {
         id: tagLabel
         anchors { left: parent.left; right: parent.right; leftMargin: Style.space(4); rightMargin: Style.space(4); verticalCenter: parent.verticalCenter }
         font.pixelSize: Style.font.caption
-        color: view.soft
-        text: pc.tag
+        font.bold: pc.wide && pc.word !== ""
+        color: pc.wide && pc.word !== "" ? pc.signInk : view.soft
+        text: pc.wide && pc.word !== "" ? pc.word : pc.tag
       }
     }
     Plain {
@@ -585,7 +732,7 @@ Item {
       maximumLineCount: pc.big ? Math.max(1, Math.min(4, Math.floor((pc.height - y - Style.space(36)) / Math.max(1, Math.ceil(boldBodyFont.height))))) : 1
       text: pc.modelData.text || ""
     }
-    Plain {  // under the title of a small card: the number and the tag
+    Plain {  // under the title of a small card: the number and the tag (or the word, where there is one)
       id: underText
       visible: !pc.big && !pc.wide
       x: pc.titleX
@@ -593,7 +740,20 @@ Item {
       width: pc.titleW
       font.pixelSize: Style.font.caption
       color: view.soft
-      text: pc.number + " \u00B7 " + pc.tag
+      text: pc.number + " \u00B7 " + (pc.word !== "" ? "" : pc.tag)
+    }
+    TextMetrics { id: underHead; font: underText.font; text: pc.number + " \u00B7 " }  // where the word begins
+    Plain {
+      id: smallWord
+      objectName: "prWordSmall"
+      visible: !pc.big && !pc.wide && pc.word !== ""
+      x: underText.x + underHead.advanceWidth
+      y: underText.y
+      width: Math.max(0, pc.titleW - underHead.advanceWidth)
+      font.pixelSize: Style.font.caption
+      font.bold: true
+      color: pc.signInk
+      text: pc.word
     }
   }
   // The picture of a thing of the day: the icon of its app (a glyph while there is none) and a small picture in its corner (T3 on
@@ -1223,12 +1383,23 @@ Item {
         width: parent.width
         height: prsList.height
         NumberAnimation { id: prsFade; target: prsArea; property: "opacity"; from: 0; to: 1; duration: Style.duration(120) }
+        // Kept by its address: the card stays while its readings change, and goes only when another PR becomes the big one.
         Repeater {
-          model: view.prsRows || !view.bigPr ? [] : [view.bigPr]
-          PrCard {
-            big: true
+          model: view.prsRows || !view.bigUrl ? [] : [view.bigUrl]
+          Item {
+            id: slot
+            required property string modelData
+            readonly property var found: view.prByUrl(modelData)
+            property var kept: ({})
+            onFoundChanged: if (found) kept = found
+            Component.onCompleted: if (found) kept = found
             width: view.prListN > 0 ? Style.space(202) : prsArea.width
             height: prsArea.height
+            PrCard {
+              big: true
+              anchors.fill: parent
+              modelData: slot.found || slot.kept
+            }
           }
         }
         Item {
@@ -1514,6 +1685,8 @@ Item {
     trimLater()  // what came while typing: the gaps follow now
   }
   Component.onCompleted: {
+    takePrSnap()
+    if (live) warming.restart()
     jotIds = (otok.jots || []).map(function(n) { return n.id })
     musicOld = !!otok.music && otok.music.isPlaying !== true && AC.pausedOld(otok.musicPausedAt || 0, Date.now())
     acts = actsNow
