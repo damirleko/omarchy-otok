@@ -37,7 +37,7 @@ PanelWindow {
   readonly property string lead: rows.length ? rows[0].kind : ""
   readonly property bool asks: lead === "need" || lead === "error" || (lead === "sum" && rows[0].jobs[0].ms === undefined)
   readonly property bool urgentNote: noting && !!noteGroup && noteGroup.urgent === true
-  readonly property bool alarm: asks || urgentNote || lead === "prfail" || (lead === "limit" && rows[0].jobs[0].critical === true)
+  readonly property bool alarm: asks || urgentNote || lead === "prfail" || lead === "mainfail" || (lead === "limit" && rows[0].jobs[0].critical === true)
   readonly property color tone: asks ? otok.waitColor : Commons.Color.urgent
   // The card is glass (Service.cardGround): Hyprland blurs what is behind it, within its shape (ignore_alpha of damir-otok
   // in hyprland.lua). Only while it is open: blur all the time costs 5 W. Under 0.5 there would be no blur.
@@ -101,7 +101,7 @@ PanelWindow {
   function fill() {
     var s = otok.shown
     if (!s) return
-    var same = filled === s, l
+    var same = filled === s, l, failed = function(r) { return r.kind === "prfail" || r.kind === "mainfail" }
     filled = s
     listed = s.k === "list"
     before = s.k === "live"
@@ -110,7 +110,7 @@ PanelWindow {
     limited = listed && !otok.looking
     if (all !== (s.k === "all")) { rows = []; all = !all; rowsShown = 0 }  // the new words come in as it changes its width
     if (all) {
-      var every = otok.askRows({}).concat(otok.busy.map(function(j) { return { kind: "work", jobs: [j] } }))
+      var every = otok.askRows({}).concat(otok.busy.concat(otok.helpers).map(function(j) { return { kind: "work", jobs: [j] } }))
       every.forEach(identify)
       var asks = every.filter(function(r) { return r.kind !== "work" })
       asks = shape(asks, otok.olderOpen ? asks.length : 2)
@@ -124,7 +124,7 @@ PanelWindow {
       else if (s.k === "alert") l = otok.askRows({ big: true })
       else if (s.k === "limit" || s.k === "pr") {
         l = s.jobs.map(function(j) { return { kind: j.kind, jobs: [j], big: j.kind === "prnew" || j.kind === "prconf" } })  // a new pull request, or one that got a conflict, has its button
-        l = l.filter(function(r) { return r.kind === "prfail" }).concat(l.filter(function(r) { return r.kind !== "prfail" }))  // a failure leads, and the card is red
+        l = l.filter(failed).concat(l.filter(function(r) { return !failed(r) }))  // a failure leads, and the card is red
       }
       else l = [{ kind: s.k, jobs: s.jobs }]
       l.forEach(identify)
@@ -162,6 +162,7 @@ PanelWindow {
     function onShownChanged() { if (win.take() && win.out) { win.arrive(); if (pour.running) win.drip() } }  // a click hurries a drop on its way
     function onWaitChanged() { Qt.callLater(win.refill) }
     function onActiveChanged() { Qt.callLater(win.refill) }
+    function onHelpingChanged() { Qt.callLater(win.refill) }
     function onPrsChanged() { Qt.callLater(win.refill) }
     function onTypingKeyChanged() { Qt.callLater(win.refill) }
     function onOlderOpenChanged() { Qt.callLater(win.refill) }
@@ -443,6 +444,7 @@ PanelWindow {
           required property string rid
           readonly property var modelData: keyedRows.row(rid) || ({ id: rid, kind: "work", jobs: [{}] })
           width: rowsColumn.width
+          alone: win.rows.length === 1
           inset: Style.space(16)  // in one line with the limits, and the same in every card (Dizajner 9.12.2026.)
           otok: win.otok; live: win.up; come: win.come
           kind: modelData.kind; big: modelData.big === true; older: modelData.group === true

@@ -9,14 +9,16 @@ var PAUSE_KEEP_MS = 10 * 60000  // a song paused for longer is no activity when 
 // Paused longer than the time that keeps it; `pausedAt` 0 is not known (it is then not old).
 function pausedOld(pausedAt, now) { return pausedAt > 0 && now - pausedAt > PAUSE_KEEP_MS }
 
-// The activities in their order: the recording, the music, the agents that work, the reminders. Amp's agents have no card
-// (they stay in the line of the day). `o`: { rec: bool, music: bool, works: [{ id, app }], reminders: [{ timer }] }.
+// The activities in their order: the recording, the music, the agents that work, the checks of a merge on main (1.78.0), the reminders.
+// Amp's agents have no card (they stay in the line of the day).
+// `o`: { rec: bool, music: bool, works: [{ id, app }], mains: [{ key }], reminders: [{ timer }] }.
 // Every activity has a key that stays the same as long as it lasts: the card is tied to it.
 function collect(o) {
   var out = []
   if (o.rec) out.push({ kind: "rec", id: "rec" })
   if (o.music) out.push({ kind: "music", id: "music" })
   ;(o.works || []).forEach(function(w) { if (w.app !== "amp") out.push({ kind: "agent", id: "agent:" + w.id, rid: w.id }) })
+  ;(o.mains || []).forEach(function(m) { out.push({ kind: "main", id: m.key, mkey: m.key }) })
   ;(o.reminders || []).forEach(function(r) { out.push({ kind: "reminder", id: "rem:" + r.timer, timer: r.timer }) })
   return out
 }

@@ -1,4 +1,5 @@
 import QtQuick
+import Quickshell.Widgets
 import qs.Commons
 import qs.Commons as Commons
 import "Doing.js" as D
@@ -25,7 +26,10 @@ Item {
   property bool older: false  // the row of the older questions (Service.askRows): "Pokaži" gives each its own
   readonly property bool group: older && kind === "need" && many
   function toggleOlder() { otok.olderOpen = !otok.olderOpen }
-  readonly property bool pr: kind.indexOf("pr") === 0
+  property bool alone: false  // the only row of the card
+  readonly property bool result: alone && (kind === "mainok" || kind === "mainfail")  // the card is all green or all red (1.78.0)
+  readonly property color resultTone: otok.ink(kind === "mainok" ? Qt.color("#3FB950") : Commons.Color.urgent)  // as the result of tests on ActivityCard
+  readonly property bool pr: kind.indexOf("pr") === 0 || kind.indexOf("main") === 0  // also the result of the checks on main (1.78.0)
   readonly property bool clickable: alert || pr || kind === "work" || kind === "sum" || (!many && (kind === "start" || kind === "done"))
   readonly property bool alert: kind === "need" || kind === "error"
   readonly property bool asksToo: kind === "sum" && job.ms === undefined  // those who ask are first
@@ -81,6 +85,29 @@ Item {
 
   HoverHandler { id: hover }
 
+  // The result of the checks on main, alone in the card: a wash over all of it, under the words, and the line full along its
+  // edge, cut by the round corners (the same green and red as the result of tests on the activity card).
+  ClippingRectangle {
+    visible: row.result
+    anchors.fill: parent
+    radius: Style.space(24)
+    color: "transparent"
+    Rectangle {
+      objectName: "rowResultWash"
+      anchors.fill: parent
+      gradient: Gradient {
+        orientation: Gradient.Horizontal
+        GradientStop { position: 0; color: Util.alpha(row.resultTone, 0.3) }
+        GradientStop { position: 1; color: Util.alpha(row.resultTone, 0.05) }
+      }
+    }
+    Rectangle {
+      objectName: "rowResultLine"
+      anchors { left: parent.left; right: parent.right; bottom: parent.bottom }
+      height: Style.space(3); color: row.resultTone
+    }
+  }
+
   Rectangle {
     anchors.fill: parent
     anchors.margins: Style.space(4)
@@ -131,6 +158,9 @@ Item {
             readonly property bool gemini: slot.modelData.group === "Gemini"
             avatar: slot.modelData.avatar || ""
             worker: slot.modelData.worker === true
+            mark: row.result ? (row.kind === "mainok" ? "done" : "error") : ""
+            markTone: row.resultTone
+            live: row.live
             sign: row.kind === "prconf" ? "\u{F0026}" : row.pr ? "\u{F04C2}" : gemini ? "✦" : "✻"
             appIcon: !row.pr && !gemini ? row.otok.appIcon(slot.modelData) : ""
             ink: row.kind === "prnew" ? row.prInk : row.kind === "prconf" ? row.otok.ink(Commons.Color.urgent) : row.pr ? Commons.Color.popups.text : gemini ? "#74A8C7" : "#D97757"
@@ -205,6 +235,8 @@ Item {
         anchors.verticalCenter: parent.verticalCenter
         shown: row.kind === "work" && !row.many && !row.overview && D.isClaude(row.job)
         steps: D.stepsOf(row.job)
+        agents: D.agentsOf(row.job)
+        live: row.live
         sign: D.signOf(row.job)
         load: D.loadOf(row.job)
         tipText: row.doingTip
@@ -261,7 +293,7 @@ Item {
           opacity: slot.offers ? 0 : 1
           Behavior on opacity { NumberAnimation { duration: Style.duration(160) } }
           Gauge { objectName: "rowGauge"; visible: row.kind === "limit" || row.kind === "prwait"; pct: row.kind === "prwait" ? 28 : row.otok.limitShown(row.job); tint: row.kind === "prwait" ? Commons.Color.warning : row.tint; anchors.centerIn: parent }
-          Ring { objectName: "rowRing"; visible: row.kind !== "limit" && row.kind !== "prwait" && row.kind !== "prnew" && row.kind !== "prconf"; kind: row.sending ? "start" : row.went ? "done" : ({ work: "start", prnew: "done", prdone: "done", prfail: "error", sum: row.asksToo ? "need" : "done" })[row.kind] || row.kind; tint: row.tint; live: row.live; anchors.centerIn: parent }
+          Ring { objectName: "rowRing"; visible: row.kind !== "limit" && row.kind !== "prwait" && row.kind !== "prnew" && row.kind !== "prconf" && !row.result; kind: row.sending ? "start" : row.went ? "done" : ({ work: "start", prnew: "done", prdone: "done", prfail: "error", mainok: "done", mainfail: "error", sum: row.asksToo ? "need" : "done" })[row.kind] || row.kind; tint: row.tint; live: row.live; anchors.centerIn: parent }
         }
         // What a click on the mark does, in words, only while the mouse is on it; it lies over the row.
         Tip {

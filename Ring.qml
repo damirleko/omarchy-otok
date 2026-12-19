@@ -9,6 +9,7 @@ Item {
   property color tint: "white"
   property bool live: false
   property int wait: 120  // before the check draws itself
+  property bool cross: false  // an "error" is a cross, not an exclamation mark (the result of tests on the activity card)
   width: Style.space(18); height: width
 
   Shape {
@@ -50,9 +51,26 @@ Item {
     }
   }
 
+  Shape {
+    objectName: "ringCross"
+    anchors.fill: parent
+    visible: ring.kind === "error" && ring.cross
+    preferredRendererType: Shape.CurveRenderer
+    ShapePath {
+      strokeColor: ring.tint; strokeWidth: Style.space(2); fillColor: "transparent"; capStyle: ShapePath.RoundCap
+      startX: ring.width * 0.3; startY: ring.height * 0.3
+      PathLine { x: ring.width * 0.7; y: ring.height * 0.7 }
+    }
+    ShapePath {
+      strokeColor: ring.tint; strokeWidth: Style.space(2); fillColor: "transparent"; capStyle: ShapePath.RoundCap
+      startX: ring.width * 0.7; startY: ring.height * 0.3
+      PathLine { x: ring.width * 0.3; y: ring.height * 0.7 }
+    }
+  }
+
   Plain {
     anchors.centerIn: parent
-    visible: ring.kind === "need" || ring.kind === "error"
+    visible: ring.kind === "need" || (ring.kind === "error" && !ring.cross)
     elide: Text.ElideNone
     font.pixelSize: Style.font.title
     color: ring.tint

@@ -13,7 +13,7 @@ Lines on stdin: "seen <key>"; "sleep" (the screen is locked: no Amp calls, Orca 
 "wake" (unlocked: look at everything at once) and "poke" (the overview opens: ask Amp at once).
 Ends when stdin closes.
 """
-import difflib, hashlib, json, os, re, select, shutil, subprocess, sys, time, unicodedata
+import difflib, hashlib, json, os, re, select, shutil, shlex, subprocess, sys, time, unicodedata
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime
 
@@ -445,6 +445,47 @@ def test_result(text):
     return "testovi prošli (%s)" % n[1] if n else ""
 
 
+CRASH = re.compile(r"QFATAL|Segmentation fault|core dumped|^Aborted\b", re.M)
+SUMMARY = re.compile(r"^Ran \d+ tests?\b|\b[1-9]\d* passed\b|^Totals:|^Datoteka: \d+/\d+|test result: ok|^Tests:\s", re.M)
+
+
+def test_outcome(text, error=False):
+    """{"ok", "text"} of what the output of a test run says ("1035 prolazi", "2 padaju"), or None when it does not say it clearly (or the run
+    was broken off): never "ok" unless it is clear that all passed. A failure wins over a pass."""
+    sve = re.search(r"^Datoteka: (\d+)/(\d+) prolazi, testova u njima: (\d+)", text, re.M)
+    failed = 0
+    if sve and int(sve[1]) < int(sve[2]):
+        failed = int(sve[2]) - int(sve[1])
+    failed = failed or sum(int(n) for m in re.findall(r"^FAILED \((.*?)\)", text, re.M) for n in re.findall(r"(?:failures|errors)=(\d+)", m))
+    failed = failed or sum(int(n) for n in re.findall(r"\b([1-9]\d*) failed\b", text))
+    failed = failed or sum(int(n) for line in text.split("\n") if re.search(r"\b(?:passed|failed)\b", line) for n in re.findall(r"\b([1-9]\d*) errors?\b", line))
+    if failed or re.search(r"^FAILED \(|test result: FAILED", text, re.M):
+        n = max(1, failed)
+        return {"ok": False, "text": "%d %s" % (n, "pada" if n % 10 == 1 and n % 100 != 11 else "padaju")}
+    if error or re.search(r"^(?:Terminated|Interrupted|Killed)\b|KeyboardInterrupt|timed out", text, re.M) or CRASH.search(text):
+        return None
+    last = text.rfind("Traceback (most recent call last)")
+    if last >= 0 and not SUMMARY.search(text, last):
+        return None  # a test may print a traceback in its log, but one with no summary after it is the run that fell
+    if sve:
+        passed = int(sve[3]) if int(sve[1]) == int(sve[2]) > 0 else 0
+    else:
+        ran = unittest_passed(text)
+        passed = ran if ran is not None else sum(int(n) for n in re.findall(r"\b([1-9]\d*) passed\b", text))
+    return {"ok": True, "text": "%d prolazi" % passed} if passed else None
+
+
+def unittest_passed(text):
+    """Tests that passed in the runs of unittest in the text (the skipped ones are not those); None where there is no run that ended with OK"""
+    total = None
+    for chunk in re.split(r"^(?=Ran \d+ tests?\b)", text, flags=re.M):
+        ran, ok = re.match(r"Ran (\d+) tests?\b", chunk), re.search(r"^OK\b(?: \((.*?)\))?", chunk, re.M)
+        if ran and ok:
+            skipped = re.search(r"skipped=(\d+)", ok[1] or "")
+            total = (total or 0) + max(0, int(ran[1]) - int(skipped[1] if skipped else 0))
+    return total
+
+
 def files_text(n):
     few = 1 < n % 10 < 5 and not 11 < n % 100 < 15
     return "%d %s" % (n, "datoteka" if n % 10 == 1 and n % 100 != 11 else "datoteke" if few else "datoteka")
@@ -471,9 +512,7 @@ def turn_facts(path):
             c = (d.get("message") or {}).get("content")
             for x in reversed(c if isinstance(c, list) else []):
                 if x.get("type") == "tool_result":
-                    r = x.get("content")
-                    r = "\n".join(str(p.get("text") or "") for p in r if isinstance(p, dict)) if isinstance(r, list) else str(r or "")
-                    results[x.get("tool_use_id")] = bool(x.get("is_error")), r
+                    results[x.get("tool_use_id")] = bool(x.get("is_error")), result_text(x)
                 elif x.get("type") == "tool_use" and x.get("id") in results:
                     failed, out = results[x["id"]]
                     given = x.get("input") or {}
@@ -489,13 +528,22 @@ def turn_facts(path):
 
 # ---- what a session does now (1.71.0): a sign and the step of its plan; never what is in a command or a file
 
-TESTS_NOW = re.compile(TESTS.pattern + r"|\bqmltestrunner\b")
+TIMES = HOME + "/.cache/otok/tests.json"  # command (a hash) -> [[end ms, seconds], ...] of its last runs: nothing else of a command is kept
+TIMES_KEPT, TIMES_KEYS = 10, 50  # runs kept for a command, commands kept
+EXPECT_OF, EXPECT_AT_LEAST = 5, 3  # the expected time is the median of the last 5 runs, and there must be at least 3
+RESULT_SHOWN = 8  # s; a result of a test run older than this is not told (the bar hides it after 6)
+AGENT_STALE = 2 * 3600  # s; a helper that never reported in so long is not counted
+TASK_ENDS = ("completed", "failed", "killed", "stopped", "cancelled")
+NOTICE = re.compile(r"<tool-use-id>([^<]{1,100})</tool-use-id>.*?<status>([^<]{1,30})</status>", re.S)
 LOOKS = {"cat", "head", "tail", "ls", "find", "wc", "grep", "rg", "pwd", "cd", "stat", "file", "tree", "du", "df", "less", "sort", "uniq", "cut", "tr", "echo", "true"}
 LOOKS_GIT = {"log", "show", "diff", "status", "blame", "branch", "rev-parse", "ls-files"}
 SEEING = ("Read", "Grep", "Glob", "WebSearch", "WebFetch")
 STEPS_AT = 4 << 20  # the first time only this much of the end of a transcript is read
 PR_MADE = re.compile(r"\bgh\s+pr\s+create\b")
-doing_state = {}  # transcript -> {"pos", "id", "doing", "plan": [[title, status], ...], "making": ids of calls that make a pull request, "made": how many did in this turn, "size": tokens of the last request, "worker"}
+doing_state = {}  # transcript -> {"pos", "id", "doing", "plan": [[title, status], ...], "making": ids of calls that make a pull request, "made": how many did in this turn, "size": tokens of the last request, "worker",
+#                   "testing": the test run that is on ({"id", "since" ms, "key", "bg"}) or None, "result": what the last one said ({"ok", "text", "at" ms}) or None, "runs": times to be kept,
+#                   "agents": id of a call -> {"text", "at" ms, "over", "task"} of the helper agents of the session}
+helping = {}  # key -> job of a session that answered but whose helper agents still work: told apart from the sessions in a turn, only for the overview
 
 
 FIND_RUNS = {"-delete", "-exec", "-execdir", "-ok", "-okdir", "-fprint", "-fprint0", "-fprintf", "-fls"}  # find that does something
@@ -540,6 +588,152 @@ def looks_only(cmd):
     return True
 
 
+RUNNERS = {"pytest", "py.test", "vitest", "jest", "phpunit", "pest", "qmltestrunner", "qmltestrunner6", "qmltestrunner-qt6", "sve.sh"}
+SUBST = re.compile(r"\$\(([^()]*)\)|`([^`]*)`")
+KEYWORDS = {"do", "then", "else", "elif", "if", "while", "until", "!", "{", "(", "time", "exec", "command", "nohup", "setsid"}
+ASSIGN = re.compile(r"^(?:\w+=\S*\s+)+")
+LEAD = re.compile(r"^(?:(?:do|then|else|elif|if|while|until|!|\{|\()\s+|\w+\s*\(\)\s*\{?\s*)+")  # also the start of a function: `run() { timeout 60 pytest`
+VALUED = {"timeout": {"-s", "--signal", "-k", "--kill-after"}, "env": {"-u", "--unset", "-C", "--chdir", "-S"}, "nice": {"-n", "--adjustment"},
+          "ionice": {"-c", "-n", "-p"}, "sudo": {"-u", "-g", "-h", "-p", "-C", "-D", "-R", "-T", "-U"}, "doas": {"-u", "-C"}, "xargs": {"-n", "-I", "-P", "-L", "-d", "-E", "-s", "-a"},
+          "systemd-run": {"-p", "-u", "-E", "-H", "-M", "--property", "--unit", "--slice", "--setenv", "--description", "--working-directory", "--uid", "--gid", "--nice", "--service-type"},
+          "exec": {"-e", "--env", "-w", "--workdir", "-u", "--user", "--env-file", "--index"},
+          "run": {"-e", "--env", "-w", "--workdir", "-u", "--user", "--env-file", "--name", "-v", "--volume", "--entrypoint", "-p", "--network", "--index"},
+          "pkg": {"--prefix", "-C", "--dir", "-w", "--workspace", "--filter", "-F"}, "npx": {"-p", "--package"}, "php": {"-d", "-c", "-z", "-f"}}
+
+
+def project_of(cwd):
+    """The project a session works in, by the folder it works from: a copy of a project (a worktree) is the project; where it is not known, the name of the folder"""
+    cwd = str(cwd or "").rstrip("/")
+    for pattern in (r"^(.*?)/\.claude/worktrees/[^/]+", r"/\.t3/worktrees/([^/]+)/[^/]+", r"/orca/workspaces/([^/]+)/[^/]+", r"/Projekti/([^/]+)"):
+        m = re.search(pattern, cwd)
+        if m:
+            return os.path.basename(m[1])
+    return os.path.basename(cwd)
+
+
+def split_command(cmd):
+    """The commands of a line, split at && || ; | & and a new line, but not inside quotes (`echo "a && b"` is one)"""
+    parts, cur, quote, i = [], [], "", 0
+    while i < len(cmd):
+        c = cmd[i]
+        if quote:
+            cur.append(c)
+            if c == "\\" and quote == '"' and i + 1 < len(cmd):
+                cur.append(cmd[i + 1])
+                i += 1
+            elif c == quote:
+                quote = ""
+        elif c == "\\" and i + 1 < len(cmd):
+            cur.append(cmd[i:i + 2])
+            i += 1
+        elif c in "'\"":
+            quote = c
+            cur.append(c)
+        elif c in ";|\n" or (c == "&" and cmd[i - 1:i] not in (">", "<") and cmd[i + 1:i + 2] != ">"):
+            parts.append("".join(cur))
+            cur = []
+        else:
+            cur.append(c)
+        i += 1
+    parts.append("".join(cur))
+    return [p.strip().strip("(){} \t") for p in parts if p.strip().strip("(){} \t")]
+
+
+def skip_opts(words, valued=()):
+    """The words after the options at the start (an option that takes a value takes the next word too)"""
+    while words and words[0].startswith("-") and words[0] != "-":
+        if words[0] == "--":
+            return words[1:]
+        words = words[2:] if words[0] in valued else words[1:]
+    return words
+
+
+def runs_tests(words, depth=0, funcs=()):
+    """Is the word at the place of the command (after the wrappers: env, timeout, sudo, bash -c, xargs, docker exec ...) a test runner?"""
+    while words and depth < 8:
+        word = words[0].lstrip("(") or "("
+        base = os.path.basename(word)
+        rest = words[1:]
+        if re.match(r"^\w+=", word) or base in KEYWORDS:
+            words = skip_opts(rest) if base == "time" else rest
+        elif base in ("timeout", "env", "nice", "ionice", "sudo", "doas", "xargs", "systemd-run"):
+            words = skip_opts(rest, VALUED[base])
+            if base == "timeout" and words and re.match(r"^\d+(\.\d+)?[smhd]?$", words[0]):
+                words = words[1:]
+        elif base == "lerd" or base in funcs:  # a function the line defines (`run() { timeout 60 "$@"; }; run qmltestrunner`) wraps what follows
+            words = rest
+        elif base == "mise" and rest[:1] in (["x"], ["exec"]):
+            words = rest[rest.index("--") + 1:] if "--" in rest else []
+        elif base in ("docker", "docker-compose", "podman", "podman-compose"):
+            if base.endswith("compose") or (rest[:1] == ["compose"]):
+                rest = rest[1:] if rest[:1] == ["compose"] else rest
+            if rest[:1] not in (["exec"], ["run"]):
+                return False
+            words = skip_opts(rest[1:], VALUED[rest[0]])[1:]  # the container (or the service) is not the command
+        elif base in ("uv", "poetry", "pipenv", "pdm"):
+            if rest[:1] != ["run"]:
+                return False
+            words = skip_opts(rest[1:])
+        elif base in ("npx", "bunx", "pnpx"):
+            words = skip_opts(rest, VALUED["npx"])
+        elif base in ("sh", "bash", "zsh", "dash"):
+            opts = [w for w in rest[:3] if w.startswith("-")]
+            if any(re.match(r"^-[a-z]*c$", o) for o in opts):
+                k = next(i for i, w in enumerate(rest) if re.match(r"^-[a-z]*c$", w))
+                return k + 1 < len(rest) and test_part(rest[k + 1], depth + 1) is not None
+            script = skip_opts(rest, {"-o", "-O", "--rcfile", "--init-file"})
+            return bool(script) and os.path.basename(script[0]) == "sve.sh"
+        elif base in ("npm", "pnpm", "yarn", "bun"):
+            rest = skip_opts(rest, VALUED["pkg"])
+            if rest[:1] in (["exec"], ["dlx"], ["x"]):
+                words = skip_opts(rest[1:], VALUED["npx"])
+            else:
+                rest = rest[1:] if rest[:1] in (["run"], ["run-script"]) else rest
+                return bool(rest) and re.match(r"^test(?::|$)", rest[0]) is not None
+        elif re.match(r"^python[\d.]*$", base):
+            rest = skip_opts_keep_m(rest)
+            return rest[:1] == ["-m"] and bool(rest[1:2]) and rest[1].split(".")[0] in ("unittest", "pytest", "py.test")
+        elif base == "php":
+            script = skip_opts(rest, VALUED["php"])
+            return bool(script) and (os.path.basename(script[0]) in ("pest", "phpunit") or (os.path.basename(script[0]) == "artisan" and script[1:2] == ["test"]))
+        elif base == "artisan":
+            return rest[:1] == ["test"]
+        elif base == "cargo":
+            rest = rest[1:] if rest[:1] and rest[0].startswith("+") else rest
+            return rest[:1] in (["test"], ["nextest"])
+        elif base == "go":
+            return rest[:1] == ["test"]
+        else:
+            return base in RUNNERS
+    return False
+
+
+def skip_opts_keep_m(words):
+    """The options of python before `-m` (not `-m` itself)"""
+    while words and words[0].startswith("-") and words[0] != "-m":
+        words = words[2:] if words[0] in ("-W", "-X") else words[1:]
+    return words
+
+
+def test_part(cmd, depth=0):
+    """The part of a command that runs tests, without a `NAME=value` before it (it may hold a secret) and without a `cd x &&`; None for one that does not.
+    A runner counts only at the place of the command, after the usual wrappers: `cat x.log`, `grep pytest` and `echo "npm test"` run no tests."""
+    for m in SUBST.finditer(cmd) if depth < 8 else ():  # a run inside `$(...)` or backticks, e.g. in `echo "$f $(timeout 60 qmltestrunner ...)"`
+        inner = test_part(m[1] or m[2], depth + 1)
+        if inner is not None:
+            return inner
+    funcs = set(re.findall(r"(?:^|[;&|\n{(]\s*)(\w+)\s*\(\)", cmd))
+    for part in split_command(cmd):
+        part = ASSIGN.sub("", LEAD.sub("", part), count=1).strip()
+        try:
+            words = shlex.split(part)
+        except ValueError:
+            words = part.split()
+        if words and runs_tests(words, depth, funcs):
+            return part
+    return None
+
+
 def sign_of(name, given):
     """"write", "test", "read", "run", or "" for a tool that says nothing"""
     if name in EDITS:
@@ -548,7 +742,7 @@ def sign_of(name, given):
         return "read"
     if name == "Bash":
         cmd = str(given.get("command") or "")
-        return "test" if TESTS_NOW.search(cmd) else "read" if looks_only(cmd) else "run"
+        return "test" if test_part(cmd) is not None else "read" if looks_only(cmd) else "run"
     return ""
 
 
@@ -644,14 +838,54 @@ def first_worker(path):
     return False  # a start that is all read and has none will not get one
 
 
+def result_text(x):
+    r = x.get("content")
+    return "\n".join(str(p.get("text") or "") for p in r if isinstance(p, dict)) if isinstance(r, list) else str(r or "")
+
+
+def line_ms(d):
+    """When a line of a transcript was written, in ms; now where it says none"""
+    try:
+        return int(datetime.fromisoformat(str(d.get("timestamp")).replace("Z", "+00:00")).timestamp() * 1000)
+    except ValueError:
+        return int(time.time() * 1000)
+
+
+def notice_of(d):
+    """(id of the call, status) of the note that a task in the background has ended, in any of the three forms it is written in; None for another line.
+    Only a note that the program wrote counts, never a message of Damir that has the same words in it."""
+    if d.get("type") == "queue-operation":
+        text = d.get("content") if d.get("operation") == "enqueue" else None
+    elif d.get("type") == "attachment":
+        a = d.get("attachment")
+        text = a.get("prompt") if isinstance(a, dict) and a.get("type") == "queued_command" else None
+    elif d.get("type") == "user" and (d.get("origin") or {}).get("kind") == "task-notification":
+        c = (d.get("message") or {}).get("content")
+        text = c if isinstance(c, str) else " ".join(str(x.get("text") or "") for x in c or [] if isinstance(x, dict))
+    else:
+        return None
+    m = NOTICE.search(text) if isinstance(text, str) and text.lstrip().startswith("<task-notification>") else None
+    return (m[1], m[2].strip().lower()) if m else None
+
+
 def take_turns(state, data):
     """Lines of a transcript, in order, into the state of what its session does"""
     for line in data.split(b"\n"):
-        if b'"user"' not in line and b'"tool_use"' not in line and b'"tool_result"' not in line and b'"usage"' not in line and b"compact_boundary" not in line:
+        if (b'"user"' not in line and b'"tool_use"' not in line and b'"tool_result"' not in line and b'"usage"' not in line and b"compact_boundary" not in line
+                and b"task-notification" not in line):
             continue
         try:
             d = json.loads(line)
             if not isinstance(d, dict) or d.get("isSidechain"):
+                continue
+            if isinstance(d.get("cwd"), str) and d["cwd"]:
+                state["cwd"] = d["cwd"]
+            note = notice_of(d)
+            if note:
+                if state["testing"] and state["testing"]["id"] == note[0] and note[1] in TASK_ENDS:
+                    state["testing"] = None
+                if note[0] in state["agents"] and note[1] in TASK_ENDS:
+                    state["agents"][note[0]]["over"] = True
                 continue
             if d.get("type") == "system" and d.get("subtype") == "compact_boundary":
                 state["size"] = 0  # the conversation was made short: the old number is not true any more
@@ -659,12 +893,32 @@ def take_turns(state, data):
                 state["size"] = request_size((d.get("message") or {}).get("usage")) or state["size"]
             if is_prompt(d):
                 state["doing"], state["plan"] = "", []  # `made` and `making` stay: a count of the session, a new message does not take it back
+                state["testing"], state["result"] = None, None
+                state["agents"] = {k: a for k, a in state["agents"].items() if not a["over"]}  # those that ended are of the turn that is over; those that work go on
                 continue
             c = (d.get("message") or {}).get("content")
             for x in c if isinstance(c, list) else []:
                 if not isinstance(x, dict):
                     continue
                 if x.get("type") == "tool_result":
+                    ident, given = x.get("tool_use_id"), d.get("toolUseResult") if isinstance(d.get("toolUseResult"), dict) else {}
+                    helper = state["agents"].get(ident)
+                    if helper and (x.get("is_error") or not given.get("isAsync")):
+                        helper["over"] = True  # one that is waited for ends with its own answer; one in the background only says it began
+                    elif helper:
+                        helper["task"] = str(given.get("agentId") or "")[:100]
+                    run = state["testing"]
+                    if run and run["id"] == ident and given.get("backgroundTaskId"):
+                        run["task"] = str(given["backgroundTaskId"])[:100]
+                    if run and run["id"] == ident and not run["bg"]:
+                        out = test_outcome(result_text(x), bool(x.get("is_error")))
+                        at, state["testing"] = line_ms(d), None
+                        if given.get("backgroundTaskId"):
+                            state["testing"] = dict(run, bg=True)  # only the word that it began: the end is in a note later
+                        elif out:
+                            state["result"] = dict(out, at=at)
+                            if 0 < at - run["since"] < AGENT_STALE * 1000:
+                                state["runs"].append((run["key"], at, round((at - run["since"]) / 1000, 1)))
                     # A pull request is made when its call has an answer that is not an error: only then GitHub is asked.
                     if x.get("tool_use_id") in state["making"]:
                         state["making"].discard(x.get("tool_use_id"))
@@ -679,6 +933,19 @@ def take_turns(state, data):
                     state["plan"] = [[str(t.get("content") or ""), str(t.get("status") or "")] for t in given["todos"] if isinstance(t, dict)]
                 else:
                     state["doing"] = sign_of(name, given) or state["doing"]
+                    if name in ("Agent", "Task") and isinstance(x.get("id"), str):
+                        state["agents"][x["id"]] = {"text": clip(str(given.get("description") or ""), 80), "at": line_ms(d), "over": False, "task": ""}
+                    elif name == "TaskStop":
+                        stopped = str(given.get("task_id") or given.get("shell_id") or "")
+                        if stopped and state["testing"] and state["testing"].get("task") == stopped:
+                            state["testing"] = None  # the run of tests in the background was stopped: it does not run any more
+                        for a in state["agents"].values():
+                            a["over"] = a["over"] or bool(a["task"] and a["task"] == given.get("task_id"))
+                    part = test_part(str(given.get("command") or "")) if name == "Bash" else None
+                    if part is not None and isinstance(x.get("id"), str):
+                        state["testing"] = {"id": x["id"], "since": line_ms(d), "bg": bool(given.get("run_in_background")), "task": "",
+                                            "key": hashlib.sha1((project_of(state["cwd"]) + "\0" + part).encode("utf-8", "replace")).hexdigest()[:16]}
+                        state["result"] = None
                     if name == "Bash" and PR_MADE.search(str(given.get("command") or "")) and isinstance(x.get("id"), str):
                         state["making"].add(x["id"])
         except (ValueError, AttributeError, TypeError):
@@ -699,7 +966,8 @@ def file_doing(path):
     if first:
         if len(doing_state) > 50:
             doing_state.clear()
-        state = doing_state[path] = {"id": (s.st_dev, s.st_ino), "pos": max(0, s.st_size - STEPS_AT), "doing": "", "plan": [], "making": set(), "made": 0, "size": 0, "worker": None, "looked": 0}
+        state = doing_state[path] = {"id": (s.st_dev, s.st_ino), "pos": max(0, s.st_size - STEPS_AT), "doing": "", "plan": [], "making": set(), "made": 0, "size": 0, "worker": None, "looked": 0,
+                                        "testing": None, "result": None, "runs": [], "agents": {}, "cwd": ""}
         first = state["pos"] > 0  # it begins inside a line
     if state["worker"] is None and s.st_size > state["looked"]:  # not told yet: looked for again when the file has grown
         state["looked"], state["worker"] = s.st_size, first_worker(path)
@@ -726,6 +994,66 @@ def file_load(path):
         return 0
     limit = WORKER_LIMIT if state["worker"] else LOAD_LIMIT
     return state["size"] * 100 // limit if state["size"] * 100 >= LOAD_SHOWN * limit else 0
+
+
+def load_times():
+    """{command: [[end ms, seconds], ...]} from the file; what is not as it should be (a missing or broken file, a wrong entry) is as if it were not there"""
+    try:
+        with open(TIMES) as f:
+            data = json.load(f)
+        return {k: [[int(r[0]), float(r[1])] for r in v if isinstance(r, list) and len(r) == 2 and all(isinstance(n, (int, float)) and not isinstance(n, bool) for n in r)]
+                for k, v in data.items() if isinstance(k, str) and isinstance(v, list)}
+    except (OSError, ValueError, TypeError, AttributeError, IndexError, OverflowError):
+        return {}
+
+
+def keep_times(runs):
+    """Put the runs of a transcript, each once, among those kept; few of each command and few commands"""
+    times = load_times()
+    for key, end, secs in runs:
+        have = times.setdefault(key, [])
+        if all(r[0] != end for r in have):
+            have.append([end, secs])
+    times = {k: sorted(v)[-TIMES_KEPT:] for k, v in times.items() if v}
+    for k in sorted(times, key=lambda k: times[k][-1][0])[:max(0, len(times) - TIMES_KEYS)]:
+        del times[k]
+    save(TIMES, times)
+    return times
+
+
+def expected(times, key):
+    """Seconds a run of this command takes, by its last runs (the median of 5); 0 where there are too few to say"""
+    last = sorted(times.get(key) or [])[-EXPECT_OF:]
+    if len(last) < EXPECT_AT_LEAST:
+        return 0
+    secs = sorted(r[1] for r in last)
+    return round(secs[len(secs) // 2] if len(secs) % 2 else (secs[len(secs) // 2 - 1] + secs[len(secs) // 2]) / 2, 1)
+
+
+def file_live(path):
+    """What a session does that the bar shows as it goes: {"testing": {"since" ms, "expect" s or 0} | None, "result": {"ok", "text", "at"} | None
+    (the last run of tests, while it is news), "agents": {"n", "done", "text"} | None (helper agents of the turn, while one works)}.
+    Read by `file_doing`, which reads the file; the runs it found are put among the times here."""
+    none = {"testing": None, "result": None, "agents": None}
+    state = doing_state.get(path)
+    if not state:
+        return none
+    now = int(time.time() * 1000)
+    times = None
+    if state["runs"]:
+        times, state["runs"] = keep_times(state["runs"]), []
+    out = dict(none)
+    run = state["testing"]
+    if run and now - run["since"] < AGENT_STALE * 1000:
+        times = times if times is not None else load_times()
+        out["testing"] = {"since": run["since"], "expect": 0 if run["bg"] else expected(times, run["key"])}
+    res = state["result"]
+    if res and now - res["at"] < RESULT_SHOWN * 1000:
+        out["result"] = dict(res)
+    own = [a for a in state["agents"].values() if now - a["at"] < AGENT_STALE * 1000]
+    if any(not a["over"] for a in own):
+        out["agents"] = {"n": len(own), "done": sum(a["over"] for a in own), "text": own[0]["text"] if len(own) == 1 else ""}
+    return out
 
 
 def is_mail(prompt):
@@ -978,12 +1306,14 @@ def session_job(d, pid, app, key, at, chat=""):
     job["said"] = file_said(job["tx"])
     job["doing"], job["steps"], job["made"] = file_doing(job["tx"])
     job["load"] = file_load(job["tx"])
+    job.update(file_live(job["tx"]))
     return job
 
 
 def read_sessions(files, now):
     """(sessions in a turn, sessions asking Damir, keys of those that are idle)"""
     active, needs, idle = {}, {}, set()
+    helping.clear()
     live = set()
     left = {p[len(ASKS):-5] for p in files if p.startswith(ASKS)}
     for path in [p for p in last_whole if p not in files]:
@@ -1029,9 +1359,11 @@ def read_sessions(files, now):
             perms[sid][2] = perms[sid][2] or now
             if now - perms[sid][2] < PERM_GRACE:
                 ask = perms[sid][1]
-        if status not in ("busy", "waiting"):
+        busy = status in ("busy", "waiting")
+        if not busy:
             idle.add(key)
-            continue
+            if transcript(d) not in doing_state:
+                continue  # never read (it was not in a turn since the program began): not read for a quiet session
         chat = ""
         if t3:
             chat = t3_threads.get((pid, started)) or t3_chat(pid)  # an unreadable one is tried again, a good one is kept
@@ -1040,6 +1372,10 @@ def read_sessions(files, now):
                     t3_threads.clear()
                 t3_threads[pid, started] = chat
         job = session_job(d, pid, "claude" if desktop else "t3" if t3 else "terminal", key, at, chat)
+        if not busy:
+            if job["agents"]:
+                helping[key] = job  # it answered, so its card is "done" as ever; the helpers that still work are told on their own
+            continue
         active[key] = job  # still in its turn while it asks
         if status == "waiting":
             k = "%s:%s" % (key, at)
@@ -1314,8 +1650,9 @@ class Tracker:
     def __init__(self, seen):
         self.seen = seen  # one list for all trackers
         self.active, self.wait, self.first = {}, {}, True
+        self.helping = {}  # sessions that answered but whose helper agents work on: for the overview, not "in a turn"
 
-    def update(self, turns, needs, work, now, idle=None):
+    def update(self, turns, needs, work, now, idle=None, helping=None):
         active = dict(turns)
         active.update({k: j for k, j in work.items() if j["state"] == "running"})
         wait = dict(needs)
@@ -1345,10 +1682,11 @@ class Tracker:
             if k in self.active:
                 active[k] = dict(j, since=min(j["since"], self.active[k]["since"]))
         # A new reply in a turn that goes on, or a way to answer, changes only what a row shows.
-        said = lambda d: {k: (j.get("said"), j.get("to"), j.get("doing"), j.get("steps"), j.get("made")) for k, j in d.items()}
+        said = lambda d: {k: (j.get("said"), j.get("to"), j.get("doing"), j.get("steps"), j.get("made"), j.get("testing"), j.get("result"), j.get("agents")) for k, j in d.items()}
         changed = (self.first or bool(events) or set(active) != set(self.active) or set(wait) != set(self.wait)
-                   or said(active) != said(self.active) or said(wait) != said(self.wait))
+                   or said(active) != said(self.active) or said(wait) != said(self.wait) or said(helping or {}) != said(self.helping))
         self.active, self.wait, self.first = active, wait, False
+        self.helping = dict(helping or {})
         return changed, events
 
     def mark(self, key):
@@ -1509,6 +1847,7 @@ def main():
             save(DONE, done)
         print(json.dumps({"active": [*tracker.active.values(), *claude.active.values(), *amps.active.values()],
                           "wait": [*tracker.wait.values(), *claude.wait.values(), *amps.wait.values()], "events": events,
+                          "helping": [*claude.helping.values()],
                           "done": done_jobs(done), "tools": {"installed": installed, "orcaUp": orca_installed and orca_up()},
                           "health": dict(HEALTH)}), flush=True)
 
@@ -1721,10 +2060,10 @@ def main():
                     amp_at, amp_eager = 0, True
         # A session that was killed leaves its file as it was, so look at all of them now and then.
         found, t = session_files(), time.monotonic()
-        if found != sessions or (t - sessions_at > 5 and (claude.active or any(p.startswith(ASKS) for p in found))):
+        if found != sessions or (t - sessions_at > 5 and (claude.active or claude.helping or any(p.startswith(ASKS) for p in found))):
             sessions, sessions_at, now = found, t, int(time.time() * 1000)
             active, needs, idle = read_sessions(found, now)
-            changed, events = claude.update(active, needs, {}, now, idle)
+            changed, events = claude.update(active, needs, {}, now, idle, dict(helping))
             for e in events:
                 if e["k"] == "done" and e["job"].get("tx"):
                     e["job"] = dict(e["job"], said=file_said(e["job"]["tx"]) or e["job"].get("said", ""), facts=turn_facts(e["job"]["tx"]), made=file_doing(e["job"]["tx"])[2])

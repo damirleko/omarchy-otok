@@ -878,6 +878,363 @@ class GoneTests(unittest.TestCase):
             self.assertIsNone(n.fetch_state(URL))
 
 
+class MainWatchTests(unittest.TestCase):
+    """Otok 1.78.0: after Damir's pull request is merged, its checks on main are followed; only the result is news."""
+
+    class Fut:
+        def __init__(self, v): self.v = v
+        def done(self): return True
+        def result(self): return self.v
+
+    def setUp(self):
+        self.asked, self.answer, self.open = [], {}, {}
+        self.w = self.make()
+
+    def make(self, saved=None):
+        def ask(u):
+            self.asked.append(u)
+            a = self.answer.get(u)
+            return self.Fut(a(u) if callable(a) else a)
+        return n.MainWatch(ask, saved)
+
+    def pr(self, k, author="", repo="damir/otok"):
+        return {"url": "https://github.com/%s/pull/%d" % (repo, k), "number": k, "text": "Naslov %d" % k, "author": author}
+
+    def url(self, k, repo="damir/otok"):
+        return "https://github.com/%s/pull/%d" % (repo, k)
+
+    def merged(self, checks, oid="m1", at=100, state="MERGED", passed=None, base="main", default="main", truncated=False):
+        return {"state": state, "oid": oid, "merged": at, "checks": [dict(zip(("name", "state", "url"), c)) for c in checks],
+                "passed": sum(1 for c in checks if c[1] == "ok") if passed is None else passed, "base": base, "default": default, "truncated": truncated}
+
+    def run_to(self, t0, t1, prs=(), step=10):
+        events, t = [], t0
+        while t <= t1:
+            events += self.w.update(list(prs), t)
+            t += step
+        return events
+
+    def test_green_is_told_once_after_two_calm_readings_and_then_asking_stops(self):
+        self.answer[self.url(5)] = self.merged([("build", "ok", "u1"), ("lint", "ok", "u2")])
+        self.w.update([self.pr(5)], 0)
+        ev = self.w.update([], 0)
+        self.assertEqual(ev, [])
+        (row,) = self.w.rows(0)
+        self.assertEqual((row["key"], row["number"], row["repo"], row["title"], row["url"], row["done"], row["total"]),
+                         ("main:damir/otok", 5, "otok", "Naslov 5", self.url(5), 2, 2))
+        self.assertEqual(self.run_to(10, 29), [], "ne prije drugog mirnog čitanja")
+        ev = self.w.update([], 30)
+        self.assertEqual([(e["k"], e["job"]["kind"], e["job"]["text"], e["job"]["number"]) for e in ev], [("pr", "mainok", "sve prolazi", 5)])
+        self.assertEqual(self.w.rows(30), [])
+        asks = len(self.asked)
+        self.assertEqual(self.run_to(40, 600), [])
+        self.assertEqual(len(self.asked), asks, "ništa se više ne pita")
+        self.assertFalse(self.w.holding())
+
+    def test_red_names_the_first_failed_check_and_links_it(self):
+        self.answer[self.url(5)] = self.merged([("build", "ok", "u1"), ("tests", "fail", "https://github.com/damir/otok/actions/runs/1/job/2"), ("deploy", "fail", "u3")])
+        self.w.update([self.pr(5)], 0)
+        ev = self.run_to(0, 30)
+        (e,) = ev
+        self.assertEqual((e["job"]["kind"], e["job"]["text"], e["job"]["url"], e["job"]["critical"]), ("mainfail", "pala: tests", "https://github.com/damir/otok/actions/runs/1/job/2", True))
+
+    def test_red_opens_the_check_only_on_github_com_else_the_pull_request(self):
+        for bad in ("https://x/tests", "http://github.com/a/b", "https://github.com.evil.com/a", "https://github.com@evil.com/a",
+                    "https://evil.com/github.com/a", "https://github.com:8443/a", "https://gist.github.com/a", "javascript:alert(1)", "https://github.com/a b"):
+            with self.subTest(bad=bad):
+                self.setUp()
+                self.answer[self.url(5)] = self.merged([("tests", "fail", bad)])
+                self.w.update([self.pr(5)], 0)
+                (e,) = self.run_to(0, 30)
+                self.assertEqual(e["job"]["url"], self.url(5))
+
+    def test_red_without_a_link_of_its_own_opens_the_pull_request(self):
+        self.answer[self.url(5)] = self.merged([("tests", "fail", "")])
+        self.w.update([self.pr(5)], 0)
+        (e,) = self.run_to(0, 30)
+        self.assertEqual(e["job"]["url"], self.url(5))
+
+    def test_red_is_not_told_while_other_checks_still_run(self):
+        self.answer[self.url(5)] = self.merged([("tests", "fail", "u"), ("deploy", "wait", "")])
+        self.w.update([self.pr(5)], 0)
+        self.assertEqual(self.run_to(0, 300), [])
+        (row,) = self.w.rows(300)
+        self.assertEqual((row["done"], row["total"]), (1, 2))
+
+    def test_checks_that_appear_gradually_do_not_end_it_early(self):
+        seq = [self.merged([("a", "ok", "")]), self.merged([("a", "ok", ""), ("b", "wait", ""), ("c", "wait", "")]),
+               self.merged([("a", "ok", ""), ("b", "ok", ""), ("c", "ok", "")]), self.merged([("a", "ok", ""), ("b", "ok", ""), ("c", "ok", "")])]
+        self.answer[self.url(5)] = lambda u: seq.pop(0) if len(seq) > 1 else seq[0]
+        self.w.update([self.pr(5)], 0)
+        self.assertEqual(self.run_to(0, 59), [], "jedna provjera prošla, druge se još pojavljuju")
+        self.assertEqual([(r["done"], r["total"]) for r in self.w.rows(59)], [(1, 3)])
+        self.assertEqual(self.run_to(60, 89), [])
+        (e,) = self.run_to(90, 100)
+        self.assertEqual(e["job"]["kind"], "mainok")
+
+    def test_skipped_and_neutral_are_not_a_failure(self):
+        self.assertEqual(n.parse_merge({"state": "MERGED", "mergedAt": "2026-12-19T10:00:00Z", "mergeCommit": {"oid": "m", "statusCheckRollup": {"contexts": {"totalCount": 4, "nodes": [
+            {"__typename": "CheckRun", "name": "a", "status": "COMPLETED", "conclusion": "SKIPPED", "detailsUrl": "x"},
+            {"__typename": "CheckRun", "name": "b", "status": "COMPLETED", "conclusion": "NEUTRAL", "detailsUrl": "x"},
+            {"__typename": "CheckRun", "name": "c", "status": "COMPLETED", "conclusion": "FAILURE", "detailsUrl": "https://c"},
+            {"__typename": "StatusContext", "context": "d", "state": "PENDING", "targetUrl": None}]}}}})["checks"],
+            [{"name": "a", "state": "ok", "url": "x"}, {"name": "b", "state": "ok", "url": "x"},
+             {"name": "c", "state": "fail", "url": "https://c"}, {"name": "d", "state": "wait", "url": ""}])
+
+    def test_cancelled_and_stale_are_neither_a_pass_nor_a_failure(self):
+        r = n.parse_merge({"state": "MERGED", "mergedAt": "2026-12-19T10:00:00Z", "mergeCommit": {"oid": "m", "statusCheckRollup": {"contexts": {"totalCount": 4, "nodes": [
+            {"__typename": "CheckRun", "name": "a", "status": "COMPLETED", "conclusion": "CANCELLED", "detailsUrl": "x"},
+            {"__typename": "CheckRun", "name": "b", "status": "COMPLETED", "conclusion": "STALE", "detailsUrl": "x"},
+            {"__typename": "CheckRun", "name": "c", "status": "COMPLETED", "conclusion": "SUCCESS", "detailsUrl": "x"},
+            {"__typename": "CheckRun", "name": "d", "status": "COMPLETED", "conclusion": "SKIPPED", "detailsUrl": "x"}]}}}})
+        self.assertEqual([c["state"] for c in r["checks"]], ["cut", "cut", "ok", "ok"])
+        self.assertEqual(r["passed"], 1, "samo SUCCESS je prolaz")
+
+    def test_a_cancelled_check_without_a_failure_tells_nothing(self):
+        self.answer[self.url(5)] = self.merged([("build", "ok", "u1"), ("deploy", "cut", "u2")])
+        self.w.update([self.pr(5)], 0)
+        self.assertEqual(self.run_to(0, 300), [])
+        self.assertFalse(self.w.holding(), "tiho odustaje")
+        self.assertEqual(self.run_to(310, 600), [], "ni kasnije")
+
+    def test_all_skipped_tells_nothing(self):
+        self.answer[self.url(5)] = self.merged([("a", "ok", ""), ("b", "ok", "")], passed=0)
+        self.w.update([self.pr(5)], 0)
+        self.assertEqual(self.run_to(0, 300), [])
+        self.assertFalse(self.w.holding())
+
+    def test_a_failure_is_told_even_when_another_check_was_cancelled(self):
+        self.answer[self.url(5)] = self.merged([("a", "cut", ""), ("tests", "fail", "https://x/t")])
+        self.w.update([self.pr(5)], 0)
+        (e,) = self.run_to(0, 30)
+        self.assertEqual((e["job"]["kind"], e["job"]["text"]), ("mainfail", "pala: tests"))
+
+    def test_a_cancelled_check_counts_as_finished_in_the_row(self):
+        self.answer[self.url(5)] = self.merged([("a", "ok", ""), ("b", "cut", ""), ("c", "wait", "")])
+        self.w.update([self.pr(5)], 0)
+        self.w.update([], 0)
+        (row,) = self.w.rows(0)
+        self.assertEqual((row["done"], row["total"]), (2, 3))
+
+    def test_check_runs_that_have_not_finished_wait(self):
+        r = n.parse_merge({"state": "MERGED", "mergedAt": "2026-12-19T10:00:00Z", "mergeCommit": {"oid": "m", "statusCheckRollup": {"contexts": {"totalCount": 2, "nodes": [
+            {"__typename": "CheckRun", "name": "a", "status": "IN_PROGRESS", "conclusion": None, "detailsUrl": None},
+            {"__typename": "CheckRun", "name": "b", "status": "QUEUED", "conclusion": None, "detailsUrl": None}]}}}})
+        self.assertEqual([c["state"] for c in r["checks"]], ["wait", "wait"])
+
+    # ---- review: only a merge into the default branch is main; a list of checks that GitHub cut is not "all green"
+
+    def test_a_pull_request_merged_into_another_branch_than_the_default_is_not_followed_or_told(self):
+        for base, default in (("release", "main"), ("main", "master")):
+            self.setUp()
+            self.answer[self.url(5)] = self.merged([("a", "fail", "")], base=base, default=default)
+            self.w.update([self.pr(5)], 0)
+            self.assertEqual(self.run_to(0, 200), [], base)
+            self.assertEqual(self.w.rows(200), [])
+            self.assertFalse(self.w.holding())
+        self.setUp()
+        self.answer[self.url(5)] = self.merged([("a", "ok", "")], base="main", default="")
+        self.w.update([self.pr(5)], 0)
+        self.assertEqual([e["job"]["kind"] for e in self.run_to(0, 200)], ["mainok"], "ne zna li se zadana grana, prati se kao prije")
+
+    def test_the_branches_are_read_from_what_github_says(self):
+        r = n.parse_merge({"state": "MERGED", "baseRefName": "release", "mergedAt": "2026-12-19T10:00:00Z", "mergeCommit": {"oid": "m"}}, "main")
+        self.assertEqual((r["base"], r["default"]), ("release", "main"))
+        self.assertIn("baseRefName", n.MERGE)
+        self.assertIn("defaultBranchRef", n.MERGE)
+
+    def test_checks_that_github_cut_short_are_never_told_as_all_green_but_a_failure_is(self):
+        nodes = [{"__typename": "CheckRun", "name": "c%d" % i, "status": "COMPLETED", "conclusion": "SUCCESS", "detailsUrl": None} for i in range(100)]
+        r = n.parse_merge({"state": "MERGED", "mergedAt": "2026-12-19T10:00:00Z", "mergeCommit": {"oid": "m", "statusCheckRollup": {"contexts": {"totalCount": 130, "nodes": nodes}}}})
+        self.assertTrue(r["truncated"])
+        whole = n.parse_merge({"state": "MERGED", "mergedAt": "2026-12-19T10:00:00Z", "mergeCommit": {"oid": "m", "statusCheckRollup": {"contexts": {"totalCount": 100, "nodes": nodes}}}})
+        self.assertFalse(whole["truncated"])
+        self.answer[self.url(5)] = self.merged([("a", "ok", "")], truncated=True)
+        self.w.update([self.pr(5)], 0)
+        self.assertEqual(self.run_to(0, 200), [], "zeleno bez zadnjih provjera se ne javlja")
+        self.assertFalse(self.w.holding())
+        self.setUp()
+        self.answer[self.url(5)] = self.merged([("a", "ok", ""), ("b", "fail", "")], truncated=True)
+        self.w.update([self.pr(5)], 0)
+        self.assertEqual([e["job"]["kind"] for e in self.run_to(0, 200)], ["mainfail"])
+
+    def test_no_checks_at_all_means_nothing_to_tell(self):
+        self.answer[self.url(5)] = self.merged([])
+        self.w.update([self.pr(5)], 0)
+        self.assertEqual(self.run_to(0, n.NO_CHECKS - 1), [])
+        self.assertEqual(self.w.rows(10), [], "bez provjera nema kartice")
+        self.assertTrue(self.w.holding())
+        self.assertEqual(self.run_to(n.NO_CHECKS, 1000), [])
+        self.assertFalse(self.w.holding(), "tiho odustaje")
+        asks = len(self.asked)
+        self.run_to(1010, 1100)
+        self.assertEqual(len(self.asked), asks)
+
+    def test_checks_that_show_up_after_a_minute_are_followed(self):
+        self.answer[self.url(5)] = lambda u: self.merged([("a", "ok", "")] if len(self.asked) > 2 else [])
+        self.w.update([self.pr(5)], 0)
+        ev = self.run_to(0, 200)
+        self.assertEqual([e["job"]["kind"] for e in ev], ["mainok"])
+
+    def test_it_gives_up_after_fifteen_minutes_without_telling(self):
+        self.answer[self.url(5)] = self.merged([("a", "wait", "")])
+        self.w.update([self.pr(5)], 0)
+        self.assertEqual(self.run_to(0, n.MAIN_LIMIT - 1, step=15), [])
+        self.assertTrue(self.w.holding())
+        self.assertEqual(self.run_to(n.MAIN_LIMIT, n.MAIN_LIMIT + 100, step=15), [])
+        self.assertFalse(self.w.holding())
+        self.assertEqual(self.w.rows(n.MAIN_LIMIT + 100), [])
+        self.assertLess(len(self.asked), 35)
+
+    def test_github_not_answering_is_neither_green_nor_red_and_it_tries_again(self):
+        answers = [None, None, self.merged([("a", "ok", "")]), self.merged([("a", "ok", "")]), self.merged([("a", "ok", "")])]
+        self.answer[self.url(5)] = lambda u: answers.pop(0)
+        self.w.update([self.pr(5)], 0)
+        self.assertEqual(self.run_to(0, 59), [])
+        self.assertEqual(self.w.rows(59), [])
+        self.assertEqual([e["job"]["kind"] for e in self.run_to(60, 200)], ["mainok"])
+
+    def test_the_answer_failing_after_a_result_does_not_forget_it(self):
+        answers = [self.merged([("a", "ok", "")]), None, None, self.merged([("a", "ok", "")])]
+        self.answer[self.url(5)] = lambda u: answers.pop(0) if len(answers) > 1 else answers[0]
+        self.w.update([self.pr(5)], 0)
+        (e,) = self.run_to(0, 200)
+        self.assertEqual(e["job"]["kind"], "mainok")
+
+    def test_someone_elses_pull_request_is_not_followed(self):
+        self.answer[self.url(5)] = self.merged([("a", "fail", "")])
+        self.w.update([self.pr(5, author="karlocicko")], 0)
+        self.assertEqual(self.run_to(0, 200), [])
+        self.assertEqual(self.asked, [])
+        self.assertFalse(self.w.holding())
+
+    def test_several_merged_at_once_into_one_repository_follow_only_the_last(self):
+        self.answer[self.url(5)] = self.merged([("a", "fail", "")], oid="m5", at=100)
+        self.answer[self.url(6)] = self.merged([("a", "ok", "")], oid="m6", at=200)
+        self.answer[self.url(7)] = self.merged([("a", "ok", "")], oid="m7", at=150)
+        self.w.update([self.pr(5), self.pr(6), self.pr(7)], 0)
+        self.assertEqual(self.w.update([], 1), [])
+        rows = self.w.rows(1)
+        self.assertEqual([(r["key"], r["number"]) for r in rows], [("main:damir/otok", 6)])
+        ev = self.run_to(30, 100)
+        self.assertEqual([(e["job"]["kind"], e["job"]["number"]) for e in ev], [("mainok", 6)])
+
+    def test_other_repositories_are_followed_each_on_its_own(self):
+        self.answer[self.url(5)] = self.merged([("a", "ok", "")], oid="m5")
+        self.answer[self.url(6, "damir/drugi")] = self.merged([("a", "ok", "")], oid="m6")
+        self.w.update([self.pr(5), self.pr(6, repo="damir/drugi")], 0)
+        self.w.update([], 1)
+        self.assertEqual(sorted(r["key"] for r in self.w.rows(1)), ["main:damir/drugi", "main:damir/otok"])
+
+    def test_closed_without_merging_and_still_open_are_not_followed(self):
+        for state in ("CLOSED", "OPEN"):
+            self.setUp()
+            self.answer[self.url(5)] = self.merged([("a", "fail", "")], state=state)
+            self.w.update([self.pr(5)], 0)
+            self.assertEqual(self.run_to(0, 200), [], state)
+            self.assertEqual(self.w.rows(200), [])
+            self.assertFalse(self.w.holding())
+            self.assertEqual(self.asked, [self.url(5)], "pita se samo jednom")
+
+    def test_one_missing_from_a_single_answer_is_not_a_merge(self):
+        self.answer[self.url(5)] = self.merged([("a", "fail", "")])
+        self.w.update([self.pr(5)], 0)
+        self.w.update([], 1)
+        self.w.update([self.pr(5)], 2)  # back in the list
+        self.assertEqual(self.w.rows(2), [])
+        self.assertEqual(self.run_to(3, 200, prs=[self.pr(5)]), [])
+
+    def test_a_pull_request_that_was_never_asked_about_is_not_asked_again_and_again(self):
+        self.answer[self.url(5)] = self.merged([], state="CLOSED")
+        self.w.update([self.pr(5)], 0)
+        self.run_to(0, 500)
+        self.assertEqual(len(self.asked), 1)
+
+    def test_nothing_is_asked_while_nothing_is_followed(self):
+        self.assertEqual(self.run_to(0, 1000, prs=[self.pr(5)]), [])
+        self.assertEqual(self.asked, [])
+        self.assertEqual(self.w.rows(0), [])
+
+    def test_questions_come_every_thirty_seconds(self):
+        self.answer[self.url(5)] = self.merged([("a", "wait", "")])
+        self.w.update([self.pr(5)], 0)
+        self.run_to(0, 299, step=1)
+        self.assertEqual(len(self.asked), 10)  # at 0, 30, ... 270
+
+    def test_once_per_commit_also_after_a_restart(self):
+        self.answer[self.url(5)] = self.merged([("a", "ok", "")], oid="m1")
+        self.w.update([self.pr(5)], 0)
+        self.w.update([], 1)
+        state = json.loads(json.dumps(self.w.state()))  # as the cache file keeps it
+        w2 = self.make(state)
+        self.assertTrue(w2.holding(), "praćenje se nastavlja")
+        (e,) = w2.update([], 40) + w2.update([], 80)
+        self.assertEqual(e["job"]["kind"], "mainok")
+        state = json.loads(json.dumps(w2.state()))
+        w3 = self.make(state)
+        self.assertFalse(w3.holding())
+        # the same merge commit shows up again (the pull request listed once more, then gone): already told
+        w3.update([self.pr(5)], 100)
+        w3.update([], 101)
+        self.assertEqual(w3.update([], 140) + w3.update([], 200), [])
+        self.assertEqual(w3.rows(200), [])
+
+    def test_a_later_merge_commit_is_told_again(self):
+        self.answer[self.url(5)] = self.merged([("a", "ok", "")], oid="m1")
+        self.answer[self.url(6)] = self.merged([("a", "fail", "")], oid="m2", at=500)
+        self.w.update([self.pr(5)], 0)
+        ev = self.run_to(0, 60)
+        self.w.update([self.pr(6)], 100)
+        ev += self.run_to(100, 160)
+        self.assertEqual([e["job"]["kind"] for e in ev], ["mainok", "mainfail"])
+
+    def test_the_saved_state_is_plain_data_without_secrets(self):
+        self.answer[self.url(5)] = self.merged([("a", "wait", "")])
+        self.w.update([self.pr(5)], 0)
+        self.w.update([], 1)
+        s = json.loads(json.dumps(self.w.state()))
+        self.assertIn(self.url(5), json.dumps(s))
+
+    def test_the_question_to_github_is_one_graphql_call_of_the_pull_request(self):
+        out = {"data": {"repository": {"pullRequest": {"state": "MERGED", "mergedAt": "2026-12-19T10:00:00Z", "mergeCommit": {"oid": "abc", "statusCheckRollup": {"contexts": {"totalCount": 1, "nodes": [
+            {"__typename": "CheckRun", "name": "build", "status": "COMPLETED", "conclusion": "SUCCESS", "detailsUrl": "https://x"}]}}}}}}}
+        with mock.patch.object(n.shutil, "which", return_value="/usr/bin/gh"), mock.patch.object(n.subprocess, "run") as run:
+            run.return_value = mock.Mock(returncode=0, stdout=json.dumps(out))
+            r = n.fetch_merge(self.url(610, "karlocicko/horvind-admin"))
+        cmd = run.call_args[0][0]
+        self.assertEqual(cmd[:4], ["timeout", "10", "gh", "api"])
+        self.assertIn("o=karlocicko", cmd)
+        self.assertIn("r=horvind-admin", cmd)
+        self.assertIn("p=610", cmd)
+        self.assertEqual((r["state"], r["oid"], r["checks"]), ("MERGED", "abc", [{"name": "build", "state": "ok", "url": "https://x"}]))
+
+    def test_the_question_failing_gives_none(self):
+        with mock.patch.object(n.shutil, "which", return_value="/usr/bin/gh"), mock.patch.object(n.subprocess, "run") as run:
+            run.return_value = mock.Mock(returncode=1, stdout="")
+            self.assertIsNone(n.fetch_merge(self.url(5)))
+            run.return_value = mock.Mock(returncode=0, stdout='{"errors":[{}]}')
+            self.assertIsNone(n.fetch_merge(self.url(5)))
+            run.return_value = mock.Mock(returncode=0, stdout='{"data":{"repository":null}}')
+            self.assertIsNone(n.fetch_merge(self.url(5)))
+
+    def test_the_island_gets_the_list_of_followed_merges_in_every_picture(self):
+        with tempfile.TemporaryDirectory() as d:
+            gh = os.path.join(d, "gh")
+            with open(gh, "w") as f:
+                f.write('#!/bin/sh\necho \'{"data":{"search":{"nodes":[]}}}\'\n')
+            os.chmod(gh, 0o755)
+            p = subprocess.Popen([sys.executable, "-B", n.__file__], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                                 env=dict(os.environ, HOME=d, PATH=d + ":" + os.environ["PATH"]))
+            try:
+                self.assertEqual(json.loads(p.stdout.readline())["main"], [])
+                with open(os.path.join(d, ".cache/otok/news.json")) as f:
+                    self.assertEqual(json.load(f)["main"], {"told": [], "items": []})
+            finally:
+                p.stdin.close()
+                p.stdout.close()
+                p.wait(5)
+
+
 class Poke(unittest.TestCase):
     """The overview opened: GitHub is asked now, not up to two minutes later."""
 

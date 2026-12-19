@@ -22,6 +22,8 @@ Item {
     var m = a.kind === "reminder" ? otok.film.reminders.find(function(x) { return x.timer === a.timer }) : null
     if (a.kind === "agent") return j ? fit(j.name + ": " + j.text, "") : ""
     if (a.kind === "reminder") return m ? fit(m.label, ", " + Qt.formatTime(new Date(m.at), "HH:mm")) : ""
+    var p = a.kind === "main" ? otok.mains.find(function(x) { return x.key === a.mkey }) : null
+    if (a.kind === "main") return p ? "#" + p.number + " u mainu" : ""
     if (a.kind === "music") return otok.music ? fit(otok.music.trackTitle || "", "") : ""
     return "Snimanje " + otok.film.recTime
   }

@@ -14,6 +14,10 @@ import "Wave.js" as W
 // it does now (writes, a command, looks, tests) and, when its plan has steps, "3 / 6", and the line under the words is divided
 // by the steps (1.71.0); before them, in yellow, how full its conversation is, from 80 % (1.72.0). watch.py reads all of it from
 // its transcript, never what is in a command or a file (Doing.qml). Claude in T3 Code has a small T3 in the corner of its face.
+// While tests run (1.78.0) the card says "testovi" with a flask, the line under it fills by how long the past runs of the same command took (and
+// never gets to the end), and the result stands 6 s from when the card first saw it: the line full and green with a check, or red with a cross.
+// After Damir's merge (1.78.0) the checks on main are a card of their own: "#530 u mainu", "provjere", "4/6", and a purple line that fills by done / total.
+// Helper agents that work (1.78.0): "2/4" in the place of the steps, a part of the line for each (a ring for one, with what it does).
 // The card of the music (1.77.0) is 100 high: above the cover, the words and five dashes that follow the sound (Wave.qml), under them
 // the three buttons in a row of their own; its ground is the color of the cover that goes from the left, smoothly, into the dark (grey, or
 // none: the theme's, as before).
@@ -39,8 +43,41 @@ ClippingRectangle {
   readonly property var job: row ? (view.fresh[row.id] || row).jobs[0] || null : null
   readonly property var rem: act.kind === "reminder" ? otok.film.reminders.find(function(r) { return r.timer === card.act.timer }) || null : null
   readonly property var player: act.kind === "music" ? song.player : null
-  readonly property bool going: act.kind === "rec" ? otok.film.rec > 0 : act.kind === "music" ? !!player : act.kind === "agent" ? !!job : !!rem
+  // The checks on main after Damir's merge (1.78.0), read live from the service; null when they are over.
+  readonly property var merge: act.kind === "main" ? otok.mains.find(function(m) { return m.key === card.act.mkey }) || null : null
+  readonly property color purple: view.signInk.prs
+  readonly property int mergeTotal: merge ? Math.max(0, Math.floor(Number(merge.total)) || 0) : 0
+  readonly property int mergeDone: merge ? Math.min(mergeTotal, Math.max(0, Math.floor(Number(merge.done)) || 0)) : 0
+  readonly property bool going: act.kind === "rec" ? otok.film.rec > 0 : act.kind === "music" ? !!player : act.kind === "agent" ? !!job : act.kind === "main" ? !!merge : !!rem
   readonly property bool ended: !going
+
+  // Tests that run and their result (1.78.0). The result is the card's own: it stands RESULT_MS from the first sight, though watch.py takes it away
+  // sooner, and the same `at` is never shown twice.
+  // `otok.now` runs only while the overview is looked at, so when the card opens it may be old: then the real time is the time.
+  function clock() { var real = Date.now(); return real - otok.now > 1500 ? real : otok.now }
+  readonly property var testing: job ? D.testingOf(job) : null
+  readonly property bool testRun: !ended && !!testing
+  readonly property real testFill: testing ? D.testFill((clock() - testing.since) / 1000, testing.expect) : 0
+  property var res: null
+  property double resAt: -1
+  property double resSeen: 0
+  readonly property bool resOn: !ended && res !== null
+  readonly property bool resOk: res !== null && res.ok === true
+  readonly property color resTone: otok.ink(resOk ? Qt.color("#3FB950") : Commons.Color.urgent)
+  readonly property var agents: job ? D.agentsOf(job) : null
+  readonly property bool testLine: testRun && !resOn && testing.expect > 0
+  readonly property bool partsOn: !ended && !resOn && !testLine && !!agents && agents.n > 1
+  readonly property bool stepsOn: !ended && !resOn && !testLine && !partsOn && !!d.steps
+  function syncResult() {
+    var j = job
+    if (!j) return
+    if (j.testing) { res = null; return }
+    var r = j.result
+    if (r && typeof r.at === "number" && r.at !== resAt) { res = r; resAt = r.at; resSeen = clock() }
+    if (res !== null && clock() - resSeen >= D.RESULT_MS) res = null
+  }
+  onJobChanged: syncResult()
+  Connections { target: card.otok; function onNowChanged() { card.syncResult() } }
 
   // A very long title would push the time out of the bubble (6 lines): its end is cut.
   function tipTitle(t) { return t.length > 110 ? t.slice(0, 109) + "\u2026" : t }
@@ -54,18 +91,24 @@ ClippingRectangle {
     : act.kind === "agent" ? ({
       title: job.name || "", datum: job.text || "", art: "", who: pictureOf(job), avatar: job.avatar || "", worker: job.worker === true,
       icon: view.doneIcon(job), track: -1, paused: false, busy: true, long: otok.now - job.since > otok.longMs, hue: Commons.Color.accent, job: job,
-      doing: D.signOf(job), steps: D.stepsOf(job), load: D.loadOf(job), badge: view.otok.appBadge(job),
+      doing: D.signOf(job), steps: D.stepsOf(job), agents: D.agentsOf(job), load: D.loadOf(job), badge: view.otok.appBadge(job),
       tip: [D.stepTip(D.stepsOf(job)), D.loadTip(D.loadOf(job), otok.percent), otok.duration(Math.max(0, otok.now - job.since)), job.said].filter(Boolean).join(" · ") })
+    : act.kind === "main" ? ({
+      title: "#" + merge.number + " u mainu", datum: "provjere", art: "", who: "", track: mergeDone / Math.max(1, mergeTotal), paused: false, busy: false, long: false,
+      hue: purple, count: mergeDone + "/" + mergeTotal, merge: merge,
+      tip: "#" + merge.number + " u mainu" + (merge.title ? ": " + merge.title : "") + "\n" + mergeDone + " od " + mergeTotal + " provjera" })
     : act.kind === "rec" ? ({
       title: otok.film.recTime, datum: "", art: "", who: "", track: -1, paused: false, busy: true, long: false, hue: Commons.Color.urgent, tip: "" })
     : ({
       title: rem.label || "", datum: Qt.formatTime(new Date(rem.at), "HH:mm"), art: "", who: "", track: otok.film.part(rem) / 100, paused: false,
       busy: false, long: false, hue: Commons.Color.accent,
       tip: (rem.label || "") + (otok.film.until ? "\nza " + otok.film.until(rem) : "") })
-  property var held: ({ title: "", datum: "", art: "", who: "", track: -1, paused: false, busy: false, long: false, hue: Commons.Color.accent, doing: "", steps: null, load: 0, badge: "", tip: "" })
+  property var held: ({ title: "", datum: "", art: "", who: "", track: -1, paused: false, busy: false, long: false, hue: Commons.Color.accent, doing: "", steps: null, agents: null, load: 0, badge: "", tip: "" })
   onFreshChanged: if (fresh) held = fresh
-  Component.onCompleted: if (fresh) held = fresh
+  Component.onCompleted: { if (fresh) held = fresh; syncResult() }
   readonly property var d: fresh || held
+  // What stands in the second line: the result, else that tests run, else the helpers, else what the agent said.
+  readonly property string datumText: ended ? d.datum : resOn ? String(res.text || "") : testRun ? "testovi" : agents ? D.agentsWords(agents) || d.datum : d.datum
   // The bubble is the overview's own (a card clips what is in it): the name of the button while the mouse is on it, else
   // what the card says.
   readonly property string endTip: stopKey.hovered ? stopKey.tip : dropKey.hovered ? dropKey.tip : ""
@@ -93,6 +136,17 @@ ClippingRectangle {
   Rectangle { visible: !card.wash; anchors.fill: parent; color: Util.alpha(Commons.Color.popups.background, card.light ? (card.d.paused ? 0.92 : 0.86) : card.d.paused ? 0.84 : 0.72) }
   Rectangle { visible: !card.wash; anchors.fill: parent; color: Util.alpha(card.text1, 0.06) }
 
+  // The result of tests: a wash of green or red over the ground, under the icon and the words.
+  Rectangle {
+    objectName: "cardResultWash"
+    visible: card.resOn
+    anchors.fill: parent
+    gradient: Gradient {
+      orientation: Gradient.Horizontal
+      GradientStop { position: 0; color: Util.alpha(card.resTone, 0.3) }
+      GradientStop { position: 1; color: Util.alpha(card.resTone, 0.05) }
+    }
+  }
   HoverHandler { id: aim }
   onHoveredChanged: view.tipHover(card, tipText)
   onTipTextChanged: {
@@ -100,13 +154,13 @@ ClippingRectangle {
     else if (hovered && tipText) view.tipHover(card, tipText)
   }
   Component.onDestruction: view.tipOff(card)
-  // A click on an agent does what a click on its row of the line did.
+  // A click on an agent does what a click on its row of the line did; on the checks of main it opens the pull request.
   MouseArea {
     objectName: "cardOpen"
     anchors.fill: parent
-    enabled: card.act.kind === "agent" && !card.ended
+    enabled: (card.act.kind === "agent" || card.act.kind === "main") && !card.ended
     cursorShape: Qt.PointingHandCursor
-    onClicked: { card.view.tipOff(card); card.otok.openJob(card.d.job) }
+    onClicked: { card.view.tipOff(card); if (card.act.kind === "main") card.otok.openPr(card.d.merge); else card.otok.openJob(card.d.job) }
   }
 
   // What is above the buttons of the music: the cover, the words and the dashes are centered in it; for the others it is the whole card.
@@ -139,10 +193,11 @@ ClippingRectangle {
       visible: card.act.kind !== "agent"
       anchors.fill: parent
       radius: Style.space(11)
-      color: Util.alpha(card.text1, 0.1)
+      color: card.act.kind === "main" ? Util.alpha(card.purple, 0.2) : Util.alpha(card.text1, 0.1)
       Image { id: cover; objectName: "cardCover"; anchors.fill: parent; source: card.d.art; sourceSize.width: 128; sourceSize.height: 128; fillMode: Image.PreserveAspectCrop; asynchronous: true }
       Plain { anchors.centerIn: parent; visible: card.act.kind === "music" && cover.status !== Image.Ready; elide: Text.ElideNone; font.pixelSize: Style.font.title; text: "\u{F075A}" }
       Rectangle { anchors.centerIn: parent; visible: card.act.kind === "rec"; width: Style.space(14); height: width; radius: width / 2; color: Commons.Color.urgent }
+      Plain { anchors.centerIn: parent; visible: card.act.kind === "main"; elide: Text.ElideNone; font.pixelSize: Style.font.title * 1.2; color: card.text1; text: "\u{F062C}" }
       Gauge { anchors.centerIn: parent; visible: card.act.kind === "reminder"; width: Style.space(26); height: width; tint: Commons.Color.accent; pct: card.rem ? card.otok.film.part(card.rem) : 0 }
     }
   }
@@ -151,7 +206,20 @@ ClippingRectangle {
     spacing: Style.space(1)
     // A long name goes into a second line (the artist is then in the bubble); an agent's stays one line.
     Plain { id: name; objectName: "cardTitle"; width: parent.width; font.pixelSize: Style.font.body; font.bold: true; text: card.d.title; wrapMode: card.act.kind === "agent" ? Text.NoWrap : Text.Wrap; maximumLineCount: card.act.kind === "agent" ? 1 : 2 }
-    Plain { objectName: "cardDatum"; visible: text !== "" && name.lineCount < 2; width: parent.width; font.pixelSize: Style.font.bodySmall; color: card.otok.dim(0.85); text: card.d.datum }
+    Row {
+      width: parent.width
+      spacing: Style.space(6)
+      Plain {
+        id: flask
+        objectName: "cardTestMark"
+        visible: card.testRun && !card.resOn && name.lineCount < 2
+        font.pixelSize: Style.font.bodySmall
+        elide: Text.ElideNone
+        color: card.otok.ink(Qt.color("#3FB950"))
+        text: D.MARKS.test.glyph
+      }
+      Plain { objectName: "cardDatum"; visible: text !== "" && name.lineCount < 2; width: parent.width - (flask.visible ? flask.width + parent.spacing : 0); font.pixelSize: Style.font.bodySmall; color: card.otok.dim(0.85); text: card.datumText }
+    }
   }
   Wave {
     id: dashes
@@ -186,13 +254,28 @@ ClippingRectangle {
       prefix: "card"
       gap: ends.spacing
       anchors.verticalCenter: parent.verticalCenter
-      shown: !card.ended && card.act.kind === "agent"
+      shown: !card.ended && card.act.kind === "agent" && !card.resOn
       steps: card.d.steps
+      agents: card.d.agents
+      quiet: card.testRun
+      live: card.view.live && card.view.visible
       sign: card.d.doing || ""
       load: card.d.load || 0
     }
+    Plain { objectName: "cardMainCount"; visible: card.act.kind === "main" && !card.ended; anchors.verticalCenter: parent.verticalCenter; elide: Text.ElideNone; font.pixelSize: Style.font.title; font.bold: true; text: card.d.count || "" }
     Chip { id: stopKey; objectName: "cardStop"; bubble: false; visible: !card.ended && card.act.kind === "rec"; height: Style.space(28); glyph: "\u{F04DB}"; tip: "Zaustavi"; tint: Commons.Color.urgent; glow: 1; ink: card.otok.filledInk; onClicked: card.otok.stopFilm() }
     Chip { id: dropKey; objectName: "cardDrop"; bubble: false; visible: !card.ended && card.act.kind === "reminder"; height: Style.space(28); glyph: "\u{F0156}"; tip: "Obriši"; onClicked: card.otok.dropReminder(card.rem) }
+  }
+  // The result of tests: the mark on the right (its wash is under the words, above).
+  Ring {
+    objectName: "cardResultMark"
+    visible: card.resOn
+    anchors { right: parent.right; rightMargin: Style.space(18); verticalCenter: parent.verticalCenter }
+    width: Style.space(26)
+    kind: card.resOk ? "done" : "error"
+    cross: true
+    tint: card.resTone
+    live: card.view.live && card.view.visible
   }
   // The line under the words. A track only where the end is known (the song, a reminder); who works and the recording have
   // none: a light, faded at both ends, that goes along the edge (with reduced motion it stands in the middle).
@@ -205,12 +288,54 @@ ClippingRectangle {
       objectName: "cardFill"
       visible: card.d.track >= 0
       width: parent.width * Math.max(0, Math.min(1, card.d.track)); height: parent.height; radius: height / 2
-      color: card.act.kind === "reminder" ? card.otok.ink(Commons.Color.accent) : Util.alpha(card.text1, card.d.paused ? 0.6 : 0.9)
+      color: card.act.kind === "reminder" ? card.otok.ink(Commons.Color.accent) : card.act.kind === "main" ? card.purple : Util.alpha(card.text1, card.d.paused ? 0.6 : 0.9)
+    }
+    // The result of tests: the line full, green or red.
+    Rectangle { objectName: "cardResultLine"; visible: card.resOn; anchors.fill: parent; radius: height / 2; color: card.resTone }
+    // Tests with a known time: a line that fills as the past runs did and never gets to the end.
+    Rectangle { objectName: "cardTest"; visible: card.testLine; anchors.fill: parent; color: Util.alpha(card.text1, 0.14) }
+    Rectangle {
+      objectName: "cardTestFill"
+      visible: card.testLine
+      width: parent.width * card.testFill; height: parent.height; radius: height / 2
+      color: card.otok.ink(Qt.color("#3FB950"))
+    }
+    // Helpers: a part of the line for each, the ended ones full (a plan of more than cutMost is one filled line).
+    Row {
+      objectName: "cardParts"
+      visible: card.partsOn && card.agents.n <= card.cutMost
+      anchors.fill: parent
+      spacing: Style.space(2)
+      Repeater {
+        model: card.partsOn && card.agents.n <= card.cutMost ? card.agents.n : 0
+        Rectangle {
+          required property int index
+          objectName: "cardPart"
+          readonly property string state: card.agents && index < card.agents.done ? "done" : "next"
+          width: (parent.width - parent.spacing * (parent.children.length - 2)) / Math.max(1, card.agents ? card.agents.n : 1)
+          height: parent.height
+          radius: height / 2
+          color: state === "done" ? Util.alpha(piece.tone, 0.9) : Util.alpha(card.text1, 0.14)
+        }
+      }
+    }
+    Rectangle {
+      objectName: "cardPartBar"
+      visible: card.partsOn && card.agents.n > card.cutMost
+      anchors.fill: parent
+      radius: height / 2
+      color: Util.alpha(card.text1, 0.14)
+      Rectangle {
+        width: card.agents ? parent.width * Math.min(1, card.agents.done / card.agents.n) : 0
+        height: parent.height
+        radius: height / 2
+        color: Util.alpha(piece.tone, 0.9)
+      }
     }
     // With the steps of a plan: a part for each, the done ones full, the present one with the light, the rest faint.
     Row {
       objectName: "cardSteps"
-      visible: !card.ended && !!card.d.steps
+      visible: card.stepsOn
       anchors.fill: parent
       spacing: Style.space(2)
       Repeater {
@@ -243,7 +368,7 @@ ClippingRectangle {
     // Over cutMost steps the pieces would be dust: one line, filled as far as the plan is.
     Rectangle {
       objectName: "cardStepBar"
-      visible: !card.ended && !!card.d.steps && card.d.steps.of > card.cutMost
+      visible: card.stepsOn && card.d.steps.of > card.cutMost
       anchors.fill: parent
       radius: height / 2
       clip: true
@@ -260,7 +385,7 @@ ClippingRectangle {
       id: piece
       objectName: "cardLight"
       readonly property color tone: card.otok.ink(card.act.kind === "rec" ? Commons.Color.urgent : card.d.long ? Commons.Color.warning : Commons.Color.accent)
-      visible: card.d.busy && !card.ended && !card.d.steps
+      visible: card.d.busy && !card.ended && !card.resOn && !card.testLine && !card.partsOn && !card.d.steps
       width: parent.width * 0.6; height: parent.height
       x: (parent.width + width) * card.go - width
       gradient: Gradient {

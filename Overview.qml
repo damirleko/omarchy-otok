@@ -30,7 +30,7 @@ Item {
   onMusicPlaysChanged: if (musicPlays) musicOld = false  // once it plays it is an activity again, whatever it was
   readonly property bool musicOn: !!otok.music && (otok.music.isPlaying === true || !musicOld)
   readonly property var actsNow: AC.collect({
-    rec: otok.film.rec > 0, music: musicOn, reminders: otok.film.reminders,
+    rec: otok.film.rec > 0, music: musicOn, mains: otok.mains, reminders: otok.film.reminders,
     works: works.map(function(r) { var j = (fresh[r.id] || r).jobs[0] || {}; return { id: r.id, app: j.app } }) })
   property var acts: []
   property var hotAsks: ({})
