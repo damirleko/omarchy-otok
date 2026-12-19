@@ -1,5 +1,6 @@
 import QtQuick
 import qs.Commons
+import "Wave.js" as W
 
 // What the song says, for the small card (Music.qml) and the card of the big overview (ActivityCard.qml): the one place of
 // its length, its place in it, the cover on this machine and the clock. It draws nothing.
@@ -18,7 +19,7 @@ Item {
   readonly property real length: timed ? player.length : 0
   readonly property real position: timed ? Math.max(0, Math.min(player.position, player.length)) : counting ? Math.max(0, player.position) : 0
   // A picture on this machine only: a page may not make the bar fetch something.
-  readonly property string art: player && String(player.trackArtUrl || "").indexOf("file://") === 0 ? player.trackArtUrl : ""
+  readonly property string art: W.artOf(player)
   // 192 -> "3:12", 3725 -> "1:02:05".
   function clock(seconds) {
     var t = Math.floor(Math.max(0, Number(seconds) || 0))

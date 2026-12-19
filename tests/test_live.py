@@ -73,6 +73,16 @@ class Use(unittest.TestCase):
         for stream, source in ((chrome(10, stream_capture_sink=True), SINK), (chrome(10, stream_monitor="true"), MIC), (chrome(10), SINK)):
             self.assertEqual(self.apps(MIC, SINK, stream, link(source["id"], 10))["apps"], [])
 
+    def test_the_meter_of_the_music_is_not_the_microphone(self):
+        # 1.77.0: what Quickshell opens to measure the sound of a song (as pw-dump showed it, 19.12.) is a stream that takes back
+        # what is played; with a real microphone beside it, only the microphone is found.
+        meter = node(20, "Stream/Input/Audio", node_name="quickshell", application_name="Quickshell Peak Detect",
+                     stream_monitor="true", stream_capture_sink="true")
+        self.assertEqual(self.apps(SINK, meter, link(2, 20)), {"apps": [], "watch": False})
+        self.assertEqual(self.apps(SINK, meter), {"apps": [], "watch": False})
+        got = self.apps(MIC, SINK, meter, chrome(10), link(1, 10), link(2, 20))
+        self.assertEqual([a["name"] for a in got["apps"]], ["Google Chrome"])
+
     def test_paused_stream_is_watched(self):
         self.assertEqual(self.apps(MIC, chrome(10, state="idle"), link(1, 10)), {"apps": [], "watch": True})
         self.assertEqual(self.apps(MIC, SINK), {"apps": [], "watch": False})

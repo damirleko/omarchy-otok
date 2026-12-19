@@ -3,6 +3,7 @@
 .pragma library
 
 var MOST = 3  // cards in the row; what is more is behind "+N"
+var MUSIC_W = 300  // the card of the music (1.77.0): this wide beside others, at most a third when there are three
 var PAUSE_KEEP_MS = 10 * 60000  // a song paused for longer is no activity when the overview opens
 
 // Paused longer than the time that keeps it; `pausedAt` 0 is not known (it is then not old).
@@ -32,13 +33,29 @@ function carded(acts) {
 }
 
 // Where the cards stand in a row `total` wide with `gap` on both sides and between them: 1 is the whole width, 2 are halves
-// (the gap between them is on the line between the columns), 3 are thirds, more are three and the narrow "+N".
-function layout(total, count, gap, moreW) {
+// (the gap between them is on the line between the columns), 3 are thirds, more are three and the narrow "+N". The card of the music
+// (`kinds`: the kind of each activity, in order; 1.77.0) is narrower: `musicW`, but no more than the equal share, and the others share
+// the rest; alone it is the left half. `tall`: the row has the card of the music and is higher.
+function layout(total, count, gap, moreW, kinds, musicW) {
   var s = split(count), more = s.rest > 0 ? moreW + gap : 0
-  var w = s.shown > 0 ? (total - 2 * gap - (s.shown - 1) * gap - more) / s.shown : 0
-  var cards = []
-  for (var i = 0; i < s.shown; i++) cards.push({ x: gap + i * (w + gap), width: w })
-  return { cards: cards, rest: s.rest, more: s.rest > 0 ? { x: total - gap - moreW, width: moreW } : null }
+  var avail = total - 2 * gap - (s.shown - 1) * gap - more
+  var at = (kinds || []).slice(0, s.shown).indexOf("music")
+  var w = s.shown > 0 ? avail / s.shown : 0
+  var wide = w
+  if (at >= 0) {
+    if (s.shown === 1) w = (total - 3 * gap) / 2
+    else {
+      w = Math.min(musicW || MUSIC_W, w)
+      wide = (avail - w) / (s.shown - 1)
+    }
+  }
+  var cards = [], x = gap
+  for (var i = 0; i < s.shown; i++) {
+    var cw = at < 0 ? w : i === at ? w : wide
+    cards.push({ x: x, width: cw })
+    x += cw + gap
+  }
+  return { cards: cards, rest: s.rest, tall: at >= 0, more: s.rest > 0 ? { x: total - gap - moreW, width: moreW } : null }
 }
 
 // What "+N" says on the mouse: the hidden ones, one to a line.

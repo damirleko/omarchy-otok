@@ -305,7 +305,7 @@ Item {
       gone(s)
     }
     function test_the_edge_between_two_cards_is_on_the_line_between_the_columns() {
-      var s = setup({ music: player() }, work(1))
+      var s = setup({}, work(2))  // 1.77.0: the card of the music is narrower than half, so two cards of agents
       wait(30)
       var c = cards(s.view)
       compare(c.length, 2)
@@ -1099,7 +1099,7 @@ Item {
       wait(250)
       var h0 = s0.view.implicitHeight
       compare(s0.view.tlRows, 5, "bez kartica: 5 kartica od 38 u 216")
-      var s2 = setup(Object.assign({ music: player() }, props), work(1))
+      var s2 = setup(props, work(2))
       wait(250)
       compare(s2.view.tlRows, 4, "ispod kartica: 4 kartice od 36 u 162")
       compare(s2.view.implicitHeight, h0 + 74 - (214 - 162), "područje Danas je 214 → 162 (1.75.0; bilo 8 → 6 redaka od 27)")
@@ -1109,7 +1109,7 @@ Item {
     }
     function test_with_one_question_under_the_cards_its_right_edge_is_that_of_the_card_above() {
       var ask = { id: "q1", kind: "need", jobs: [{ key: "q1", name: "Claude", app: "claude", text: "Smijem li?", ask: "Smijem li?", best: -1, since: Date.now() }] }
-      var s = setup({ music: player() }, work(1).concat([ask]))
+      var s = setup({}, work(2).concat([ask]))  // 1.77.0: the card of the music is narrower than half, so two cards of agents
       wait(80)
       var c = cards(s.view), tile = findByName(s.view, "askTile")
       var t = tile.mapToItem(s.view, 0, 0)
