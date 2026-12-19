@@ -1,0 +1,333 @@
+import QtQuick
+import qs.Commons
+import qs.Commons as Commons
+import "Limits.js" as L
+
+// A limit widget of the overview (1.73.0). The big card is the active Claude account: its name, then Week and 5h, each with a
+// big percent, the time to its renewal and a bar with a tick for how much of the period has passed. A small card is any other
+// account or group: a ring with the limit nearest to its end, the name and when that one renews; the bubble lists all of them.
+// The short words (5h, Week, 2d 6h) are only here; the rest of the app keeps Croatian.
+Rectangle {
+  id: card
+  objectName: "limitCard"
+  required property var otok
+  property var group: ({ name: "", info: "", limits: [] })  // name, bubble text and limits of one account or group
+  property bool big: false
+  property Item within: null  // the bubbles stay inside this item
+  property bool onScreen: true  // for the beat of a limit that is nearly gone
+
+  readonly property var limits: group.limits || []
+  readonly property double nowSec: otok.now / 1000
+  readonly property var fableLimit: limits.find(function(l) { return l.group === "Claude Fable" }) || null
+  readonly property var meterLimits: {
+    var own = limits.filter(function(l) { return l.group !== "Claude Fable" })
+    var out = []
+    // The bar "tj" is always the main weekly limit (row label Tj.), whatever the order; another weekly one stays in the bubble.
+    var week = own.find(function(o) { return o.short === "tj" && o.rowLabel === "Tj." }) || own.find(function(o) { return o.short === "tj" })
+    var five = own.find(function(o) { return o.short === "5h" })
+    if (week) out.push(week)
+    if (five) out.push(five)
+    return out
+  }
+  readonly property var near: L.nearest(limits, otok.limitLeft)
+  readonly property bool paused: limits.some(function(l) { return l.paused === true })
+  readonly property bool allStale: limits.length > 0 && limits.every(function(l) { return l.stale === true })
+  readonly property bool muted: paused || allStale
+  function spent(l) { return !!l && otok.limitLeft(l) === 0 && l.stale !== true }
+  readonly property bool alarm: !muted && (big ? meterLimits.some(spent) : spent(near))
+  readonly property int fableShown: fableLimit ? otok.limitShown(fableLimit) : 0
+  // The limits of the big card that have no bar of their own (a second weekly one); they are told in its bubble.
+  readonly property var extraLimits: limits.filter(function(l) { return l.group !== "Claude Fable" && !sameLimit(l, meterLimits) })
+  readonly property string tipText: {
+    if (!big) return limits.slice().sort(function(a, b) { return order(a) - order(b) }).map(line).join("\n")
+    return [String(group.info || "")].concat(extraLimits.map(line)).filter(function(t) { return t !== "" }).join("\n")
+  }
+
+  // By what a limit is (not by the object, which can be another copy of it): is it one of the list? With a key it is key and
+  // account; without one, the fields and the percent, so two weekly limits of one account stay two.
+  function same(a, b) {
+    if (a.key !== undefined && b.key !== undefined) return a.key === b.key && a.accountId === b.accountId
+    return a.short === b.short && a.group === b.group && a.rowLabel === b.rowLabel && a.name === b.name && a.accountId === b.accountId && a.pct === b.pct
+  }
+  function sameLimit(l, list) { return list.some(function(o) { return same(o, l) }) }
+  // Week is the main weekly limit (Tj., or no label); any other weekly one is always told by its own label.
+  function weekName(l) { return !l.rowLabel || l.rowLabel === "Tj." ? "Week" : String(l.rowLabel) }
+  function order(l) { return l.group === "Claude Fable" ? 2 : l.short === "5h" ? 0 : 1 }
+  // Week, unless the card has another limit of the same kind: then each is told by its own label (Claude/GPT, Gemini Pro).
+  function word(l) {
+    if (l.group === "Claude Fable") return "Fable"
+    if (l.short === "5h") return "5h"
+    var weekly = limits.filter(function(o) { return o.group !== "Claude Fable" && o.short !== "5h" })
+    var name = weekName(l)
+    var at = weekly.indexOf(l)  // the very object, or else the one that is the same by what it is
+    if (at < 0) at = weekly.findIndex(function(o) { return same(o, l) })
+    var before = at < 0 ? 0 : weekly.slice(0, at).filter(function(o) { return weekName(o) === name }).length
+    return before > 0 ? name + " " + (before + 1) : name
+  }
+  // When a limit renews, in the short words; as the service says it when there is no moment to count from. A moment that has
+  // passed says nothing (as Service.renewsIn): the word of the service would be of the last renewal, not the next.
+  function when(l) {
+    var at = l.resetsAt || 0
+    if (at <= 0) return String(l.resets || "")
+    return at > nowSec ? L.span(at - nowSec) : ""
+  }
+  function line(l) {
+    var what = l.paused === true || l.stale === true ? "Pauzirano" : l.blocked === true ? "Čeka tjedni limit" : otok.runsOut(l) ? "\u25B2 " + (l.forecast || ({})).text : when(l) !== "" ? "\u{F0150} " + when(l) : ""
+    return word(l) + (what !== "" ? "  " + what : "")
+  }
+
+  height: big ? Style.space(126) : Style.space(38)
+  radius: Style.space(big ? 16 : 14)
+  color: alarm ? Util.alpha(Commons.Color.urgent, 0.11) : muted ? Util.alpha(Commons.Color.popups.text, 0.04) : big ? Util.alpha(Commons.Color.accent, 0.11) : Util.alpha(Commons.Color.popups.text, 0.07)
+  border.width: 1
+  border.color: alarm ? Util.alpha(Commons.Color.urgent, 0.36) : muted ? Util.alpha(Commons.Color.popups.text, 0.1) : big ? Util.alpha(Commons.Color.accent, 0.36) : Util.alpha(Commons.Color.popups.text, 0.12)
+  z: aim.hovered ? 20 : 0  // its bubble over the cards under it
+  HoverHandler { id: aim }
+  Tip {
+    objectName: "limitCardTip"
+    open: aim.hovered && text !== "" && !meterAim()
+    lines: Math.max(4, text.split("\n").length)  // a line for each limit (4 at least, for a long one that wraps)
+    maxWidth: Style.space(260)
+    // Over the card; under it when there is no room over it in the overview.
+    y: {
+      var over = -height - Style.space(3)
+      if (!open || !card.within) return over
+      return parent.mapToItem(card.within, 0, over).y < 0 ? parent.height + Style.space(3) : over
+    }
+    x: {
+      var mid = (parent.width - width) / 2
+      if (!open || !card.within) return mid
+      var left = parent.mapToItem(card.within, mid, 0).x
+      return mid + Math.max(-left, Math.min(0, card.within.width - (left + width)))
+    }
+    text: card.tipText
+  }
+  // The bubble of a bar is its own while the mouse is on it, so the two never stand over each other.
+  function meterAim() { return big && meters.hovered }
+
+  // ---- the big card
+  Item {
+    visible: card.big
+    anchors { fill: parent; leftMargin: Style.space(12); rightMargin: Style.space(12); topMargin: Style.space(10) }
+    Rectangle {
+      id: dot
+      anchors { left: parent.left; verticalCenter: nameText.verticalCenter }
+      width: Style.space(7); height: width; radius: width / 2
+      color: card.muted ? card.otok.dim(0.55) : Commons.Color.accent
+    }
+    Plain {
+      id: nameText
+      objectName: "cardName"
+      x: Style.space(13)
+      width: Math.min(implicitWidth, parent.width - x - (fableText.visible ? fableText.implicitWidth + Style.space(8) : 0) - (pauseText.visible ? pauseText.implicitWidth + Style.space(6) : 0))
+      font.pixelSize: Style.font.body
+      font.bold: true
+      color: card.muted ? card.otok.dim(0.65) : Commons.Color.popups.text
+      text: card.big ? String(card.group.name || "") : ""
+    }
+    Plain {
+      id: pauseText
+      objectName: "cardPause"
+      visible: card.muted
+      anchors { left: nameText.right; leftMargin: Style.space(6); verticalCenter: nameText.verticalCenter }
+      elide: Text.ElideNone
+      font.pixelSize: Style.font.bodySmall
+      color: card.otok.dim(0.65)
+      text: "\u{F03E4}"
+    }
+    // What is spent of the extra limit of this account (not shown while it is 0).
+    Plain {
+      id: fableText
+      objectName: "cardFable"
+      visible: card.big && !!card.fableLimit && card.fableLimit.pct > 0
+      anchors { right: parent.right; verticalCenter: nameText.verticalCenter }
+      elide: Text.ElideNone
+      font.pixelSize: Style.font.bodySmall
+      color: card.otok.dim(0.8)
+      text: "Fable " + card.otok.percent(card.fableShown)
+    }
+    Column {
+      id: meters
+      anchors { left: parent.left; right: parent.right; bottom: parent.bottom; bottomMargin: Style.space(12) }
+      spacing: Style.space(14)
+      readonly property bool hovered: {
+        for (let i = 0; i < children.length; i++) if (children[i].hovered === true) return true
+        return false
+      }
+      Repeater {
+        model: card.big ? 2 : 0  // always the two bars, Week and 5h, shown by what the account has: a limit that goes or comes does not rebuild the other
+        Meter {}
+      }
+    }
+  }
+
+  // One limit of the big card: the percent, its name, the time (or the forecast), and the bar.
+  component Meter: Item {
+    id: meter
+    objectName: "limitMeter"
+    required property int index
+    readonly property string short: ["tj", "5h"][index]
+    readonly property var found: card.meterLimits.find(function(l) { return l.short === meter.short }) || null
+    readonly property var limit: found || ({ pct: 0, short: meter.short })  // a bar without its limit is hidden
+    visible: found !== null
+    readonly property bool stale: limit.stale === true
+    readonly property bool blocked: limit.blocked === true
+    readonly property bool muted: stale || blocked || limit.paused === true
+    readonly property int rest: card.otok.limitLeft(limit)
+    readonly property int shown: card.otok.limitShown(limit)
+    readonly property bool locked: rest === 0 && !stale
+    readonly property bool runs: !muted && card.otok.runsOut(limit)
+    readonly property bool low: rest <= 20 && !muted
+    readonly property color tone: muted ? Util.alpha(Commons.Color.popups.text, 0.28) : card.otok.limitTint(rest)
+    readonly property string pctText: card.otok.percent(shown)
+    // How much of the period has passed (what is left of it while the bars show what is left), or -1: no tick.
+    readonly property real mark: {
+      if (locked || stale) return -1
+      var e = L.elapsed(limit, card.nowSec)
+      return e < 0 ? -1 : card.otok.limitsUsed ? e : 1 - e
+    }
+    readonly property bool hovered: meterAim.hovered
+    readonly property string tipText: {
+      if (limit.paused === true || stale) return "Pauzirano"
+      if (blocked) return limit.blockedUntil ? "Čeka tjedni limit · " + limit.blockedUntil : "Čeka tjedni limit"
+      if (runs) return String((limit.forecast || ({})).tip || "")
+      var r = card.when(limit)
+      return r !== "" ? "\u{F0150} Obnova za " + r : ""
+    }
+    width: parent ? parent.width : 0
+    height: Style.space(32)
+    Beat { id: beat; objectName: "limitBeat"; beating: meter.rest <= 5 && meter.rest > 0 && !meter.muted && card.onScreen }
+    // The words sit on the line of the big digits.
+    readonly property real base: locked ? lock.baselineOffset : digits.baselineOffset
+    Item {
+      id: figures
+      objectName: "meterPct"
+      visible: !meter.locked
+      width: digits.width + pctSign.width + Style.space(1)
+      height: digits.height
+      opacity: 1 - 0.4 * beat.value
+      Plain {
+        id: digits
+        elide: Text.ElideNone
+        font.pixelSize: Style.space(19)
+        font.bold: true
+        color: meter.muted ? card.otok.dim(0.55) : meter.low ? card.otok.ink(meter.tone) : card.otok.dim(0.95)
+        text: String(meter.shown)
+      }
+      Plain {
+        id: pctSign
+        x: digits.width + Style.space(1)
+        y: digits.baselineOffset - baselineOffset
+        elide: Text.ElideNone
+        font.pixelSize: Style.space(12)
+        font.bold: true
+        color: digits.color
+        text: "%"
+      }
+    }
+    Plain {
+      id: lock
+      objectName: "meterLock"
+      visible: meter.locked
+      elide: Text.ElideNone
+      font.pixelSize: Style.space(19)
+      color: card.otok.ink(Commons.Color.urgent)
+      text: "\u{F033E}"
+    }
+    Plain {
+      id: label
+      objectName: "meterLabel"
+      x: (meter.locked ? lock.width + Style.space(8) : figures.width + Style.space(6))
+      y: meter.base - baselineOffset
+      elide: Text.ElideNone
+      font.pixelSize: Style.font.body
+      color: card.otok.dim(0.65)
+      text: card.word(meter.limit)
+    }
+    Plain {
+      id: time
+      objectName: "meterTime"
+      anchors.right: parent.right
+      y: meter.base - baselineOffset
+      elide: Text.ElideNone
+      font.pixelSize: Style.font.bodySmall
+      font.bold: meter.runs
+      color: meter.runs ? card.otok.ink(Commons.Color.urgent) : card.otok.dim(0.65)
+      text: meter.runs ? String((meter.limit.forecast || ({})).text || "") : meter.muted || card.when(meter.limit) === "" ? "" : "\u{F0150} " + card.when(meter.limit)
+    }
+    Plain {
+      objectName: "meterRuns"
+      visible: meter.runs
+      anchors { right: time.left; rightMargin: Style.space(4) }
+      y: meter.base - baselineOffset
+      elide: Text.ElideNone
+      font.pixelSize: Style.font.caption
+      font.bold: true
+      color: card.otok.ink(Commons.Color.urgent)
+      text: "\u25B2"
+    }
+    Rectangle {
+      id: track
+      anchors { left: parent.left; right: parent.right; bottom: parent.bottom }
+      height: Style.space(5)
+      radius: height / 2
+      color: Util.alpha(Commons.Color.popups.text, 0.12)
+      Rectangle {
+        objectName: "meterFill"
+        height: parent.height
+        radius: parent.radius
+        width: meter.locked ? parent.width : meter.shown > 0 ? Math.max(height, parent.width * meter.shown / 100) : 0
+        color: meter.locked ? Commons.Color.urgent : meter.tone
+        Behavior on width { enabled: !Style.reduceMotion; NumberAnimation { duration: 260; easing.type: Easing.OutCubic } }
+      }
+      Rectangle {
+        objectName: "meterMark"
+        visible: meter.mark >= 0
+        x: Math.round(parent.width * Math.max(0, meter.mark) - width / 2)
+        anchors.verticalCenter: parent.verticalCenter
+        width: Style.space(2); height: Style.space(13); radius: width / 2
+        color: Commons.Color.popups.text
+      }
+    }
+    HoverHandler { id: meterAim }
+    Tip {
+      objectName: "meterTip"
+      open: meterAim.hovered && text !== ""
+      anchors { bottom: parent.top; bottomMargin: Style.space(2); horizontalCenter: parent.horizontalCenter }
+      text: meter.tipText
+    }
+  }
+
+  // ---- the small card
+  Loader {
+    active: !card.big
+    anchors.fill: parent
+    sourceComponent: Item {
+      LimitRing {
+        id: ring
+        visible: !!card.near
+        anchors { left: parent.left; leftMargin: Style.space(10); verticalCenter: parent.verticalCenter }
+        otok: card.otok
+        modelData: card.near || ({ pct: 0 })
+        size: Style.space(28)
+        onScreen: card.onScreen
+      }
+      Plain {
+        objectName: "miniName"
+        anchors { left: ring.right; leftMargin: Style.space(9); right: miniTime.left; rightMargin: Style.space(8); verticalCenter: parent.verticalCenter }
+        font.pixelSize: Style.font.body
+        color: card.muted ? card.otok.dim(0.65) : Commons.Color.popups.text
+        text: String(card.group.name || "")
+      }
+      Plain {
+        id: miniTime
+        objectName: "miniTime"
+        anchors { right: parent.right; rightMargin: Style.space(11); verticalCenter: parent.verticalCenter }
+        elide: Text.ElideNone
+        font.pixelSize: Style.font.bodySmall
+        color: card.otok.dim(0.65)
+        text: !card.near || card.muted || card.near.stale === true || card.near.blocked === true || card.when(card.near) === "" ? "" : "\u{F0150} " + card.when(card.near)
+      }
+    }
+  }
+}

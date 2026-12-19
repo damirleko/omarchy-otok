@@ -1034,21 +1034,18 @@ Item {
       compare(s.view.factsWidth, s.view.leftWidth)
       gone(s)
     }
-    function test_all_eight_rings_fit_without_a_plus_and_gemini_and_google_have_no_dot_room() {
+    function test_all_eight_limits_fit_without_a_plus_as_the_big_card_and_three_small_ones() {
       var s = setup({ limits: eightRings() }, [])
       wait(60)
-      var rings = findAllByName(s.view, "limitRing")
-      compare(rings.length, 8)
+      var cards = findAllByName(s.view, "limitCard")
+      compare(cards.length, 4)
+      compare(cards.filter(function(c) { return c.big }).length, 1)
       verify(!findByName(s.view, "moreLimitsRow").visible, "bez „+N”")
-      verify(s.view.othersInline)
-      var groups = findAllByName(s.view, "ringGroup")
-      compare(groups.length, 4)
-      var right = findByName(s.view, "factsColumn").width - 2 * (s.view.pad + 2)
-      var sum = groups.reduce(function(a, g) { return a + g.width }, 0)
-      verify(sum + 3 * s.view.ringGap <= right, "stane: " + (sum + 3 * s.view.ringGap) + " od " + right)
-      compare(s.view.ringSlot, 47)
-      var google = s.view.groupWidth({ label: "Google", dot: false, limits: [{}] })
-      verify(google < s.view.groupWidth({ label: "Google", dot: true, limits: [{}] }), "Google bez mjesta za točkicu")
+      var area = findByName(s.view, "limitsArea")
+      cards.forEach(function(c) {
+        var p = c.mapToItem(area, 0, 0)
+        verify(p.x >= 0 && p.x + c.width <= area.width && p.y >= 0 && p.y + c.height <= area.height, "kartica " + c.group.name + " je u području")
+      })
       gone(s)
     }
     function test_the_left_side_is_measured_again_when_the_font_is_there_once_and_not_under_the_mouse() {
@@ -1084,15 +1081,19 @@ Item {
       Style.font.family = family
       gone(s)
     }
-    function test_the_widths_are_counted_again_when_the_font_is_there() {
+    function test_the_names_of_the_cards_fit_again_when_the_font_is_there() {
       var l = function(g, label) { return { provider: "x", accountId: label, account: label, accountFull: label, active: true, group: g, short: "5h", rowLabel: "5 h", pct: 5, stale: false, main: true } }
-      var s = setup({ limits: [l("Claude", "Prvi račun s dugim imenom"), l("Claude", "Drugi račun s dugim imenom")] }, [])
+      var s = setup({ limits: [l("Claude", "Prvi račun s vrlo dugim imenom"), l("Claude", "Drugi račun s vrlo dugim imenom")] }, [])
       wait(60)
-      var spacing = s.view.ringSpacing
       var family = Style.font.family
       Style.font.family = "DejaVu Serif"
-      wait(30)
-      verify(s.view.ringSpacing !== spacing, "razmak se računa iznova kad font stigne: " + spacing + " " + s.view.ringSpacing)
+      wait(60)
+      var big = findAllByName(s.view, "limitCard").filter(function(c) { return c.big })[0]
+      var mini = findAllByName(s.view, "limitCard").filter(function(c) { return !c.big })[0]
+      var name = findByName(mini, "miniName"), time = findByName(mini, "miniTime")
+      verify(name.x + name.width <= time.x, "ime male kartice stane uz font koji je stigao")
+      var bigName = findByName(big, "cardName")
+      verify(bigName.x + bigName.width <= big.width, "ime velike kartice stane")
       Style.font.family = family
       gone(s)
     }
