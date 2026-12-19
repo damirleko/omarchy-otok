@@ -723,13 +723,12 @@ Item {
       var rows = findAllByName(view, "jotRow")
       compare(rows.length, 3)
       rows.forEach(function(r) {
-        compare(findByName(r, "jotText").lineCount, 1, "jedan redak")
-        compare(r.height, Style.space(38))
+        // From 1.74.0 the first note is the big card (126, up to four lines); the others are small, one line.
+        if (r.big) compare(r.height, Style.space(126))
+        else { compare(findByName(r, "jotText").lineCount, 1, "jedan redak"); compare(r.height, Style.space(38)) }
         verify(!findAllByName(r, "entryText").length)
       })
       var tick = findByName(rows[0], "jotTick")
-      compare(tick.color.a, 0, "kvačica bez kruga")
-      compare(tick.border.width, 0)
       verify(tick.width >= Style.space(24) && tick.height >= Style.space(24), "područje klika")
       var tip = findByName(view, "jotTip")
       verify(!tip.visible)

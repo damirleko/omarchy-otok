@@ -633,12 +633,12 @@ Item {
     function init() { Style.reduceMotion = false }
 
     function rows(view) { return findAllByName(view, "jotRow") }
-    function test_one_and_two_notes_are_60_high_three_and_more_38_and_the_area_is_always_126() {
-      ;[[0, 0], [1, 60], [2, 60], [3, 38], [4, 38], [5, 38]].forEach(function(c) {
+    function test_the_first_note_is_a_big_card_of_126_the_others_38_and_the_area_is_always_126() {
+      ;[[0, 0], [1, 126], [2, 126], [3, 126], [4, 126], [5, 126]].forEach(function(c) {
         var s = setup({ limits: day(), jots: jots(c[0]) }, [])
         wait(40)
         compare(rows(s.view).length, c[0], c[0] + " bilješki")
-        rows(s.view).forEach(function(r) { compare(r.height, c[1], c[0] + " bilješki: visina") })
+        rows(s.view).forEach(function(r, i) { compare(r.height, r.big ? c[1] : 38, c[0] + " bilješki: visina") })
         compare(findByName(s.view, "jotArea").height, 126, c[0] + " bilješki: područje")
         gone(s)
       })
@@ -705,18 +705,31 @@ Item {
       near(w.list.contentY, was, 0.5, "i drugi put")
       gone(s)
     }
-    function test_a_tick_on_a_scrolled_list_leaves_the_list_where_it_is_when_the_file_gives_the_fifth_back() {
+    function test_a_tick_on_a_scrolled_list_shows_the_three_left_and_the_fifth_given_back_does_not_move_them() {
       var w = scrolledNotes(null, 5), s = w.s
       var all = jots(6)
       var was = w.list.contentY
       verify(was > 0, "pomaknuto: " + was)
       s.otok.jots = all.slice(0, 5).filter(function(n) { return n.id !== "n1" })  // the service takes the ticked one off at once
       wait(60)
+      // From 1.74.0 the big card takes the first note: after a tick three small cards fit the area and there is nothing to scroll.
       var mid = w.list.contentY
-      verify(mid > 0, "kvačica: popis nije na vrhu: " + mid)
+      compare(w.list.most, 0, "tri male stanu")
+      compare(mid, 0, "kvačica: popis je na vrhu")
       s.otok.jots = [all[0], all[2], all[3], all[4], all[5]]  // then inbox.py gives five, the sixth at the end
       wait(60)
-      near(w.list.contentY, mid, 0.5, "nova bilješka na kraju ne vraća popis na vrh")
+      verify(w.list.most > 0, "peta bilješka se opet može pomaknuti")
+      compare(w.list.contentY, 0, "nova bilješka na kraju ne miče popis")
+      gone(s)
+    }
+    function test_a_small_one_replaced_at_once_by_a_fifth_leaves_the_scrolled_list_where_it_is() {
+      var w = scrolledNotes(null, 5), s = w.s
+      var all = jots(6), was = w.list.contentY
+      verify(was > 0, "pomaknuto: " + was)
+      s.otok.jots = [all[0], all[2], all[3], all[4], all[5]]
+      wait(60)
+      verify(w.list.most > 0, "i dalje ih je pet")
+      near(w.list.contentY, was, 0.5, "popis stoji")
       gone(s)
     }
     function test_a_note_at_the_end_does_not_move_the_list_but_one_at_the_top_or_all_new_do() {
@@ -760,7 +773,7 @@ Item {
       var r = rows(s.view)[0]
       var tile = findByName(r, "jotTile")
       verify(tile, "kartica")
-      compare(String(tile.border.color), String(Util.alpha(Commons.Color.warning, 0.26)))
+      compare(String(tile.border.color), String(Util.alpha(Commons.Color.warning, 0.36)))
       compare(findByName(r, "jotWhen").text, "danas 22:40")
       var tick = findByName(r, "jotTick")
       tick.clicked()

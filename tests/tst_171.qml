@@ -190,6 +190,12 @@ Item {
     when: windowShown
     function init() { Style.reduceMotion = false }
     function longNote() { return "vrlo dugačka bilješka ".repeat(12) }
+    // Any open bubble in the item, whatever its name is.
+    function openTip(item) {
+      var k = item.children || []
+      for (var i = 0; i < k.length; i++) if (k[i].open === true || openTip(k[i])) return true
+      return false
+    }
 
     // 1: the date of a note is in its row, on the mouse; "Gotovo" in the same place on the check; the words do not move.
     function test_1_the_date_and_done_are_in_the_row_and_the_words_do_not_move() {
@@ -202,7 +208,9 @@ Item {
       rows.forEach(function(r, i) {
         var text = findByName(r, "jotText"), when = findByName(r, "jotWhen"), done = findByName(r, "jotDone")
         verify(when && done, "datum i „Gotovo” su u retku " + i)
-        var before = [text.x, text.y, text.width, text.height, text.truncated, text.lineCount]
+        // From 1.74.0 a small card gives the date its room (the words are shorter) only while the mouse is on it; so no width here.
+        var before = [text.x, text.y, text.height, text.truncated, text.lineCount]
+        var wide = text.width
         compare(when.opacity, 0, "bez miša nema datuma")
         mouseMove(r, 40, 10); mouseMove(r, 43, 11)
         wait(450)
@@ -210,7 +218,7 @@ Item {
         compare(when.opacity, 1, "datum na retku")
         compare(done.opacity, 0)
         verify(when.x >= text.x + (text.truncated ? text.width : text.contentWidth) - 1, "datum ne leži na riječima")
-        compare([text.x, text.y, text.width, text.height, text.truncated, text.lineCount].join(), before.join(), "riječi se ne miču")
+        compare([text.x, text.y, text.height, text.truncated, text.lineCount].join(), before.join(), "riječi se ne miču")
         var tick = findByName(r, "jotTick")
         var p = tick.mapToItem(r, tick.width / 2, tick.height / 2)
         mouseMove(r, p.x - 3, p.y); mouseMove(r, p.x, p.y)
@@ -219,8 +227,9 @@ Item {
         compare(done.opacity, 1, "na kvačici piše Gotovo")
         compare(when.opacity, 0, "a datum se gasi")
         compare(done.x + done.width, when.x + when.width, "isti desni rub"); compare(done.y, when.y)
-        compare([text.x, text.y, text.width, text.height, text.truncated, text.lineCount].join(), before.join(), "riječi se ne miču ni na kvačici")
-        verify(!tick.bubble, "kvačica nema oblačić “Gotovo”")
+        compare([text.x, text.y, text.height, text.truncated, text.lineCount].join(), before.join(), "riječi se ne miču ni na kvačici")
+        verify(!openTip(tick), "kvačica nema oblačić “Gotovo”")
+        if (r.big) compare(text.width, wide, "riječi velike kartice ne mijenjaju širinu")
         mouseMove(s.view, s.view.width - 2, s.view.height - 2)
       })
       gone(s)

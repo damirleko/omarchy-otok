@@ -274,44 +274,91 @@ Item {
     Hair { objectName: "partRule"; visible: !parent.first; x: view.pad; y: Style.space(9); width: parent.width - 2 * x }
     Column { id: body; x: view.pad + Style.space(2); y: Style.space(10); width: parent.width - 2 * x; topPadding: Style.space(11); bottomPadding: Style.space(10) }
   }
-  // One quick note, a card with a soft yellow tone (1.73.0): two lines in a card of 60 while there are one or two notes, one line
-  // in a card of 38 from three. While the mouse is on the card, when it was written is in it (dim), and "Gotovo" in its place while
-  // the mouse is on the check: no bubble, and the words never move, for the place of both is kept. A note that does not fit has a
-  // bubble with all its words.
+  // The ring of a note: an empty ring in the yellow of the notes (dim), a check in it and the full color while the mouse is on it.
+  // Its place to click is 28 x 28 whatever the ring is.
+  component JotTick: Item {
+    id: tick
+    objectName: "jotTick"
+    readonly property bool hovered: tickMouse.containsMouse
+    signal clicked()
+    width: Style.space(28); height: Style.space(28)
+    Accessible.name: "Gotovo"  // only the name for the reader of the screen; the word is drawn in the card
+    Rectangle {
+      id: jotRing
+      objectName: "jotRing"
+      anchors.centerIn: parent
+      width: Style.space(22); height: width; radius: width / 2
+      color: "transparent"
+      border.width: Style.space(2.5)
+      border.color: Util.alpha(view.signInk.jot, tick.hovered ? 1 : 0.62)
+      Behavior on border.color { ColorAnimation { duration: Style.duration(120) } }
+      Plain {
+        id: jotCheck
+        objectName: "jotCheck"
+        anchors.centerIn: parent
+        elide: Text.ElideNone
+        font.pixelSize: Style.font.body
+        color: view.signInk.jot
+        opacity: tick.hovered ? 1 : 0
+        Behavior on opacity { NumberAnimation { duration: Style.duration(120) } }
+        text: "\u{F012C}"
+      }
+    }
+    MouseArea { id: tickMouse; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: tick.clicked() }
+  }
+  // One quick note as a card like the cards of the limits (1.74.0). The newest is the big card (202 x 126, the yellow of the notes,
+  // bold words in up to four lines, the ring below); the others are small (38, gray, the ring where the ring of a limit is, one
+  // line). While the mouse is on a card, when it was written is in it (dim), and "Gotovo" in its place while the mouse is on the
+  // ring; a small card gives that room to the date only then, so its words are never short for nothing. A note that does not
+  // fit (measured at the whole width, so the date alone does not count) has a bubble with all its words.
   component JotRow: Item {
     id: jotRow
     property var note: null
+    property bool big: false
     objectName: "jotRow"
-    readonly property bool roomy: view.jotCount <= 2
     width: parent ? parent.width : 0
-    height: Style.space(roomy ? 60 : 38)
+    height: Style.space(big ? 126 : 38)
     z: jotAim.hovered ? 20 : 0  // its bubble over the cards under it
     readonly property string said: jotRow.note ? view.jotWhen(jotRow.note.at) : ""
-    readonly property real keep: Math.max(whenText.implicitWidth, doneText.implicitWidth) + Style.space(8)  // the room of the date, always kept
+    readonly property real dateRoom: Math.max(whenText.implicitWidth, doneText.implicitWidth) + Style.space(8)
+    readonly property real textX: big ? Style.space(12) : Style.space(47)
+    readonly property real textFull: width - textX - Style.space(big ? 12 : 11)  // the room of the words with no date
     HoverHandler { id: jotAim }
     Rectangle {
       id: jotTile
       objectName: "jotTile"
       anchors.fill: parent
-      radius: Style.space(14)
-      color: Util.alpha(Commons.Color.warning, 0.09)
+      radius: Style.space(jotRow.big ? 16 : 14)
+      color: jotRow.big ? Util.alpha(Commons.Color.warning, 0.11) : Util.alpha(Commons.Color.popups.text, 0.07)
       border.width: 1
-      border.color: Util.alpha(Commons.Color.warning, 0.26)
+      border.color: jotRow.big ? Util.alpha(Commons.Color.warning, 0.36) : Util.alpha(Commons.Color.popups.text, 0.12)
     }
-    Small {
+    Plain {
       id: jotText
       objectName: "jotText"
-      x: Style.space(12)
-      anchors.verticalCenter: parent.verticalCenter
-      width: parent.width - x - tickChip.width - Style.space(14) - jotRow.keep
-      wrapMode: Text.Wrap
-      maximumLineCount: jotRow.roomy ? 2 : 1
+      x: jotRow.textX
+      y: jotRow.big ? Style.space(11) : (parent.height - height) / 2
+      width: jotRow.big ? jotRow.textFull : jotRow.textFull - (jotAim.hovered ? jotRow.dateRoom : 0)
+      font.pixelSize: Style.font.body
+      font.bold: jotRow.big
+      wrapMode: jotRow.big ? Text.Wrap : Text.NoWrap
+      maximumLineCount: jotRow.big ? 4 : 1
       text: jotRow.note ? jotRow.note.text : ""
+    }
+    // The same words at the whole width, not drawn: they say whether the card needs its bubble.
+    Plain {
+      id: jotMeasure
+      visible: false
+      width: jotRow.textFull
+      font: jotText.font
+      wrapMode: jotText.wrapMode
+      maximumLineCount: jotText.maximumLineCount
+      text: jotText.text
     }
     Small {
       id: whenText
       objectName: "jotWhen"
-      anchors { right: tickChip.left; rightMargin: Style.space(4); verticalCenter: parent.verticalCenter }
+      anchors { right: parent.right; rightMargin: Style.space(jotRow.big ? 12 : 11); verticalCenter: tickChip.verticalCenter }
       elide: Text.ElideNone
       color: view.soft
       opacity: jotAim.hovered && !tickChip.hovered ? 1 : 0
@@ -321,7 +368,7 @@ Item {
     Small {
       id: doneText
       objectName: "jotDone"
-      anchors { right: tickChip.left; rightMargin: Style.space(4); verticalCenter: parent.verticalCenter }
+      anchors { right: parent.right; rightMargin: Style.space(jotRow.big ? 12 : 11); verticalCenter: tickChip.verticalCenter }
       elide: Text.ElideNone
       color: view.signInk.done
       opacity: tickChip.hovered ? 1 : 0
@@ -329,20 +376,13 @@ Item {
       text: "Gotovo"
     }
     // Its words are said by the bubble of the overview (jotTip), under the area of the notes, so no note is covered.
-    readonly property bool wide: jotAim.hovered && jotText.truncated
+    readonly property bool wide: jotAim.hovered && jotMeasure.truncated
     onWideChanged: view.jotHot = wide ? jotRow : (view.jotHot === jotRow ? null : view.jotHot)
     Component.onDestruction: if (view.jotHot === jotRow) view.jotHot = null
-    // The check alone, no circle; its place to click is as big as it was.
-    Chip {
+    JotTick {
       id: tickChip
-      objectName: "jotTick"
-      anchors { right: parent.right; rightMargin: Style.space(6); verticalCenter: parent.verticalCenter }
-      glyph: "\u{F012C}"
-      color: "transparent"
-      border.width: 0
-      ink: hovered ? Commons.Color.popups.text : view.soft
-      tip: "Gotovo"  // only the name for the reader of the screen; the word is drawn in the card
-      bubble: false
+      x: jotRow.big ? Style.space(9) : Style.space(10)
+      y: jotRow.big ? parent.height - height - Style.space(8) : (parent.height - height) / 2
       onClicked: if (jotRow.note) view.otok.tick(jotRow.note)
     }
   }
@@ -1037,19 +1077,35 @@ Item {
         }
       }
       Item { width: 1; height: Style.space(4) }
+      // The area of the notes is as high as the limits: the newest note is the big card (the whole width when it is alone), the
+      // others are small cards beside it; the fourth of them comes with the wheel, the big one stays.
       Item {
         id: jotArea
         objectName: "jotArea"
         width: parent.width
         height: Style.space(126)
-        ScrollList {
-          id: jotList
-          objectName: "jotList"
-          fixed: Style.space(126)
-          gap: Style.space(6)
-          fades: false
-          model: (view.otok.jots || []).slice(0, view.notesMost)
-          row: JotRow { required property var modelData; note: modelData }
+        Repeater {
+          model: view.jotCount > 0 ? 1 : 0
+          JotRow {
+            big: true
+            note: (view.otok.jots || [])[0] || null
+            width: view.jotCount > 1 ? Style.space(202) : jotArea.width
+          }
+        }
+        Item {
+          x: Style.space(210)
+          width: parent.width - x
+          height: Style.space(126)
+          visible: view.jotCount > 1
+          ScrollList {
+            id: jotList
+            objectName: "jotList"
+            fixed: Style.space(126)
+            gap: Style.space(6)
+            fades: false
+            model: (view.otok.jots || []).slice(1, view.notesMost)
+            row: JotRow { required property var modelData; note: modelData }
+          }
         }
       }
     }
