@@ -118,7 +118,7 @@ Item {
     }
   }
   Component { id: notesComp; Notes {} }
-  Component { id: ringComp; LimitRing { otok: mockOtokComp.createObject(root, {}); modelData: ({ pct: 40 }); caption: "5 h"; marks: true } }
+  Component { id: ringComp; LimitRing { otok: mockOtokComp.createObject(root, {}); modelData: ({ pct: 40 }) } }
   Component { id: overviewComp; Overview { width: 900; rows: []; fresh: ({}); more: 0; live: false } }
 
   TestCase {
@@ -441,6 +441,11 @@ Item {
     for (var k = 0; k < n; k++) prs.push({ url: "https://github.com/o/r/pull/" + (k + 1), repo: "r", text: "PR " + k, kind: "pr" })
     return prs
   }
+  // What the notes show: the area is 126 high whatever is beside it, the field above it stays, and so does the number of cards.
+  function notesOf(view) {
+    var area = findByName(view, "jotArea"), field = findByName(view, "jotInput")
+    return { area: area ? area.height : -1, fieldY: field ? field.mapToItem(view, 0, 0).y : -1, cards: findAllByName(view, "jotRow").length }
+  }
   function jotList(n) {
     var jots = []
     for (var i = 0; i < n; i++) jots.push({ id: "n" + i, text: "bilješka " + i, at: "2025-12-13 22:40" })
@@ -465,7 +470,8 @@ Item {
       var b = overviewComp.createObject(root, { otok: early, rows: work(2) })
       wait(150)
       compare(a.prShown, b.prShown, "PR-ovi nakon otvaranja")
-      compare(a.notesShown, b.notesShown)
+      compare(notesOf(a).area, 126)
+      compare(notesOf(a).cards, notesOf(b).cards, "isti broj bilješki")
       verify(a.prShown >= a.prMost)
       a.destroy(); b.destroy(); late.destroy(); early.destroy()
     }
@@ -508,7 +514,8 @@ Item {
       var b = overviewComp.createObject(root, { otok: early, rows: work(2) })
       wait(150)
       compare(a.prShown, b.prShown, "PR-ovi uračunati nakon tipkanja")
-      compare(a.notesShown, b.notesShown)
+      compare(notesOf(a).area, 126)
+      compare(notesOf(a).cards, notesOf(b).cards, "isti broj bilješki")
       verify(a.prsCounted)
       a.destroy(); b.destroy(); late.destroy(); early.destroy()
     }
@@ -612,14 +619,17 @@ Item {
       var view = overviewComp.createObject(root, { otok: otok, rows: work(0) })
       wait(150)
       verify(view.settled, "ustaljeno i bez PR-ova")
-      var rowsShown = view.tlRows, notes = view.notesShown
-      var seen = [notes]
+      var rowsShown = view.tlRows, notes = notesOf(view)
+      compare(notes.area, 126)
+      verify(notes.fieldY > 0 && notes.cards > 0, "polje i kartice postoje: " + JSON.stringify(notes))
       for (var k = 0; k < 4; k++) {
         view.rows = work(k % 2 ? 0 : 3)
         wait(120)
-        seen.push(view.notesShown)
+        var now = notesOf(view)
+        compare(now.area, 126, "područje bilješki ne skače")
+        compare(now.cards, notes.cards, "broj bilješki ne skače")
+        compare(now.fieldY, notes.fieldY, "polje bilješke stoji")
       }
-      seen.forEach(function(n) { compare(n, notes, "broj bilješki ne skače") })
       // PRs that come later are counted once, if nothing is typed.
       otok.openPrs = prList(9)
       wait(150)
@@ -658,32 +668,16 @@ Item {
       bgr.destroy(); view.destroy(); otok.destroy()
     }
 
-    function test_the_percent_stands_in_the_middle_of_the_ring_and_the_small_card_is_as_it_was() {
+    function test_the_percent_stands_in_the_middle_of_the_ring() {
       var bgr = Qt.createQmlObject('import QtQuick; Rectangle { z: -5; color: "#101418"; anchors.fill: parent }', root, "bg")
-      var plain = ringComp.createObject(root, { x: 20, y: 20 })
-      var optical = ringComp.createObject(root, { x: 120, y: 20, optical: true })
+      var ringItem = ringComp.createObject(root, { x: 20, y: 20, size: Style.space(28) })
       wait(50)
-      compare(findByName(plain, "limitRingPct").anchors.verticalCenterOffset, 0, "mala kartica: bez pomaka")
-      var img = grabImage(root), bg = img.pixel(3, 3)
-      var ring = findByName(optical, "limitRingPct"), gauge = ring.parent
-      var g = gauge.mapToItem(root, 0, 0), cx = g.x + gauge.width / 2, cy = g.y + gauge.height / 2
+      var img = grabImage(root)
+      var g = ringItem.mapToItem(root, 0, 0), cx = g.x + ringItem.width / 2, cy = g.y + ringItem.height / 2
       var around = img.pixel(Math.round(cx), Math.round(cy - 12))  // the face of the ring
       var ink = inkRows(img, cx - 9, cy - 8, cx + 9, cy + 8, around)
       verify(Math.abs(ink.mid - cy) <= 1, "znamenke " + ink.mid + " središte " + cy)
-      var pg = findByName(plain, "limitRingPct").parent.mapToItem(root, 0, 0)
-      var pc = pg.y + gauge.height / 2
-      var was = inkRows(img, pg.x + gauge.width / 2 - 9, pc - 8, pg.x + gauge.width / 2 + 9, pc + 8, img.pixel(Math.round(pg.x + gauge.width / 2), Math.round(pc - 12)))
-      verify(Math.abs(was.mid - pc) > 1, "kartica ostaje kakva je bila (znamenke više od 1 px iznad sredine)")
-      // The overview asks for it, the small card does not.
-      var accounts = [{ provider: "claude", accountId: "a", account: "a", active: true, group: "Claude", short: "5h", rowLabel: "5 h", pct: 10, stale: false, main: true }]
-      var otok = mockOtokComp.createObject(root, { limits: accounts })
-      var view = overviewComp.createObject(root, { otok: otok })
-      wait(50)
-      var rings = findAllByName(view, "limitRing")
-      compare(rings.length, 1)
-      verify(rings.every(function(r) { return r.optical }), "veliki pregled")
-      view.destroy(); otok.destroy()
-      bgr.destroy(); plain.destroy(); optical.destroy()
+      bgr.destroy(); ringItem.destroy()
     }
 
     // 6. A row that lacks a few pixels is let in; with all of them in view nothing fades.
@@ -719,18 +713,18 @@ Item {
       view.destroy(); otok.destroy()
     }
 
-    // 7. A note: one line, the check without a circle, the date in the row (1.71.0; till then in a bubble).
+    // 7. A note: one line (from three notes, 1.73.0; fewer are roomier), the check without a circle, the date in the row (1.71.0; till then in a bubble).
     function test_a_note_is_one_line_with_a_bare_check_and_the_date_in_the_row() {
-      var jots = [{ id: "a", text: "kratko", at: "2025-12-13 22:40" }, { id: "b", text: "vrlo dugačka bilješka ".repeat(12), at: "2025-12-12 18:10" }]
+      var jots = [{ id: "a", text: "kratko", at: "2025-12-13 22:40" }, { id: "b", text: "vrlo dugačka bilješka ".repeat(12), at: "2025-12-12 18:10" }, { id: "c", text: "treća", at: "2025-12-13 20:00" }]
       var otok = mockOtokComp.createObject(root, { jots: jots })
       otok.dayStart = new Date(2025, 11, 13).getTime()
       var view = overviewComp.createObject(root, { otok: otok })
       wait(50)
       var rows = findAllByName(view, "jotRow")
-      compare(rows.length, 2)
+      compare(rows.length, 3)
       rows.forEach(function(r) {
         compare(findByName(r, "jotText").lineCount, 1, "jedan redak")
-        verify(r.height <= Style.space(30))
+        compare(r.height, Style.space(38))
         verify(!findAllByName(r, "entryText").length)
       })
       var tick = findByName(rows[0], "jotTick")
@@ -869,39 +863,35 @@ Item {
       verify(!view.aligned)
       view.destroy(); otok.destroy()
     }
-    // 1.69.1, point 2: the words under a ring are short ("Claude/GPT" was cut to "Claude/…"); the name of the group stays,
-    // the whole name of the limit is in the tip; two limits of one group differ; the small card is as it was.
-    function test_a_ring_has_a_short_caption_and_the_whole_name_is_in_the_tip() {
+    // 1.69.1, point 2 (1.73.0: the cards have no words under the ring, the bubble of the card has them): the name of the group
+    // stays, each limit of it is told by its own label, and two limits of one group never read the same.
+    function test_a_limit_of_a_group_is_told_by_its_label_in_the_bubble_and_two_never_read_the_same() {
       var lim = function(group, short, row, name, main) { return { provider: main ? "claude" : "agy", accountId: "a", account: "a", active: true, group: group, short: short, rowLabel: row, name: name, pct: 20, stale: false, main: main } }
+      var card = function(view, name) { return findAllByName(view, "limitCard").filter(function(c) { return c.group.name === name })[0] }
       var one = [lim("Claude", "5h", "5 h", "Claude 5 sati", true), lim("Claude", "tj", "Tj.", "Claude tjedni", true), lim("Claude Fable", "tj", "Fable", "Claude Fable tjedni", true),
         lim("Claude Google", "tj", "Claude/GPT", "Claude Google tjedni", false)]
       var otok = mockOtokComp.createObject(root, { limits: one })
       var view = overviewComp.createObject(root, { otok: otok })
       wait(60)
-      var rings = findAllByName(view, "limitRing")
-      compare(rings.map(function(r) { return r.caption }), ["5 h", "Tj.", "Fable", "Tj."])
-      compare(rings[3].fullName, "Claude Google tjedni")
-      verify(rings[3].tipFull.indexOf("Claude Google tjedni") === 0, "puni naziv u oblačiću")
-      compare(rings[0].fullName, "", "kratka oznaka je cijela: nema što dodati")
-      compare(findAllByName(view, "accountName").map(function(n) { return n.text }).slice(-1)[0], "Google")
+      verify(card(view, "Google"), "ime skupine ostaje")
+      compare(card(view, "Google").tipText.split("\n").length, 1)
+      verify(card(view, "Google").tipText.indexOf("Claude/GPT") === 0, "i jedini tjedni limit nosi svoje ime")
       view.destroy(); otok.destroy()
       // Two limits of one group that would read the same.
       var two = one.slice(0, 2).concat([lim("Claude Google", "tj", "Claude/GPT", "Claude Google tjedni", false), lim("Claude Google", "tj", "Gemini Pro", "Gemini Pro tjedni", false)])
       otok = mockOtokComp.createObject(root, { limits: two })
       view = overviewComp.createObject(root, { otok: otok })
       wait(60)
-      rings = findAllByName(view, "limitRing")
-      var caps = rings.map(function(r) { return r.caption })
-      compare(caps.slice(2), ["Claude", "Gemini"])
-      verify(caps.every(function(c) { return c.length <= 6 }))
+      var words = card(view, "Google").tipText.split("\n").map(function(t) { return t.split("  ")[0] })
+      compare(words, ["Claude/GPT", "Gemini Pro"])
       view.destroy(); otok.destroy()
-      // The same first word: told apart by the number.
-      var three = [lim("Claude", "5h", "5 h", "x", true), lim("Claude Google", "tj", "Claude/GPT", "a", false), lim("Claude Google", "tj", "Claude/Opus", "b", false)]
+      // The same first word: still told apart.
+      var three = [lim("Claude", "5h", "5 h", "x", true), lim("Claude Google", "tj", "Claude/GPT", "a", false), lim("Claude Google", "tj", "Claude/GPT", "b", false)]
       otok = mockOtokComp.createObject(root, { limits: three })
       view = overviewComp.createObject(root, { otok: otok })
       wait(60)
-      caps = findAllByName(view, "limitRing").map(function(r) { return r.caption })
-      verify(caps[1] !== caps[2], "dva limita iste skupine se razlikuju: " + caps)
+      words = card(view, "Google").tipText.split("\n").map(function(t) { return t.split("  ")[0] })
+      verify(words[0] !== words[1], "dva limita iste skupine se razlikuju: " + words)
       view.destroy(); otok.destroy()
     }
     function tallRight(extra) {
@@ -967,7 +957,7 @@ Item {
       var otok = mockOtokComp.createObject(root, tallRight({ openPrs: prList(12), limits: accountList() }))
       var view = overviewComp.createObject(root, { otok: otok, rows: work(2) })
       wait(300)
-      var prs = view.prShown, line = view.tlExtra, notes = view.notesShown, gap = view.leftGapH
+      var prs = view.prShown, line = view.tlExtra, notes = notesOf(view), gap = view.leftGapH
       verify(prs > view.prMost, "ima viška: " + prs)
       var jobs = otok.doneToday, jots = otok.jots
       otok.openPrs = prList(2); otok.doneToday = jobs.slice(0, 3); otok.jots = jots.slice(0, 1)
@@ -976,7 +966,10 @@ Item {
       wait(300)
       compare(view.prShown, prs, "PR-ovi se vrate")
       compare(view.tlExtra, line, "crta dana se vrati")
-      compare(view.notesShown, notes, "bilješke se vrate")
+      var back = notesOf(view)
+      compare(back.area, 126, "područje bilješki je isto")
+      compare(back.cards, notes.cards, "bilješke se vrate")
+      compare(back.fieldY, notes.fieldY, "polje bilješke stoji")
       verify(Math.abs(view.leftGapH - gap) < 1.5, "razmak " + view.leftGapH + " umjesto " + gap)
       var t = tops(view)
       compare(t.jot, t.lim)

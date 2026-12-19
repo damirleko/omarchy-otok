@@ -159,41 +159,51 @@ Item {
       svc.destroy()
     }
 
-    // 1.69.0: the overview draws the limits as rings (LimitRing.qml), so the mark and the words on the mouse are the ring's.
-    function test_06_the_overview_marks_the_ring_and_says_it_on_the_mouse() {
+    // 1.73.0: the overview draws the active Claude as a big card (LimitCard.qml) with a bar for Week and one for 5h, so the mark and the
+    // words on the mouse are the bar's. The extra limit (Fable) is a word in the head of the card and has no forecast.
+    function meters(view) { return findAllByName(view, "limitMeter").filter(function(m) { return m.visible }).sort(function(a, b) { return a.mapToItem(view, 0, 0).y - b.mapToItem(view, 0, 0).y }) }
+    function test_06_the_overview_marks_the_bar_and_says_it_on_the_mouse() {
       var svc = loadRealService()
       var f = five().forecast, w = week().forecast
       svc.takeNews({ limits: [five({ pct: 62, forecast: f }), week({ forecast: w, pct: 63 }),
         { key: "limit:claude:Fable Weekly", provider: "claude", group: "Claude Fable", short: "tj", rowLabel: "Fable", pct: 10, active: true, stale: false, resets: "pon" }], prs: [], open: [], events: [] })
       var view = overviewComp.createObject(root, { otok: svc })
       wait(50)
-      var rings = findAllByName(view, "limitRing")
-      compare(rings.length, 3)
-      var marks = findAllByName(view, "limitRuns").filter(function(m) { return m.visible })
-      compare(marks.length, 2, "samo prsteni s procjenom")
+      var bars = meters(view)
+      compare(bars.length, 2, "Week i 5h; Fable nije traka")
+      var marks = findAllByName(view, "meterRuns").filter(function(m) { return m.visible })
+      compare(marks.length, 2, "samo trake s procjenom")
       compare(marks[0].text, "\u25B2")
-      compare(rings[0].tipText, "Nestaje oko 15:40 · obnova 17:00")
-      compare(rings[1].tipText, "Nestaje oko sub · obnova pon 21:00")
-      verify(!rings[2].runs)
-      verify(rings[2].tipText.indexOf("Nestaje") < 0)
-      var tip = findByName(rings[0], "limitRingTip")
+      compare(bars[0].short, "tj")
+      compare(bars[1].short, "5h")
+      compare(bars[0].tipText, "Nestaje oko sub · obnova pon 21:00")
+      compare(bars[1].tipText, "Nestaje oko 15:40 · obnova 17:00")
+      var fable = findByName(view, "cardFable")
+      verify(fable && fable.visible && fable.text.indexOf("Fable") === 0, "Fable je riječ u glavi kartice")
+      verify(fable.text.indexOf("\u25B2") < 0 && fable.text.indexOf("Nestaje") < 0, "Fable nema procjenu")
+      var tip = findByName(bars[1], "meterTip")
       verify(tip && !tip.visible, "riječi tek na miš")
       // postotak je i dalje tu
-      compare(rings[0].shown, 38)
-      compare(svc.percent(rings[0].shown).replace(/\s/g, " "), "38 %")
+      compare(bars[1].shown, 38)
+      compare(bars[1].pctText.replace(/\s/g, " "), "38 %")
       view.destroy(); svc.destroy()
     }
 
-    function test_07_every_ring_fits_in_the_right_column() {
+    function test_07_every_bar_fits_in_the_card_and_the_card_in_the_right_column() {
       var svc = loadRealService()
       svc.takeNews({ limits: [five(), week()], prs: [], open: [], events: [] })
       var view = overviewComp.createObject(root, { otok: svc })
       wait(50)
-      var box = findByName(view, "ringsFlow")
-      findAllByName(view, "limitRing").forEach(function(r) {
-        var at = r.mapToItem(box, 0, 0).x
-        verify(at >= -0.5 && at + r.width <= box.width + 0.5, "prsten stane u stupac: " + at + " " + r.width + " " + box.width)
-        verify(!findByName(r, "limitRuns").visible || findByName(r, "limitRuns").text !== "", "znak ima oblik")
+      var card = findByName(view, "limitCard"), area = findByName(view, "limitsArea")
+      verify(card && area)
+      var at = card.mapToItem(area, 0, 0).x
+      verify(at >= -0.5 && at + card.width <= area.width + 0.5, "kartica stane u područje: " + at + " " + card.width + " " + area.width)
+      meters(view).forEach(function(m) {
+        var x = m.mapToItem(card, 0, 0).x
+        verify(x >= -0.5 && x + m.width <= card.width + 0.5, "traka stane u karticu: " + x + " " + m.width + " " + card.width)
+        var mark = findByName(m, "meterRuns"), time = findByName(m, "meterTime"), label = findByName(m, "meterLabel")
+        verify(!mark.visible || mark.text !== "", "znak ima oblik")
+        verify(label.x + label.width <= time.mapToItem(m, 0, 0).x + 0.5, "natpis ne prekriva vrijeme")
       })
       verify(view.factsWidth >= view.leftMin && view.factsWidth <= view.leftMost)
       view.destroy(); svc.destroy()
@@ -205,11 +215,11 @@ Item {
       svc.limitsMode = "used"
       var view = overviewComp.createObject(root, { otok: svc })
       wait(50)
-      var ring = findByName(view, "limitRing")
-      compare(ring.shown, 62)
-      compare(svc.percent(ring.shown).replace(/\s/g, " "), "62 %")
-      verify(findByName(ring, "limitRuns").visible, "znak ostaje i u prikazu potrošeno")
-      compare(String(ring.tone), String(svc.limitTint(ring.rest)), "boja je po ostatku, ne po prikazu")
+      var bar = meters(view)[0]
+      compare(bar.shown, 62)
+      compare(bar.pctText.replace(/\s/g, " "), "62 %")
+      verify(findByName(bar, "meterRuns").visible, "znak ostaje i u prikazu potrošeno")
+      compare(String(bar.tone), String(svc.limitTint(bar.rest)), "boja je po ostatku, ne po prikazu")
       view.destroy(); svc.destroy()
     }
   }

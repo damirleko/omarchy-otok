@@ -598,14 +598,16 @@ Item {
       view.destroy(); otok.destroy()
     }
 
-    // 11: the tip of the last ring of the limits is inside the overview.
-    function test_11_the_tip_of_the_last_ring_stays_inside_the_overview() {
+    // 11: the tip of the last small card of the limits is inside the overview (1.73.0: the card has the bubble, not the ring).
+    function test_11_the_tip_of_the_last_card_stays_inside_the_overview() {
       var s = setup({ limits: eightRings() }, []); wait(60)
-      var rings = findAllByName(s.view, "limitRing"), last = rings[rings.length - 1]
-      var spot = last.mapToItem(s.view, last.width / 2, last.size / 2)
+      var cards = findAllByName(s.view, "limitCard").filter(function(c) { return !c.big })
+      cards.sort(function(a, b) { return a.mapToItem(s.view, 0, 0).x - b.mapToItem(s.view, 0, 0).x })
+      var last = cards[cards.length - 1]
+      var spot = last.mapToItem(s.view, last.width - 6, last.height / 2)
       mouseMove(s.view, spot.x - 5, spot.y); mouseMove(s.view, spot.x, spot.y); wait(200)
-      var tip = findByName(last, "limitRingTip"), p = tip.mapToItem(s.view, 0, 0)
-      verify(tip.open, "miš je na prstenu")
+      var tip = findByName(last, "limitCardTip"), p = tip.mapToItem(s.view, 0, 0)
+      verify(tip.open, "miš je na kartici")
       verify(p.x >= 0 && p.x + tip.width <= s.view.width, "oblačić " + Math.round(p.x) + " do " + Math.round(p.x + tip.width) + " od " + s.view.width)
       mouseMove(s.view, 5, 790); wait(100)
       gone(s)

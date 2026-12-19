@@ -284,8 +284,8 @@ Item {
       otok.destroy()
     }
 
-    // 1.69.0: the limits are rings; the other (non-Claude) ones stand in the same row when they fit and are folded into
-    // "+N" (as before) only when they do not. The first part checks the row, the rest the fold with many accounts.
+    // 1.73.0: the limits are cards (the active Claude is the big one); the other ones are small cards beside it while there is room
+    // (3, or 6 without the big one) and are folded into "+N" only when there is not. The first part checks the cards, the rest the fold.
     function test_2_limits_collapse_and_expand_and_no_claude_case() {
       var limits = makeLimits().concat([
         { group: "Claude Google", short: "5h", pct: 85, stale: false, resets: "1 h" }
@@ -296,12 +296,12 @@ Item {
 
       compare(view.mainLimits.length, 3)
       compare(view.otherLimits.length, 3)
-      compare(view.otherLimitNames, "Gemini · Google")
-      compare(view.otherMinRest, 15)
+      compare(view.otherLimitNames, "", "malo drugih stane uz veliku karticu")
+      compare(view.otherMinRest, -1)
       verify(!view.moreLimits)
-      verify(view.othersInline, "malo drugih prstenova stane u isti red")
       verify(!findByName(view, "moreLimitsRow").visible)
-      compare(findAllByName(view, "limitRing").length, 6, "svaki limit je prsten u istom redu")
+      compare(findAllByName(view, "limitCard").length, 3, "velika i dvije male")
+      compare(findAllByName(view, "limitRing").length, 2, "svaka mala kartica ima jedan prsten")
       view.destroy()
 
       // Many accounts do not fit in one row: the others fold into the row "+N" and open on a click, as before
@@ -312,7 +312,8 @@ Item {
       otok.limits = many
       view = overviewComp.createObject(root, { otok: otok })
       wait(20)
-      verify(!view.othersInline, "mnogo računa ne stane")
+      compare(findAllByName(view, "limitCard").length, 4, "velika i tri male, ostalo je iza retka")
+      compare(view.restMinis.length, 6)
       verify(!view.moreLimits)
 
       var moreRow = findByName(view, "moreLimitsRow")
@@ -338,13 +339,15 @@ Item {
       verify(!otherCol.visible)
       compare(view.implicitHeight, heightCollapsed)
 
-      // All other limits stale -> otherMinRest is -1 (shows count instead of %)
+      // All the folded limits stale -> otherMinRest is -1 (shows count instead of %)
       otok.limits = [
         { group: "Claude", short: "5h", pct: 10, stale: false },
+        { group: "A", short: "5h", pct: 20, stale: false }, { group: "B", short: "5h", pct: 20, stale: false }, { group: "C", short: "5h", pct: 20, stale: false },
         { group: "Gemini", short: "5h", pct: 20, stale: true },
         { group: "Claude Google", short: "7d", pct: 30, stale: true }
       ]
       wait(10)
+      compare(view.restMinis.length, 2)
       compare(view.otherMinRest, -1)
 
       // No Claude limits -> otherLimits shown directly, no collapsed row
@@ -573,8 +576,8 @@ Item {
       wait(0)
     }
 
-    // 1.69.0: a limit is a ring (its own Beat, "limitBeat" in LimitRing); the bars (LimitBar) remain only for the other
-    // accounts folded into "+N" and opened on a click. The Beat stops when it is not seen; no hidden or duplicate limit.
+    // 1.73.0: a limit has its own Beat ("limitBeat": in the bar of the big card and in the ring of a small one); the bars (LimitBar)
+    // remain only for the other accounts folded into "+N" and opened on a click. The Beat stops when it is not seen; no hidden or duplicate limit.
     function test_4_beat_stops_when_hidden_and_no_hidden_or_duplicate_limit_bars() {
       var prevReduce = Style.reduceMotion
       Style.reduceMotion = false
@@ -588,50 +591,47 @@ Item {
       var view = overviewComp.createObject(root, { otok: otok })
       wait(30)
 
-      // Both fit in the row: two rings, no bar, only the Gemini ring beats
+      // Both fit beside each other: two cards, no bar, only the Gemini ring beats
       var otherCol = findByName(view, "otherLimitsCol")
       var otherRep = findByName(otherCol, "otherLimitsRepeater")
       verify(otherCol && otherRep)
-      verify(view.othersInline)
       compare(otherRep.count, 0)
       compare(findAllByName(view, "limitBar").length, 0)
-      var rings = findAllByName(view, "limitRing")
-      compare(rings.length, 2)
-      var beats = findAllByName(view, "limitBeat")
+      compare(findAllByName(view, "limitCard").length, 2)
+      var beats = findAllByName(view, "limitBeat").filter(function(b) { return b.parent.visible })  // a bar without its limit is hidden
       compare(beats.length, 2)
-      var gemini = rings.filter(function(r) { return r.modelData.group === "Gemini" })[0]
+      var gemini = findAllByName(view, "limitRing")[0]
+      var card = findAllByName(view, "limitCard").filter(function(c) { return !c.big })[0]
       var geminiBeat = findByName(gemini, "limitBeat")
       verify(geminiBeat.beating)
       tryVerify(function() { return geminiBeat.value > 0 }, 500)
       compare(beats.filter(function(b) { return b.beating }).length, 1, "samo 3 % lupa")
 
       // Not on the screen -> the Beat stops and its value goes back to 0
-      gemini.onScreen = false
+      card.onScreen = false
       wait(20)
       verify(!geminiBeat.beating)
       compare(geminiBeat.value, 0)
-      gemini.onScreen = true
+      card.onScreen = true
       wait(20)
       verify(geminiBeat.beating)
 
       // Many accounts do not fit: the others fold; collapsed there is no bar, expanded one bar for each of them
-      var many = [{ group: "Claude", short: "5h", pct: 10, stale: false, resets: "3 h" },
-                  { group: "Gemini", short: "5h", pct: 97, stale: false, resets: "1 h" }]
-      ;["Codex", "Cursor", "Mistral", "Grok", "Copilot", "Llama", "Qwen", "Kimi"].forEach(function(n) {
-        many.push({ group: n, short: "5h", pct: 40, stale: false, resets: "1 h" })
-      })
+      var many = [{ group: "Claude", short: "5h", pct: 10, stale: false, resets: "3 h" }]
+      ;["Codex", "Cursor", "Mistral"].forEach(function(n) { many.push({ group: n, short: "5h", pct: 40, stale: false, resets: "1 h" }) })
+      many.push({ group: "Gemini", short: "5h", pct: 97, stale: false, resets: "1 h" })
+      ;["Grok", "Copilot", "Llama", "Qwen", "Kimi"].forEach(function(n) { many.push({ group: n, short: "5h", pct: 40, stale: false, resets: "1 h" }) })
       otok.limits = many
       wait(30)
-      verify(!view.othersInline)
       verify(!view.moreLimits)
       compare(otherRep.count, 0)
       compare(findAllByName(view, "limitBar").length, 0)
-      compare(findAllByName(view, "limitRing").length, 1, "samo Claude")
+      compare(findAllByName(view, "limitRing").length, 3, "tri male kartice uz Claude")
       view.moreLimits = true
       wait(30)
-      compare(otherRep.count, 9)
+      compare(otherRep.count, 6)
       var otherBars = findAllByName(otherCol, "limitBar")
-      compare(otherBars.length, 9)
+      compare(otherBars.length, 6)
       var geminiBar = otherBars.filter(function(b) { return findByName(b, "limitBeat").beating })[0]
       verify(geminiBar !== undefined && geminiBar.visible)
       var barBeat = findByName(geminiBar, "limitBeat")
@@ -650,7 +650,7 @@ Item {
       compare(otherRep.count, 0)
       compare(findAllByName(otherCol, "limitBar").length, 0)
 
-      // When mainLimits.length === 0 (even with moreLimits === true): the others are rings, no bar, no duplicates
+      // When mainLimits.length === 0 (even with moreLimits === true): the others are small cards, no bar, no duplicates
       view.moreLimits = true
       otok.limits = [
         { group: "Gemini", short: "5h", pct: 97, stale: false, resets: "1 h" },
@@ -978,13 +978,13 @@ Item {
       var view = overviewComp.createObject(root, { otok: otok })
       wait(20)
       verify(findByName(view, "jotPart").visible)  // always there, also with nothing in it
-      var shown = findAllByName(view, "jotRow").filter(function(r) { return r.visible })
-      // 1.69.0: three always; the 4th and 5th only when the left side is shorter than the right one (counted once, when it
-      // opens), never making the card taller. There is no "jotMore" holder any more, the rows are one repeater.
+      var shown = findAllByName(view, "jotRow")
+      // 1.73.0: up to five notes in an area as high as the limits (three are in view, the 4th and 5th come with the wheel); the
+      // number of them never makes the card taller. There is no "jotMore" holder, the rows are one repeater.
       verify(!findByName(view, "jotMore"))
-      verify(view.notesShown >= 3 && view.notesShown <= 5)
-      compare(shown.length, Math.min(view.notesShown, otok.jots.length))
-      // A taller right side (Amp orbs, runner and many limits) leaves room: the 4th and 5th come, in order, and tick off like the others.
+      compare(shown.length, otok.jots.length)
+      compare(findByName(view, "jotArea").height, 126)
+      // Five notes, a taller right side (Amp orbs, runner and many limits): all five are rows, in order, and tick off like the others.
       var five = otok.jots.concat([{ id: "2025-11-29 09:05 peta", text: "peta", at: "2025-11-29 09:05" }])
       var amp = function(n, exec) { return { key: "amp:t" + n, app: "amp", chat: "t" + n, exec: exec, name: "Amp", avatar: "", text: "x", since: 1765642000000 } }
       var accounts = []
@@ -995,17 +995,17 @@ Item {
         ampOrbs: [amp(1, "orb")], ampRunner: [amp(2, "runner"), amp(3, "runner")] })
       var tall = overviewComp.createObject(root, { otok: roomy })
       wait(50)
-      compare(tall.notesShown, 5)
-      compare(findAllByName(tall, "jotRow").filter(function(r) { return r.visible }).length, 5)
+      compare(findAllByName(tall, "jotRow").length, 5)
+      compare(findByName(tall, "jotArea").height, 126)
       findAllByName(tall, "jotTick")[4].clicked()
       compare(roomy.ticked, ["2025-11-29 09:05 peta"])
-      // The count is fixed once the PRs have been seen: more of them later do not move the field of the note.
+      // The PRs that come later do not move the field of the note.
+      var fieldY = findByName(tall, "jotField").mapToItem(tall, 0, 0).y
       roomy.openPrs = [{ url: "https://github.com/org/repo/pull/1", text: "PR 1", kind: "prdone", draft: false }]
       wait(50)
-      var fixed = tall.notesShown
       roomy.openPrs = roomy.openPrs.concat([{ url: "https://github.com/org/repo/pull/2", text: "PR 2", kind: "pr", draft: false }])
       wait(50)
-      compare(tall.notesShown, fixed)
+      compare(findByName(tall, "jotField").mapToItem(tall, 0, 0).y, fieldY)
       tall.destroy(); roomy.destroy()
       compare(view.jotWhen("2025-12-13 22:40"), "danas 22:40")
       compare(view.jotWhen("2025-12-12 18:10"), "jučer 18:10")
@@ -1170,34 +1170,35 @@ Item {
       var view = overviewComp.createObject(root, { otok: otok })
       wait(20)
 
-      // 1.69.0: rings in one row, a group for each account: Claude Max (3 rings), Claude Pro (paused, 2 muted rings) and
-      // Gemini (it fits in the same row, so it has no "+N" row)
-      var groups = findAllByName(view, "ringGroup")
-      compare(groups.length, 3)
-      var names = findAllByName(view, "accountName")
-      compare(names.map(function(n) { return n.text }), ["Claude Max", "Claude Pro", "Gemini"])
-      verify(view.othersInline)
+      // 1.73.0: Claude Max is the big card (Week and 5h, Fable beside its name), Claude Pro (paused) and Gemini small cards beside it
+      var cards = findAllByName(view, "limitCard")
+      compare(cards.length, 3)
+      var big = cards.filter(function(c) { return c.big })[0]
+      var small = cards.filter(function(c) { return !c.big }).sort(function(a, b) { return a.mapToItem(view, 0, 0).y - b.mapToItem(view, 0, 0).y })
+      compare(findByName(big, "cardName").text, "Claude Max")
+      compare(small.map(function(c) { return findByName(c, "miniName").text }), ["Claude Pro", "Gemini"])
       verify(!findByName(view, "moreLimitsRow").visible)
-      var pausedIcons = findAllByName(view, "accountPausedIcon")
-      compare(pausedIcons.filter(function(p) { return p.visible }).length, 1, "samo Pro je pauziran")
+      verify(findByName(big, "cardPause") && !findByName(big, "cardPause").visible, "Max nije pauziran")
+      verify(small[0].muted && !small[1].muted, "samo Pro je pauziran")
+      compare(small[0].tipText.split("\n").length, 2)
+      verify(small[0].tipText.split("\n").every(function(t) { return t.indexOf("Pauzirano") > 0 }))
 
-      // Max: 5 h is blocked/muted, Tj. is locked red (0 % left), Fable is 44 % left
-      var rings = findAllByName(groups[0], "limitRing")
-      compare(rings.length, 3)
-      verify(rings[0].blocked && rings[0].muted)
-      verify(rings[1].locked)
-      verify(findByName(rings[1], "limitLock").visible)
-      compare(rings[1].shown, 0)
-      compare(rings[2].shown, 44)
-      verify(!rings[2].locked)
-      var pro = findAllByName(groups[1], "limitRing")
-      compare(pro.length, 2)
-      verify(pro.every(function(r) { return r.muted && r.tipText === "Pauzirano" }))
-      // The inline Gemini ring shows 56 % left in Ostalo mode
-      var gemini = findAllByName(groups[2], "limitRing")[0]
+      // Max: 5h is blocked/muted, Week is locked red (0 % left), Fable is 44 % left
+      var meters = findAllByName(big, "limitMeter").sort(function(a, b) { return a.y - b.y })
+      compare(meters.length, 2)
+      compare(findByName(meters[0], "meterLabel").text, "Week")
+      compare(findByName(meters[1], "meterLabel").text, "5h")
+      verify(meters[1].blocked && meters[1].muted)
+      verify(meters[0].locked)
+      verify(findByName(meters[0], "meterLock").visible)
+      compare(meters[0].shown, 0)
+      verify(!meters[1].locked)
+      var fable = findByName(big, "cardFable")
+      verify(fable.visible && fable.text.indexOf("44") >= 0)
+      var gemini = findByName(small[1], "limitRing")
       compare(gemini.shown, 56)
 
-      // Click round swap toggle button -> switches to Potrošeno mode, rotates 180°, keeps urgent color on locked Tj.
+      // Click round swap toggle button -> switches to Potrošeno mode, rotates 180°, keeps urgent color on locked Week
       var toggle = findByName(view, "limitsModeToggle")
       var swapIcon = findByName(view, "limitsSwapIcon")
       verify(toggle && swapIcon)
@@ -1207,12 +1208,12 @@ Item {
       wait(20)
       verify(otok.limitsUsed)
       compare(toggle.tip, "Prikaz: potrošeno")
-      compare(rings[1].shown, 100)
-      compare(rings[2].shown, 56)
+      compare(meters[0].shown, 100)
+      verify(fable.text.indexOf("56") >= 0)
       compare(gemini.shown, 44)
       // Color stays urgent because actual remaining is 0 %
-      verify(rings[1].locked)
-      compare(String(findByName(rings[1], "limitLock").color), String(otok.ink(Commons.Color.urgent)))
+      verify(meters[0].locked)
+      compare(String(findByName(meters[0], "meterLock").color), String(otok.ink(Commons.Color.urgent)))
 
       // Real Service.qml limitsMode + toggleLimitsMode
       var svc = loadRealService()

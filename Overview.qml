@@ -10,7 +10,8 @@ import "Activities.js" as AC
 // Overview card (1.70.0): on top, over both sides, a card for each thing that goes on (the recording, the music, the agents
 // that work, the reminders); under them, on the left, who asks, the open pull requests and the quick notes; on the right
 // Amp's places (only while Amp works), one line of the day (jobs done and notifications, newest first, with the agents
-// that have no card) and the limits as rings. Both sides are as wide. The quick icons are in the foot. A part with nothing
+// that have no card) and the limits as widgets (1.73.0: a big card for the active Claude, small ones for the rest; the notes are
+// cards too, in an area as high). Both sides are as wide. The quick icons are in the foot. A part with nothing
 // in it is not shown.
 Item {
   id: view
@@ -50,7 +51,18 @@ Item {
   // A long list shows this many rows and scrolls the rest in the same place, with no "Još" row
   // (Damir, 14.12.2026.; the row went 15.12.2026.).
   readonly property int prMost: 5
-  readonly property int notesMost: 3  // quick notes; with room to spare two more (see settle)
+  readonly property int notesMost: 5  // quick notes in their area; the fourth and the fifth come with the wheel
+  // A note that was not there before (new, or one given back) comes first in the list; one that comes at the end (the file gives the fifth back after a tick) is not new: the list goes to its top so it is seen. The
+  // same notes read again, or one ticked off, leave a scrolled list where it is.
+  property var jotIds: []  // the ids of the last reading; a plain value, not a binding, so it still has the old ones in the handler
+  function jotsRead() {
+    var now = (otok.jots || []).map(function(n) { return n.id }), had = jotIds
+    jotIds = now
+    var firstKnown = now.findIndex(function(id) { return had.indexOf(id) >= 0 })
+    if (firstKnown < 0 ? now.length > 0 : firstKnown > 0) jotList.contentY = 0  // an unknown one ahead of the known ones: it is new, at the top
+  }
+  Connections { target: view.otok; function onJotsChanged() { view.jotsRead() } }
+  readonly property int jotCount: (otok.jots || []).length
   // The notifications of today in groups (Notes.qml); none, or no notes at all in a test, is no part.
   // Without the repeats of what the island follows (Service.isEcho), once it knows what that is.
   readonly property var noteList: otok.notes && otok.hideEchoes ? otok.notes.history.filter(function(n) { return !otok.isEcho(n) }) : null
@@ -80,17 +92,29 @@ Item {
     return groups
   }
   property bool moreLimits: false
-  readonly property string otherLimitNames: {
-    var names = []
+  // The cards (1.73.0): the active Claude is the big one, every other account and group of limits a small one. The small cards past
+  // the room of the area (3 beside the big one, 6 in two columns without it) wait behind the open row, as bars.
+  readonly property var noGroup: ({ name: "", info: "", limits: [] })
+  function cardGroup(g) { return { name: g.accountFull || g.account || "Claude", info: accountTip(g), limits: g.limits } }
+  readonly property var bigRaw: mainLimitGroups.find(function(g) { return g.active }) || null
+  readonly property var bigGroup: bigRaw ? cardGroup(bigRaw) : null
+  readonly property var miniGroups: {
+    var out = mainLimitGroups.filter(function(g) { return g !== bigRaw }).map(cardGroup), at = {}
     otherLimits.forEach(function(l) {
-      var g = String(l.group || "").replace("Claude Google", "Google")
-      if (g && names.indexOf(g) < 0) names.push(g)
+      var name = String(l.group || "").replace("Claude Google", "Google")
+      if (at[name] === undefined) { at[name] = out.length; out.push({ name: name, info: "", limits: [] }) }
+      out[at[name]].limits.push(l)
     })
-    return names.join(" · ")
+    return out
   }
+  readonly property int miniRoom: bigGroup ? 3 : 6
+  readonly property var shownMinis: miniGroups.slice(0, miniRoom)
+  readonly property var restMinis: miniGroups.slice(miniRoom)
+  readonly property var restLimits: restMinis.reduce(function(all, g) { return all.concat(g.limits) }, [])
+  readonly property string otherLimitNames: restMinis.map(function(g) { return g.name }).join(" · ")
   readonly property int otherMinRest: {
     var min = -1
-    otherLimits.forEach(function(l) {
+    restLimits.forEach(function(l) {
       if (l.stale === true) return
       var r = view.otok.limitLeft(l)
       if (min < 0 || r < min) min = r
@@ -106,28 +130,6 @@ Item {
     if (l.rowLabel) return l.rowLabel
     if (l.group === "Claude Fable") return "Fable"
     return l.short === "5h" ? "5 h" : "Tj."
-  }
-  // The words under a ring (1.69.1): short, so the name of a group is whole under the ring of it ("Claude/GPT" was cut to
-  // "Claude/…"): the label as it is when it is short, else 5 h or Tj.; two limits of a group that would read the same
-  // are told apart by the first word of their label (the whole name is in the tip on the mouse, see LimitRing).
-  function ringBase(l) {
-    var own = limitRowLabel(l)
-    return own.length <= 5 ? own : l.short === "5h" ? "5 h" : "Tj."
-  }
-  function ringsOf(group) {
-    return group.map(function(l, i) {
-      var caption = ringCaption(group, i)
-      return Object.assign({}, l, { ringCaption: caption, ringFull: caption !== limitRowLabel(l) ? l.name || "" : "" })
-    })
-  }
-  function ringCaption(group, at) {
-    var l = group[at], base = ringBase(l)
-    var same = group.filter(function(o) { return ringBase(o) === base })
-    if (same.length < 2) return base
-    var first = function(o) { return limitRowLabel(o).split(/[\s\/·-]+/)[0].slice(0, 6) }
-    var word = first(l)
-    if (same.filter(function(o) { return first(o) === word }).length < 2) return word
-    return base + " " + (group.slice(0, at).filter(function(o) { return ringBase(o) === base }).length + 1)
   }
   function accountTip(g) {
     var parts = []
@@ -272,20 +274,40 @@ Item {
     Hair { objectName: "partRule"; visible: !parent.first; x: view.pad; y: Style.space(9); width: parent.width - 2 * x }
     Column { id: body; x: view.pad + Style.space(2); y: Style.space(10); width: parent.width - 2 * x; topPadding: Style.space(11); bottomPadding: Style.space(10) }
   }
-  // One quick note: one line, its words and a check that ticks it off. While the mouse is on the row, when it was written
-  // is in the row (dim), and "Gotovo" in its place while the mouse is on the check: no bubble, and the words never move, for the
-  // place of both is kept. A note that does not fit has a bubble with all its words.
+  // One quick note, a card with a soft yellow tone (1.73.0): two lines in a card of 60 while there are one or two notes, one line
+  // in a card of 38 from three. While the mouse is on the card, when it was written is in it (dim), and "Gotovo" in its place while
+  // the mouse is on the check: no bubble, and the words never move, for the place of both is kept. A note that does not fit has a
+  // bubble with all its words.
   component JotRow: Item {
     id: jotRow
     property var note: null
     objectName: "jotRow"
+    readonly property bool roomy: view.jotCount <= 2
     width: parent ? parent.width : 0
-    height: Style.space(28)
-    z: jotAim.hovered ? 20 : 0  // its bubble over the rows under it
+    height: Style.space(roomy ? 60 : 38)
+    z: jotAim.hovered ? 20 : 0  // its bubble over the cards under it
     readonly property string said: jotRow.note ? view.jotWhen(jotRow.note.at) : ""
     readonly property real keep: Math.max(whenText.implicitWidth, doneText.implicitWidth) + Style.space(8)  // the room of the date, always kept
     HoverHandler { id: jotAim }
-    Small { id: jotText; objectName: "jotText"; anchors.verticalCenter: parent.verticalCenter; width: parent.width - tickChip.width - Style.space(10) - jotRow.keep; text: jotRow.note ? jotRow.note.text : "" }
+    Rectangle {
+      id: jotTile
+      objectName: "jotTile"
+      anchors.fill: parent
+      radius: Style.space(14)
+      color: Util.alpha(Commons.Color.warning, 0.09)
+      border.width: 1
+      border.color: Util.alpha(Commons.Color.warning, 0.26)
+    }
+    Small {
+      id: jotText
+      objectName: "jotText"
+      x: Style.space(12)
+      anchors.verticalCenter: parent.verticalCenter
+      width: parent.width - x - tickChip.width - Style.space(14) - jotRow.keep
+      wrapMode: Text.Wrap
+      maximumLineCount: jotRow.roomy ? 2 : 1
+      text: jotRow.note ? jotRow.note.text : ""
+    }
     Small {
       id: whenText
       objectName: "jotWhen"
@@ -306,7 +328,7 @@ Item {
       Behavior on opacity { NumberAnimation { duration: Style.duration(120) } }
       text: "Gotovo"
     }
-    // Its words are said by the bubble of the overview (jotTip), under the last note, so no note is covered and no rule runs through it.
+    // Its words are said by the bubble of the overview (jotTip), under the area of the notes, so no note is covered.
     readonly property bool wide: jotAim.hovered && jotText.truncated
     onWideChanged: view.jotHot = wide ? jotRow : (view.jotHot === jotRow ? null : view.jotHot)
     Component.onDestruction: if (view.jotHot === jotRow) view.jotHot = null
@@ -314,12 +336,12 @@ Item {
     Chip {
       id: tickChip
       objectName: "jotTick"
-      anchors { right: parent.right; verticalCenter: parent.verticalCenter }
+      anchors { right: parent.right; rightMargin: Style.space(6); verticalCenter: parent.verticalCenter }
       glyph: "\u{F012C}"
       color: "transparent"
       border.width: 0
       ink: hovered ? Commons.Color.popups.text : view.soft
-      tip: "Gotovo"  // only the name for the reader of the screen; the word is drawn in the row
+      tip: "Gotovo"  // only the name for the reader of the screen; the word is drawn in the card
       bubble: false
       onClicked: if (jotRow.note) view.otok.tick(jotRow.note)
     }
@@ -670,6 +692,9 @@ Item {
     property Component row: null
     property int rows: 5
     property int keep: 0
+    property real fixed: 0  // a height of its own, whatever the rows are (the notes: the area is as high as the limits)
+    property real gap: 0  // between the rows
+    property bool fades: true  // the notes show a whole row at the bottom, the track says there is more
     property int grow: 0  // with fewer than 3 rows the list may grow to this many rows, or the open one would not show
     readonly property real out: Style.space(6)  // the rows' hover reaches this far past both sides, so the clip leaves it
     x: -out
@@ -693,7 +718,7 @@ Item {
       h = Math.max(h, keep * first)
       return grow > 0 && n < 3 ? Math.max(h, Math.min(contentHeight, grow * first)) : h
     }
-    height: heightOf(rows)
+    height: fixed > 0 ? fixed : heightOf(rows)
     contentHeight: col.implicitHeight
     // Clipped only while there is more under the wheel: with all rows in view the tips of their buttons are whole.
     clip: most > 0
@@ -751,7 +776,7 @@ Item {
         if (e.accepted) { list.contentY = next; list.wheeled() }
       }
     }
-    Column { id: col; x: list.out; width: list.width - 2 * list.out; Repeater { model: list.model; delegate: list.row } }
+    Column { id: col; x: list.out; width: list.width - 2 * list.out; spacing: list.gap; Repeater { model: list.model; delegate: list.row } }
     // A thin track on the right says how much more there is and where in it the list stands.
     Rectangle {
       objectName: "listTrack"
@@ -769,7 +794,7 @@ Item {
         color: Util.alpha(Commons.Color.popups.text, 0.35)
       }
     }
-    layer.enabled: list.more  // the bottom fades while there is more
+    layer.enabled: list.more && list.fades  // the bottom fades while there is more
     layer.effect: BottomFade { fade: Style.space(18) }
   }
 
@@ -965,50 +990,67 @@ Item {
       id: jotPart
       first: !prsPart.visible
       objectName: "jotPart"
-      Head { sign: "\u{F03EB}"; tint: view.signInk.jot; text: "Zapiši" }
-      Field {
-        id: jotField
-        objectName: "jotField"
-        lit: view.otok.typingKey === "jot"
-        TextInput {
-          id: jotInput
-          objectName: "jotInput"
-          anchors { fill: parent; leftMargin: Style.space(12); rightMargin: Style.space(12) }
-          verticalAlignment: TextInput.AlignVCenter
-          font.family: Style.font.family
-          font.pixelSize: Style.font.bodySmall
-          color: Commons.Color.popups.text
-          selectionColor: Util.alpha(Commons.Color.accent, 0.4)
-          clip: true
-          maximumLength: 500
-          readonly property bool mine: view.otok.typingKey === "jot"
-          // Focus comes with the keyboard the island takes for typing.
-          // Given up (Esc, or 30 s without a key): the words go, as in the field of an answer.
-          onMineChanged: if (mine) forceActiveFocus(); else { focus = false; view.blank() }
-          onTextChanged: {
-            if (mine) view.otok.typed = text
-            if (text === "" && view.offered && !view.blanking) { view.offered = false; view.otok.jotDrop() }  // Damir emptied the words that came back
-          }
-          Keys.onReturnPressed: view.keep(text)
-          Keys.onEnterPressed: view.keep(text)
-          // Esc gives up the words first; in an empty field it closes the island.
-          Keys.onEscapePressed: view.otok.leaveField(text)
-          Plain {
-            anchors.verticalCenter: parent.verticalCenter
-            visible: jotInput.text === ""
+      // The pen and the field in one row of 26; the notes are cards in an area as high as the limits, whatever their number.
+      Item {
+        width: parent.width
+        height: Style.space(26)
+        Head { width: Style.space(24); sign: "\u{F03EB}"; tint: view.signInk.jot; text: "Zapiši" }
+        Field {
+          id: jotField
+          objectName: "jotField"
+          x: Style.space(28)
+          width: parent.width - x
+          height: Style.space(26)
+          lit: view.otok.typingKey === "jot"
+          TextInput {
+            id: jotInput
+            objectName: "jotInput"
+            anchors { fill: parent; leftMargin: Style.space(12); rightMargin: Style.space(12) }
+            verticalAlignment: TextInput.AlignVCenter
+            font.family: Style.font.family
             font.pixelSize: Style.font.bodySmall
-            color: view.soft
-            text: "Ideja ili zadatak, Enter sprema"
+            color: Commons.Color.popups.text
+            selectionColor: Util.alpha(Commons.Color.accent, 0.4)
+            clip: true
+            maximumLength: 500
+            readonly property bool mine: view.otok.typingKey === "jot"
+            // Focus comes with the keyboard the island takes for typing.
+            // Given up (Esc, or 30 s without a key): the words go, as in the field of an answer.
+            onMineChanged: if (mine) forceActiveFocus(); else { focus = false; view.blank() }
+            onTextChanged: {
+              if (mine) view.otok.typed = text
+              if (text === "" && view.offered && !view.blanking) { view.offered = false; view.otok.jotDrop() }  // Damir emptied the words that came back
+            }
+            Keys.onReturnPressed: view.keep(text)
+            Keys.onEnterPressed: view.keep(text)
+            // Esc gives up the words first; in an empty field it closes the island.
+            Keys.onEscapePressed: view.otok.leaveField(text)
+            Plain {
+              anchors.verticalCenter: parent.verticalCenter
+              visible: jotInput.text === ""
+              font.pixelSize: Style.font.bodySmall
+              color: view.soft
+              text: "Ideja ili zadatak, Enter sprema"
+            }
           }
+          MouseArea { anchors.fill: parent; visible: !jotInput.mine; cursorShape: Qt.IBeamCursor; onClicked: view.otok.startJot() }
         }
-        MouseArea { anchors.fill: parent; visible: !jotInput.mine; cursorShape: Qt.IBeamCursor; onClicked: view.otok.startJot() }
       }
       Item { width: 1; height: Style.space(4) }
-      Repeater {
-        id: jotRepeater
-        objectName: "jotRepeater"
-        model: (view.otok.jots || []).slice(0, view.notesShown)
-        JotRow { required property var modelData; note: modelData }
+      Item {
+        id: jotArea
+        objectName: "jotArea"
+        width: parent.width
+        height: Style.space(126)
+        ScrollList {
+          id: jotList
+          objectName: "jotList"
+          fixed: Style.space(126)
+          gap: Style.space(6)
+          fades: false
+          model: (view.otok.jots || []).slice(0, view.notesMost)
+          row: JotRow { required property var modelData; note: modelData }
+        }
       }
     }
   }
@@ -1032,37 +1074,6 @@ Item {
   property bool fontLate: false
   function fontCame() { if (still) fontLate = true; else Qt.callLater(measureLeft) }
 
-  // The limits as rings (1.69.0): one row, the rings of an account together with its name under them. What is not
-  // Claude's is in the row too while it fits; else it waits behind "+N", as before. Claude's are always there.
-  readonly property real ringSlot: Style.space(47)
-  readonly property real ringGap: Style.space(16)
-  readonly property real plainPad: Style.space(6)  // what is not Claude's has no dot before its name
-  readonly property real ringsAvail: factsWidth - 2 * (pad + Style.space(2))
-  // `plainFont.height` is read so the widths are counted again when the font is there.
-  function groupWidth(g) { void plainFont.height; return Math.max(g.limits.length * ringSlot, plainFont.advanceWidth(g.label) + (g.dot ? Style.space(22) : plainPad)) }
-  function groupsWidth(list) {
-    var w = 0
-    list.forEach(function(g) { w += groupWidth(g) })
-    return w + Math.max(0, list.length - 1) * ringGap
-  }
-  readonly property var claudeGroups: mainLimitGroups.map(function(g) {
-    return { label: g.accountFull || g.account || "Claude", dot: true, active: g.active && !g.paused, paused: g.paused, tip: accountTip(g), limits: g.limits }
-  })
-  readonly property var otherGroups: {
-    var out = [], at = {}
-    otherLimits.forEach(function(l) {
-      var name = String(l.group || "").replace("Claude Google", "Google")
-      if (at[name] === undefined) { at[name] = out.length; out.push({ label: name, dot: false, active: true, paused: false, tip: "", limits: [] }) }
-      out[at[name]].limits.push(l)
-    })
-    return out
-  }
-  readonly property bool othersInline: mainLimits.length === 0 || (otherGroups.length > 0 && groupsWidth(claudeGroups.concat(otherGroups)) <= ringsAvail)
-  readonly property var ringGroups: mainLimits.length === 0 ? otherGroups : othersInline ? claudeGroups.concat(otherGroups) : claudeGroups
-  readonly property real ringSpacing: {
-    var w = groupsWidth(ringGroups) - Math.max(0, ringGroups.length - 1) * ringGap
-    return ringGroups.length > 1 && w + (ringGroups.length - 1) * ringGap <= ringsAvail ? (ringsAvail - w) / (ringGroups.length - 1) : ringGap
-  }
   readonly property real factsWidth: leftWidth
   property var seenHere: ({})  // PRs right-clicked as seen while it is open
 
@@ -1091,8 +1102,8 @@ Item {
   function jobById(id) { return otok.doneToday.find(function(j) { return jobId(j) === id }) || null }
   function groupById(id) { return noteGroups.find(function(g) { return "note:" + g.key === id }) || null }
 
-  // What the left side shows in the room the right one leaves (1.69.0): the open PRs past the fifth, then the 4th and
-  // 5th note. Counted when it opens, and kept while it is open, so the field of a note does not run away under the
+  // What the left side shows in the room the right one leaves (1.69.0): the open PRs past the fifth (the notes have an area of their
+  // own since 1.73.0). Counted when it opens, and kept while it is open, so the field of a note does not run away under the
   // fingers: counted again only until two counts agree (the PRs come a moment after it opens) and nothing is typed.
   // 1.69.1: the bottom parts (Zapiši, Limiti) begin at the same height, the height of the higher top part (music, asks,
   // PRs; Amp, the line of the day). The PRs past the fifth and the rows of the line past the eighth fill what the lower
@@ -1100,14 +1111,12 @@ Item {
   // count (the music, an agent) may only take rows away (late), never add: the window does not grow for rows and the
   // side that is taller than the other is never cut.
   property int prShown: prMost
-  property int notesShown: notesMost
   property int tlExtra: 0
   property real leftGapH: 0
   property real rightGapH: 0
   // What the settled count gave: a later count may give less (no room), never more, and gives it back when the room returns.
   property int prCap: 0
   property int tlCap: 0
-  property int notesCap: 0
   property bool settled: false
   property bool prsCounted: false  // the PRs have been seen by a settled count; those that come later are counted once
   readonly property bool typingNote: otok.typingKey === "jot"
@@ -1125,9 +1134,8 @@ Item {
   // side does not yet have them then. Settled when a second count gives the same; `late` is a count after that.
   function count(late) {
     var n = otok.openPrs.length, first = prsList.firstHeight()
-    var jots = (otok.jots || []).length, one = jotRepeater.count > 0 && jotRepeater.itemAt(0) ? jotRepeater.itemAt(0).height : Style.space(36)
-    var prs = prMost, notes = notesMost, line = 0, leftBase = 0, rightBase = 0, lineHad = 0, common = 0, leftTop = 0, rightTop = 0, top = 0, extra = 0
-    var spare = facts.implicitHeight - people.implicitHeight + (notesShown - notesMost) * one + (n > prMost ? (prShown - prMost) * first : 0)
+    var prs = prMost, line = 0, leftBase = 0, rightBase = 0, lineHad = 0, common = 0, leftTop = 0, rightTop = 0, top = 0, extra = 0
+    var spare = facts.implicitHeight - people.implicitHeight + (n > prMost ? (prShown - prMost) * first : 0)
     if (aligned) {
       // Tops without the rows that are over, and the common height of the bottoms.
       leftBase = people.implicitHeight - jotPart.implicitHeight - leftGapH - (n > prMost ? (prShown - prMost) * first : 0)
@@ -1140,7 +1148,6 @@ Item {
       leftTop = leftBase + (prs - prMost) * (n > prMost ? first : 0)
       rightTop = rightBase + tlList.heightOf(tlRows + line) - tlList.heightOf(tlRows)
       top = Math.max(leftTop, rightTop)
-      spare = limitsPart.implicitHeight - jotPart.implicitHeight + (notesShown - notesMost) * one
       if (Math.abs(top - leftTop - leftGapH) > 0.5) leftGapH = Math.max(0, top - leftTop)
       if (Math.abs(top - rightTop - rightGapH) > 0.5) rightGapH = Math.max(0, top - rightTop)
     } else {
@@ -1153,18 +1160,15 @@ Item {
       }
       if (late) prs = Math.min(prs, prCap)
     }
-    while (notes < 5 && jots > notes && spare >= one) { notes++; spare -= one }
-    if (late) notes = Math.min(notes, notesCap)
-    var same = prs === prShown && notes === notesShown && line === tlExtra
+    var same = prs === prShown && line === tlExtra
     prShown = prs
-    notesShown = notes
     tlExtra = line
     return same
   }
   function settle() {
     if (settled || typingNote) return
     settled = count(false)
-    if (settled) { prCap = prShown; tlCap = tlExtra; notesCap = notesShown }
+    if (settled) { prCap = prShown; tlCap = tlExtra }
     if (settled && otok.openPrs.length > 0) prsCounted = true
   }
   function settleLater() { if (!settled) Qt.callLater(settle) }
@@ -1195,6 +1199,7 @@ Item {
     trimLater()  // what came while typing: the gaps follow now
   }
   Component.onCompleted: {
+    jotIds = (otok.jots || []).map(function(n) { return n.id })
     musicOld = !!otok.music && otok.music.isPlaying !== true && AC.pausedOld(otok.musicPausedAt || 0, Date.now())
     acts = actsNow
     lostSeen = (otok.jotLost || []).length
@@ -1318,87 +1323,55 @@ Item {
           }
         }
       }
+      Item { width: 1; height: Style.space(4) }
+      // The area of the cards is as high as that of the notes, whatever is in it: the big card beside up to three small ones, or
+      // up to six small ones in two columns.
+      Item {
+        id: limitsArea
+        objectName: "limitsArea"
+        width: parent.width
+        height: Style.space(126)
+        Repeater {
+          model: view.bigGroup ? 1 : 0
+          LimitCard {
+            otok: view.otok
+            big: true
+            group: view.bigGroup || view.noGroup
+            within: view
+            width: Style.space(202)
+            onScreen: view.visible
+          }
+        }
+        Grid {
+          id: miniGrid
+          x: view.bigGroup ? Style.space(210) : 0
+          width: parent.width - x
+          columns: view.bigGroup ? 1 : 2
+          rowSpacing: Style.space(6)
+          columnSpacing: Style.space(6)
+          Repeater {
+            model: view.shownMinis.length
+            LimitCard {
+              required property int index
+              otok: view.otok
+              group: view.shownMinis[index] || view.noGroup
+              within: view
+              width: (miniGrid.width - (miniGrid.columns - 1) * miniGrid.columnSpacing) / miniGrid.columns
+              onScreen: view.visible
+            }
+          }
+        }
+      }
       Column {
         id: limitRows
         width: parent.width
         spacing: Style.space(8)
-        topPadding: Style.space(4)
-        Flow {
-          objectName: "ringsFlow"
-          width: parent.width
-          spacing: view.ringSpacing
-          Repeater {
-            objectName: "accountCardsRepeater"
-            model: view.ringGroups
-            Column {
-              id: grp
-              objectName: "ringGroup"
-              required property var modelData
-              width: view.groupWidth(modelData)
-              Row {
-                anchors.horizontalCenter: parent.horizontalCenter
-                Repeater {
-                  model: view.ringsOf(grp.modelData.limits)
-                  LimitRing {
-                    otok: view.otok
-                    within: view
-                    caption: modelData.ringCaption
-                    fullName: modelData.ringFull
-                    marks: true
-                    optical: true
-                    size: Style.space(42)
-                    width: view.ringSlot
-                    onScreen: view.visible
-                  }
-                }
-              }
-              Item {
-                width: parent.width
-                height: Style.space(20)
-                z: nameAim.hovered ? 20 : 0
-                Row {
-                  anchors.centerIn: parent
-                  spacing: Style.space(5)
-                  Rectangle {
-                    objectName: "accountDot"
-                    visible: grp.modelData.dot
-                    anchors.verticalCenter: parent.verticalCenter
-                    width: Style.space(7); height: width; radius: width / 2
-                    color: grp.modelData.active ? Commons.Color.accent : "transparent"
-                    border.width: grp.modelData.active ? 0 : Style.space(1.4)
-                    border.color: view.soft
-                  }
-                  Small {
-                    objectName: "accountName"
-                    anchors.verticalCenter: parent.verticalCenter
-                    elide: Text.ElideNone
-                    color: grp.modelData.paused ? view.soft : Commons.Color.popups.text
-                    text: grp.modelData.label
-                  }
-                  Small {
-                    objectName: "accountPausedIcon"
-                    visible: grp.modelData.paused
-                    anchors.verticalCenter: parent.verticalCenter
-                    elide: Text.ElideNone
-                    color: view.soft
-                    text: "\u{F03E4}"
-                  }
-                }
-                HoverHandler { id: nameAim }
-                Tip {
-                  objectName: "accountTip"
-                  open: nameAim.hovered && text !== ""
-                  anchors { bottom: parent.top; bottomMargin: Style.space(4); horizontalCenter: parent.horizontalCenter }
-                  text: grp.modelData.tip
-                }
-              }
-            }
-          }
-        }
+        topPadding: Style.space(8)
+        visible: view.restLimits.length > 0
         Item {
           id: moreLimitsRow
           objectName: "moreLimitsRow"
-          visible: view.mainLimits.length > 0 && view.otherLimits.length > 0 && !view.othersInline
+          visible: view.restLimits.length > 0
           width: parent.width
           height: moreLabel.implicitHeight + Style.space(8)
           Rectangle {
@@ -1427,7 +1400,7 @@ Item {
             objectName: "moreLimitsRest"
             anchors { right: parent.right; verticalCenter: parent.verticalCenter }
             elide: Text.ElideNone
-            text: view.otherShown >= 0 ? view.otok.percent(view.otherShown) : String(view.otherLimits.length)
+            text: view.otherShown >= 0 ? view.otok.percent(view.otherShown) : String(view.restLimits.length)
             color: view.otherMinRest >= 0 && view.otherMinRest <= 20 ? view.otok.ink(view.otok.limitTint(view.otherMinRest)) : view.soft
           }
           MouseArea {
@@ -1441,12 +1414,12 @@ Item {
         Column {
           id: otherLimitsCol
           objectName: "otherLimitsCol"
-          visible: view.mainLimits.length > 0 && view.otherLimits.length > 0 && !view.othersInline && view.moreLimits
+          visible: view.restLimits.length > 0 && view.moreLimits
           width: parent.width
           spacing: Style.space(8)
           Repeater {
             objectName: "otherLimitsRepeater"
-            model: otherLimitsCol.visible ? view.otherLimits : []
+            model: otherLimitsCol.visible ? view.restLimits : []
             LimitBar { compact: false }
           }
         }
@@ -1454,7 +1427,7 @@ Item {
     }
   }
 
-  // The whole words of a note that does not fit: one bubble for all the notes, under the last of them and inside the card; where
+  // The whole words of a note that does not fit: one bubble for all the notes, under their area and inside the card; where
   // that leaves no room (the foot), above the field. It never lies over another note, and is over every rule.
   property var jotHot: null
   Tip {
@@ -1464,20 +1437,18 @@ Item {
     text: view.jotHot && view.jotHot.note ? view.jotHot.note.text : ""
     lines: 4
     maxWidth: Math.min(Style.space(280), jotField.width)
-    // Under the last note and over the card; else above the field; else (no room for either) in the right column, level with its note and
+    // Under the area of the notes and over the card; else above the field; else (no room for either) in the right column, level with its note and
     // as far up as it must go to be all inside the card.
     readonly property bool aside: {
-      var last = view.jotHot ? jotRepeater.itemAt(jotRepeater.count - 1) : null
-      if (!last) return false
-      var below = last.mapToItem(view, 0, last.height).y + Style.space(3)
+      if (!view.jotHot) return false
+      var below = jotArea.mapToItem(view, 0, jotArea.height).y + Style.space(3)
       return below + height > view.height - foot.height && jotField.mapToItem(view, 0, 0).y - height - Style.space(3) < 0
     }
     x: !view.jotHot ? 0 : aside ? Math.min(facts.x + view.pad, view.width - view.pad - width) : jotField.mapToItem(view, 0, 0).x
     y: {
-      var last = view.jotHot ? jotRepeater.itemAt(jotRepeater.count - 1) : null
-      if (!last) return 0
+      if (!view.jotHot) return 0
       if (aside) return Math.max(0, Math.min(view.jotHot.mapToItem(view, 0, 0).y, view.height - height - Style.space(3)))
-      var below = last.mapToItem(view, 0, last.height).y + Style.space(3)
+      var below = jotArea.mapToItem(view, 0, jotArea.height).y + Style.space(3)
       return below + height <= view.height - foot.height ? below : jotField.mapToItem(view, 0, 0).y - height - Style.space(3)
     }
   }

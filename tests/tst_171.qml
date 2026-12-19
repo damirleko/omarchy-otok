@@ -195,7 +195,8 @@ Item {
     function test_1_the_date_and_done_are_in_the_row_and_the_words_do_not_move() {
       var s = setup({ jots: [{ id: "a", text: "kratko", at: "2025-12-13 22:40" }, { id: "b", text: longNote(), at: "2025-12-12 18:10" }] }, [])
       s.otok.dayStart = new Date(2025, 11, 13).getTime()
-      wait(60)
+      mouseMove(s.view, s.view.width - 2, s.view.height - 2)  // the mouse of the test before may stand where a note is now
+      wait(250)
       var rows = findAllByName(s.view, "jotRow")
       compare(rows.length, 2)
       rows.forEach(function(r, i) {
@@ -297,7 +298,10 @@ Item {
         for (var i = 0; i < n; i++) jots.push({ id: "n" + i, text: longNote(), at: "2025-12-13 22:40" })  // every one is long: whichever are shown has a bubble
         var s = setup({ jots: jots, limits: rings ? eightRings() : [], openPrs: prs ? prList(2) : [] }, [])
         wait(80)
-        var rows = findAllByName(s.view, "jotRow"), tip = findByName(s.view, "jotTip"), at = "n=" + n + " prstenovi=" + rings + " pr=" + prs + ": "
+        // From 1.73.0 the notes are in an area of 126: those past it wait for the wheel and have no mouse.
+        var area = findByName(s.view, "jotArea")
+        var rows = findAllByName(s.view, "jotRow").filter(function(r) { return r.mapToItem(area, 0, 0).y + r.height <= area.height + 1 }).sort(function(a, b) { return a.y - b.y })
+        var tip = findByName(s.view, "jotTip"), at = "n=" + n + " prstenovi=" + rings + " pr=" + prs + ": "
         mouseMove(rows[rows.length - 1], 40, 10); mouseMove(rows[rows.length - 1], 43, 11); wait(450)
         if (!tip.visible) { bad.push(at + "nema oblačića"); gone(s); continue }
         var tb = tip.mapToItem(s.view, 0, 0)

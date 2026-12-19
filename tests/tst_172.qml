@@ -557,7 +557,9 @@ Item {
     function test_3_the_overview_keeps_its_rings() {
       var s = setup({ limits: eightRings() }, [])
       wait(60)
-      verify(findAllByName(s.view, "limitRing").length >= 3, "prsteni velikog pregleda ostaju")
+      var minis = findAllByName(s.view, "limitCard").filter(function(c) { return !c.big }).length
+      verify(minis >= 2, "male kartice velikog pregleda ostaju")
+      compare(findAllByName(s.view, "limitRing").length, minis, "svaka mala kartica ima svoj prsten (1.73.0)")
       gone(s)
     }
   }
