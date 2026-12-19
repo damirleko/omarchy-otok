@@ -9,8 +9,8 @@ import "Activities.js" as AC
 
 // Overview card (1.70.0): on top, over both sides, a card for each thing that goes on (the recording, the music, the agents
 // that work, the reminders); under them, on the left, who asks, the open pull requests and the quick notes; on the right
-// Amp's places (only while Amp works), one line of the day (jobs done and notifications, newest first, with the agents
-// that have no card) and the limits as widgets (1.73.0: a big card for the active Claude, small ones for the rest; the notes are
+// Amp's places (only while Amp works), the day (1.75.0: cards of the jobs done and the notifications, newest first, with the agents
+// that have no card; the big card and a list beside it, or small cards only) and the limits as widgets (1.73.0: a big card for the active Claude, small ones for the rest; the notes are
 // cards too, in an area as high). Both sides are as wide. The quick icons are in the foot. A part with nothing
 // in it is not shown.
 Item {
@@ -50,7 +50,31 @@ Item {
   readonly property real pad: Style.space(18)
   // A long list shows this many rows and scrolls the rest in the same place, with no "Još" row
   // (Damir, 14.12.2026.; the row went 15.12.2026.).
-  readonly property int prMost: 5
+  readonly property int prMost: bandH > 0 ? 4 : 5  // cards in the area of the PRs: 4 under a row of cards (162 high), else 5 (216)
+  // The view of the PRs (1.75.0, the choice is kept by the service): "cards" is the big card and small ones, "rows" small ones only.
+  readonly property bool prsRows: otok.prsView === "rows"
+  // The view of the day (1.75.0): "cards" is the big card and small ones beside it, "rows" small ones only.
+  readonly property bool todayRows: otok.todayView === "rows"
+  readonly property real prCardH: Style.space(bandH > 0 ? 36 : 38)
+  function prDraft(p) { return p.draft === true && p.kind !== "prfail" && p.kind !== "prwait" }
+  // Which PR is the big one: Damir's first with failing checks, else Damir's first finished one that is no draft, else the first
+  // of the list, whose ever it is. Karlo's PR is never red, but it can be the big one.
+  readonly property int bigPrAt: {
+    var list = otok.openPrs || []
+    var at = list.findIndex(function(p) { return !p.author && p.kind === "prfail" })
+    if (at < 0) at = list.findIndex(function(p) { return !p.author && p.kind === "prdone" && !prDraft(p) })
+    return at >= 0 ? at : list.length > 0 ? 0 : -1
+  }
+  readonly property var bigPr: bigPrAt >= 0 ? otok.openPrs[bigPrAt] : null
+  readonly property var prsModel: prsRows ? (otok.openPrs || []) : (otok.openPrs || []).filter(function(p, i) { return i !== bigPrAt })
+  readonly property int prListN: prsModel.length
+  onPrsRowsChanged: { prsList.contentY = 0; tipOff(null); prsFade.restart(); settled = false; settleLater() }
+  onTodayRowsChanged: { tlList.contentY = 0; tipOff(null); todayFade.restart(); settled = false; settleLater() }
+  onPrMostChanged: { settled = false; settleLater() }
+  function changeView(side) {
+    if (side === "prs") otok.togglePrsView()
+    else { otok.toggleTodayView(); jobOpen = ""; tlList.contentY = 0 }
+  }
   readonly property int notesMost: 5  // quick notes in their area; the fourth and the fifth come with the wheel
   // A note that was not there before (new, or one given back) comes first in the list; one that comes at the end (the file gives the fifth back after a tick) is not new: the list goes to its top so it is seen. The
   // same notes read again, or one ticked off, leave a scrolled list where it is.
@@ -230,6 +254,12 @@ Item {
     property string shape: ""  // Amp's icon in place of the sign: "orb" or "cube"
     property var jobs: []  // the icon is the first one's
     property string iconName: ""
+    // 1.75.0: the sign of PRs and of the day is a button that changes the view of its list; a part that has no such choice leaves it off.
+    property bool button: false
+    property string buttonName: ""
+    readonly property string tipText: button ? text + " \u00B7 klik mijenja prikaz" : text
+    property bool shut: false  // clicked: the bubble stays shut until the mouse has left
+    signal clicked()
     // A part with a sign of its own has no title: the sign says what it is, and its words are in the tip and for the reader of the screen.
     readonly property bool signOnly: shape === "" && sign !== ""
     width: parent.width
@@ -249,10 +279,37 @@ Item {
       HoverHandler { id: headAim; enabled: head.signOnly }
       Tip {
         objectName: "headTip"
-        open: headAim.hovered
+        open: (headAim.hovered || headButton.containsMouse) && !head.shut
         anchors { left: parent.right; leftMargin: Style.space(4); verticalCenter: parent.verticalCenter }
-        text: head.text
+        text: head.tipText
       }
+    }
+    // The circle of the button on the mouse is 26 x 26 with its middle on the middle of the sign; the place to click is 28 x 26.
+    Rectangle {
+      objectName: "prsHeadCircle"
+      visible: head.button
+      x: signed.contentWidth / 2 - width / 2
+      y: (parent.height - height) / 2
+      width: Style.space(26); height: width; radius: width / 2
+      z: -1
+      color: Util.alpha(Commons.Color.popups.text, headButton.containsMouse ? 0.16 : 0)
+      scale: headButton.pressed ? 0.96 : 1
+      Behavior on color { ColorAnimation { duration: Style.duration(140) } }
+      Behavior on scale { NumberAnimation { duration: Style.duration(120); easing.type: Easing.OutCubic } }
+    }
+    MouseArea {
+      id: headButton
+      objectName: head.buttonName
+      enabled: head.button
+      x: signed.contentWidth / 2 - width / 2
+      width: Style.space(28); height: Style.space(26)
+      hoverEnabled: true
+      cursorShape: Qt.PointingHandCursor
+      Accessible.role: Accessible.Button
+      Accessible.name: head.tipText
+      Accessible.onPressAction: head.clicked()
+      onContainsMouseChanged: if (!containsMouse) head.shut = false
+      onClicked: { head.shut = true; head.clicked() }
     }
     AmpIcon {
       objectName: parent.iconName
@@ -268,9 +325,10 @@ Item {
   // A part of the right column, with a line over it unless it is the first.
   component Part: Item {
     property bool first: false
+    property real trim: 0  // room taken back from the bottom (the PRs: 5 more under the title, so the line over the next part stays)
     default property alias inside: body.data
     width: parent.width
-    implicitHeight: body.implicitHeight + Style.space(10)
+    implicitHeight: body.implicitHeight + Style.space(10) - trim
     Hair { objectName: "partRule"; visible: !parent.first; x: view.pad; y: Style.space(9); width: parent.width - 2 * x }
     Column { id: body; x: view.pad + Style.space(2); y: Style.space(10); width: parent.width - 2 * x; topPadding: Style.space(11); bottomPadding: Style.space(10) }
   }
@@ -386,93 +444,124 @@ Item {
       onClicked: if (jotRow.note) view.otok.tick(jotRow.note)
     }
   }
-  // One line there; it can be clicked. Supports an optional 16x16 app badge or a compact muted tag (e.g. repo).
-  component Entry: Item {
-    id: entry
-    property string head: ""
-    property real headWidth: 0
-    property string badgeImage: ""
-    property string badgeGlyph: ""
-    property string badgeCorner: ""  // a small picture in the corner of the badge (T3 on the face of Claude)
-    property string tag: ""
-    property string text
-    property string end
-    property color endColor: view.soft
-    property int lines: 2  // a list of the same rows keeps them one line high
-    property string tip: ""  // the end is then a sign, and these are its words, said while the mouse is on it
-    property int count: 0  // steps of a job: a small pill before the end, from 2
-    property bool small: false  // a step under a job: smaller words
-    property bool lit: false  // the row is open: the highlight stays
-    property real reserve: 0  // room at the right that something else draws in (a sign, a cross), always kept
-    property real badgeSize: Style.space(16)
-    property real badgeY: Style.space(3)
-    property real badgeRadius: Style.space(4)
-    property real textTop: Style.space(4)  // where the words start; a row taller than its words lowers them to the middle
-    property color headColor: view.soft
-    property bool headBold: false
-    readonly property bool hasBadge: badgeImage !== "" || badgeGlyph !== ""
-    readonly property bool hasTag: tag !== ""
-    readonly property bool hasCount: count > 1
-    readonly property real size: small ? Style.font.caption : Style.font.bodySmall
+  // The card of the upper lists (1.75.0), small (gray) or big (the color of its kind): its ground, its mouse and its bubble; what stands
+  // in it is the card's own (a PR below, the day in 1.75.0 B). The colors are the theme's, a ground and an edge that grow while the
+  // mouse is on it or its steps are open. Nothing moves and nothing grows.
+  component ListCard: Item {
+    id: card
+    property bool big: false
+    property color ink: view.signInk.prs  // the color of the kind, for the big card
+    property bool lit: false  // open: it looks as if the mouse were on it
+    property string tipWords: ""  // what its bubble says (the overview's own bubble)
+    property bool bare: false  // no card: a line of the list that only stands there (a quiet of 3 h or more)
+    property real hitHeight: -1  // the mouse is on this much of the top of it (the steps of an open job have their own); -1: all
+    readonly property bool hovered: cardMouse.containsMouse
+    readonly property bool cardTip: true
+    readonly property bool on: hovered || lit
+    default property alias content: inner.data
     signal clicked()
-    signal rightClicked()  // as on a row of the card: what it tells is seen
-    signal moved()  // the mouse moved on it
-    readonly property bool hovered: entryMouse.containsMouse
-    width: parent.width
-    height: Math.max(entryText.implicitHeight, hasBadge ? Style.space(16) : 0) + Style.space(8)
+    signal rightClicked()
+    signal moved()
     Rectangle {
-      anchors { fill: parent; leftMargin: -Style.space(6); rightMargin: -Style.space(6) }
-      radius: Style.space(9)
-      color: Util.alpha(Commons.Color.popups.text, 0.07)
-      opacity: entryMouse.containsMouse || entry.lit ? 1 : 0
-      Behavior on opacity { NumberAnimation { duration: Style.duration(160); easing.type: Easing.OutCubic } }
+      objectName: "cardGround"
+      visible: !card.bare
+      anchors.fill: parent
+      radius: Style.space(card.big ? 16 : 14)
+      color: card.big ? Util.alpha(card.ink, card.on ? 0.16 : 0.11) : Util.alpha(Commons.Color.popups.text, card.on ? 0.12 : 0.07)
+      border.width: 1
+      border.color: card.big ? Util.alpha(card.ink, card.on ? 0.50 : 0.36) : Util.alpha(Commons.Color.popups.text, card.on ? 0.20 : 0.12)
+      Behavior on color { ColorAnimation { duration: Style.duration(140) } }
+      Behavior on border.color { ColorAnimation { duration: Style.duration(140) } }
     }
-    Small { id: entryHead; width: entry.headWidth; y: entry.textTop; text: entry.head; color: entry.headColor; font.bold: entry.headBold; font.pixelSize: entry.size }
-    Item {
-      id: entryBadge
-      objectName: "entryIcon"
-      visible: entry.hasBadge
-      anchors.left: entryHead.right
-      anchors.leftMargin: entry.hasBadge ? Style.space(6) : 0
-      y: entry.badgeY
-      width: entry.hasBadge ? entry.badgeSize : 0
-      height: entry.badgeSize
-      readonly property bool pictured: entry.badgeImage !== "" && badgePic.status === Image.Ready
-      ClippingRectangle {
-        objectName: "entryIconClip"
-        anchors.fill: parent
-        visible: entryBadge.pictured
-        radius: entry.badgeRadius
-        color: "transparent"
-        Image { id: badgePic; anchors.fill: parent; source: entry.badgeImage; fillMode: Image.PreserveAspectCrop; mipmap: true }
-      }
-      Small {
-        anchors.centerIn: parent
-        visible: !entryBadge.pictured && entry.badgeGlyph !== ""
-        elide: Text.ElideNone
-        font.pixelSize: Style.font.caption
-        color: view.soft
-        text: entry.badgeGlyph
-      }
-      Image {
-        objectName: "entryCorner"
-        visible: entry.badgeCorner !== ""
-        x: parent.width - width + Style.space(2); y: parent.height - height + Style.space(2)
-        width: Style.space(9); height: width
-        source: entry.badgeCorner
-        sourceSize: Qt.size(width * 2, height * 2)
-        mipmap: true
-      }
+    // Under what stands in it, so a button in the card (a cross, a step) gets its own clicks.
+    MouseArea {
+      id: cardMouse
+      enabled: !card.bare
+      width: parent.width
+      height: card.hitHeight >= 0 ? card.hitHeight : parent.height
+      hoverEnabled: true
+      cursorShape: Qt.PointingHandCursor
+      acceptedButtons: Qt.LeftButton | Qt.RightButton
+      onPositionChanged: function(m) { if (view.mouseMoved(cardMouse, m)) card.moved() }
+      onClicked: function(e) { if (e.button === Qt.RightButton) card.rightClicked(); else card.clicked() }
     }
-    Rectangle {
-      id: entryTag
-      objectName: "entryTag"
-      visible: entry.hasTag
-      anchors.left: entry.hasBadge ? entryBadge.right : entryHead.right
-      anchors.leftMargin: entry.hasTag ? Style.space(6) : 0
-      y: entry.textTop - Style.space(1)
-      width: entry.hasTag ? Math.min(tagLabel.implicitWidth + Style.space(8), Style.space(96)) : 0
+    Item { id: inner; anchors.fill: parent }
+    onHoveredChanged: view.tipHover(card, tipWords)
+    onMoved: view.tipMove(card, tipWords)
+    onTipWordsChanged: if (view.tipRow === card && tipWords) view.tipText = tipWords
+    Component.onDestruction: view.tipOff(card)
+  }
+  // One open PR as a card (1.75.0). Small in the view of cards (the number and the repository or author under the title) and, wide,
+  // in the view of small ones (one line: the title, the tag, the number); the big one (the number, the tag, the title in up to four
+  // lines, the sign of the checks below) stands beside the small ones.
+  component PrCard: ListCard {
+    id: pc
+    required property var modelData
+    property bool wide: false  // a small card of the view of small ones: the whole width, one line
+    readonly property string author: modelData.author || ""  // empty for Damir's own
+    readonly property string kind: modelData.kind || ""
+    readonly property string number: "#" + String(modelData.url || "").split("/").pop()
+    readonly property string tag: author || view.prRepo(modelData)
+    readonly property bool draft: view.prDraft(modelData)
+    readonly property bool red: kind === "prfail" && !author && !view.seenHere[modelData.url]  // Damir's own, failing, not seen yet
+    readonly property string checks: ({ prfail: "Provjere su pale", prwait: "Provjere traju", prdone: "Provjere su prošle" })[kind] || "bez provjera"
+    readonly property string sign: draft ? "\u{F4DD}" : ({ prfail: "\u{F015A}", prwait: "\u{F0150}", prdone: "\u{F05E1}" })[kind] || "\u{F09DE}"
+    readonly property color signInk: red ? view.otok.ink(Commons.Color.urgent) : !draft && kind === "prdone" ? view.otok.ink(Commons.Color.accent) : view.soft
+    readonly property string stateText: {
+      var s = (author ? view.prRepo(modelData) + " \u00B7 " : "") + (modelData.draft === true ? "nacrt \u00B7 " : "") + checks.toLowerCase()
+      return author ? s : s.charAt(0).toUpperCase() + s.slice(1)
+    }
+    readonly property bool cut: titleMeasure.truncated
+    readonly property real titleX: big ? Style.space(12) : Style.space(41)
+    readonly property real titleW: big ? width - Style.space(24) : wide ? Math.max(0, tagBox.x - Style.space(8) - titleX) : width - titleX - Style.space(11)
+    objectName: big ? "prBig" : "prCard"
+    ink: big && red ? Commons.Color.urgent : view.signInk.prs
+    tipWords: (cut ? modelData.text + "\n" : "") + stateText
+    Accessible.name: number + " " + (modelData.text || "")
+    onClicked: view.otok.openPr(modelData)
+    onRightClicked: { view.otok.seenPr(modelData); var s = Object.assign({}, view.seenHere); s[modelData.url] = true; view.seenHere = s }
+    // The same words at the width they have, not drawn: whether the title is cut says whether the bubble has it whole.
+    Plain {
+      id: titleMeasure
+      visible: false
+      width: pc.titleW
+      font: titleText.font
+      wrapMode: titleText.wrapMode
+      maximumLineCount: titleText.maximumLineCount
+      text: pc.modelData.text || ""
+    }
+    Plain {  // the sign of the checks: small ones at the left in a field of 22, the big one below, from the left edge of the title
+      objectName: "prSign"
+      x: pc.big ? Style.space(12) : Style.space(10)
+      y: pc.big ? pc.height - height - Style.space(10) : (pc.height - height) / 2
+      width: Style.space(pc.big ? 24 : 22)
+      horizontalAlignment: pc.big ? Text.AlignLeft : Text.AlignHCenter
+      elide: Text.ElideNone
+      font.pixelSize: Style.space(pc.big ? 22 : 18)
+      color: pc.signInk
+      text: pc.sign
+    }
+    Plain {
+      id: numberText
+      objectName: "prNumber"
+      visible: pc.big || pc.wide
+      x: pc.big ? Style.space(12) : pc.width - Style.space(11) - width
+      y: pc.big ? Style.space(11) : (pc.height - height) / 2
+      width: pc.big ? pc.width - Style.space(24) - Style.space(104) : Math.max(Style.space(30), implicitWidth)
+      horizontalAlignment: pc.big ? Text.AlignLeft : Text.AlignRight
+      font.pixelSize: pc.big ? Style.space(19) : Style.font.bodySmall
+      font.bold: pc.big
+      color: pc.big ? Commons.Color.popups.text : view.soft
+      text: pc.number
+    }
+    Rectangle {  // the author or the repository, as a small tag
+      id: tagBox
+      objectName: "prTagBox"
+      visible: pc.big || pc.wide
+      width: Math.min(tagLabel.implicitWidth + Style.space(8), Style.space(96))
       height: Style.space(16)
+      x: pc.big ? pc.width - Style.space(12) - width : numberText.x - Style.space(8) - width
+      y: pc.big ? Style.space(11) + (Style.space(19) * 1.3 - height) / 2 : (pc.height - height) / 2
       radius: Style.space(4)
       color: Util.alpha(Commons.Color.popups.text, 0.07)
       Plain {
@@ -480,249 +569,362 @@ Item {
         anchors { left: parent.left; right: parent.right; leftMargin: Style.space(4); rightMargin: Style.space(4); verticalCenter: parent.verticalCenter }
         font.pixelSize: Style.font.caption
         color: view.soft
-        text: entry.tag
+        text: pc.tag
       }
     }
-    Small {
-      id: entryText
-      objectName: "entryText"
-      anchors {
-        left: entry.hasTag ? entryTag.right : entry.hasBadge ? entryBadge.right : entryHead.right
-        leftMargin: Style.space(8)
-        right: entry.hasCount ? entryCount.left : entryEnd.left
-        rightMargin: (entry.hasCount || entry.end !== "" ? Style.space(8) : 0) + (entry.hasCount ? 0 : entry.reserve)
-      }
-      y: entry.textTop
-      wrapMode: Text.Wrap
-      maximumLineCount: entry.lines
-      text: entry.text
-      font.pixelSize: entry.size
+    Plain {
+      id: titleText
+      objectName: "prTitle"
+      x: pc.titleX
+      y: pc.big ? Style.space(11) + Style.space(19) * 1.3 + Style.space(10) : pc.wide ? (pc.height - height) / 2 : (pc.height - height - underText.height) / 2
+      width: pc.titleW
+      font.pixelSize: Style.font.body
+      font.bold: pc.big
+      wrapMode: pc.big ? Text.Wrap : Text.NoWrap
+      // Four lines, fewer where the card is not high enough for them above the sign.
+      maximumLineCount: pc.big ? Math.max(1, Math.min(4, Math.floor((pc.height - y - Style.space(36)) / Math.max(1, Math.ceil(boldBodyFont.height))))) : 1
+      text: pc.modelData.text || ""
     }
+    Plain {  // under the title of a small card: the number and the tag
+      id: underText
+      visible: !pc.big && !pc.wide
+      x: pc.titleX
+      y: titleText.y + titleText.height
+      width: pc.titleW
+      font.pixelSize: Style.font.caption
+      color: view.soft
+      text: pc.number + " \u00B7 " + pc.tag
+    }
+  }
+  // The picture of a thing of the day: the icon of its app (a glyph while there is none) and a small picture in its corner (T3 on
+  // the face of Claude); the same box and the same corner for every picture of the day.
+  component DayPic: Item {
+    id: pic
+    property string source: ""
+    property string glyph: ""
+    property string corner: ""
+    property real radius: Style.space(5)
+    property real cornerSize: Style.space(9)
+    property real glyphSize: Style.space(13)
+    objectName: "entryIcon"
+    readonly property bool pictured: source !== "" && img.status === Image.Ready
+    // Without a picture (or while it does not load) the box has the ground of a face (Face.qml) and the glyph in its middle.
     Rectangle {
-      id: entryCount
-      objectName: "entryCount"
-      visible: entry.hasCount
-      anchors { right: entryEnd.left; rightMargin: entry.end !== "" ? Style.space(8) : 0 }
-      y: entry.textTop
-      width: Math.max(Style.space(20), countLabel.implicitWidth + Style.space(10))
-      height: Style.space(16)
-      radius: height / 2
-      color: Util.alpha(Commons.Color.popups.text, 0.1)
-      Plain { id: countLabel; anchors.centerIn: parent; font.pixelSize: Style.font.caption; color: view.soft; text: entry.count }
+      objectName: "entryIconGround"
+      anchors.fill: parent
+      visible: !pic.pictured
+      radius: pic.radius
+      color: Util.alpha(Commons.Color.popups.text, 0.10)
+    }
+    ClippingRectangle {
+      objectName: "entryIconClip"
+      anchors.fill: parent
+      visible: pic.pictured
+      radius: pic.radius
+      color: "transparent"
+      Image { id: img; anchors.fill: parent; source: pic.source; fillMode: Image.PreserveAspectCrop; mipmap: true }
     }
     Small {
-      id: entryEnd
-      anchors.right: parent.right
-      y: entry.textTop
+      objectName: "entryGlyph"
+      anchors.centerIn: parent
+      visible: !pic.pictured && pic.glyph !== ""
       elide: Text.ElideNone
-      text: entry.end
-      color: entry.endColor
-      font.pixelSize: entry.tip !== "" ? Style.font.title : entry.size
-      Accessible.name: entry.tip !== "" ? entry.tip : entry.end
+      font.pixelSize: pic.glyphSize
+      color: view.soft
+      text: pic.glyph
     }
-    Tip {
-      open: entry.tip !== "" && entryMouse.containsMouse && entryMouse.mouseX >= entryEnd.x - Style.space(8)
-      anchors { right: entryEnd.left; rightMargin: Style.space(6); verticalCenter: entryEnd.verticalCenter }
-      text: entry.tip
-    }
-    MouseArea { id: entryMouse; anchors.fill: parent; hoverEnabled: true; onPositionChanged: function(m) { if (view.mouseMoved(entryMouse, m)) entry.moved() }  cursorShape: Qt.PointingHandCursor; acceptedButtons: Qt.LeftButton | Qt.RightButton; onClicked: function(e) { if (e.button === Qt.RightButton) entry.rightClicked(); else entry.clicked() } }
-  }
-  // One row of the line of the day (1.69.0): the time, a dot on the line, the face and the words in one line, whatever
-  // else is in the bubble on the mouse. `kind`: "agent" (now: a blue dot and a ring that turns, yellow after 30 min), "job" (a
-  // green ring; a count of steps) or "note" (a small orange dot; a cross under the mouse, in room kept for it, so
-  // nothing moves). Several notifications of one group are one row, and the bubble says how many.
-  component TLine: Entry {
-    id: tline
-    property string kind: "job"
-    property bool first: false
-    property bool last: false
-    property real lineTo: height  // how far the line goes down: past the steps of an open job
-    property bool long: false  // an agent that works for long
-    property bool belowTip: false  // the tip of the cross opens under it (the row is high in a list that clips)
-    property var forget: []  // ids a note takes away with it
-    readonly property bool on: hovered || cross.hovered
-    readonly property real dotX: Style.space(46)
-    readonly property real dotY: Style.space(13)
-    readonly property color dotInk: kind === "agent" ? Commons.Color.accent : kind === "note" ? view.signInk.notes : view.signInk.done
-    height: Style.space(27)
-    headWidth: Style.space(54)
-    badgeSize: Style.space(20)
-    badgeY: dotY - badgeSize / 2  // the icon, the dot and the ring are on one line, that of the words
-    badgeRadius: Style.space(5)  // as the app icons: one box and one corner for every picture on the line
-    textTop: Style.space(6)
-    lines: 1
-    reserve: kind === "job" ? 0 : Style.space(30)
-    headColor: kind === "agent" ? Commons.Color.accent : view.soft
-    headBold: kind === "agent"
-    Rectangle {
-      objectName: "tlLine"
-      x: tline.dotX
-      y: tline.first ? tline.dotY : 0
-      width: 1
-      height: Math.max(0, (tline.last ? tline.dotY : tline.lineTo) - y)
-      color: Util.alpha(Commons.Color.popups.text, 0.2)
-    }
-    Rectangle {  // the glow round the dot of an agent
-      visible: tline.kind === "agent"
-      x: tline.dotX - width / 2; y: tline.dotY - height / 2
-      width: Style.space(19); height: width; radius: width / 2
-      color: Util.alpha(Commons.Color.accent, 0.25)
-    }
-    Rectangle {
-      objectName: "tlDot"
-      x: tline.dotX - width / 2; y: tline.dotY - height / 2
-      width: tline.kind === "note" ? Style.space(7) : Style.space(11); height: width; radius: width / 2
-      color: tline.kind === "job" ? Qt.rgba(0, 0, 0, 0) : tline.dotInk
-      border.width: tline.kind === "job" ? Style.space(2) : 0
-      border.color: tline.dotInk
-    }
-    Ring {
-      objectName: "tlRing"
-      visible: tline.kind === "agent"
-      x: tline.width - width; y: tline.dotY - height / 2
-      width: Style.space(16)
-      kind: "start"
-      tint: tline.long ? Commons.Color.warning : Commons.Color.accent
-      live: view.live
-    }
-    Chip {
-      id: cross
-      objectName: "noteForget"
-      visible: tline.kind === "note"
-      anchors.right: parent.right
-      y: (tline.height - height) / 2
-      height: Style.space(24)
-      enabled: tline.on  // not a click where it cannot be seen
-      opacity: tline.on ? 1 : 0
-      glyph: "\u{F0156}"
-      tip: "Obriši"
-      tipRight: true
-      tipBelow: tline.belowTip
-      onClicked: view.otok.notes.forget(tline.forget)
+    Image {
+      objectName: "entryCorner"
+      visible: pic.corner !== ""
+      x: parent.width - width + Style.space(2); y: parent.height - height + Style.space(2)
+      width: pic.cornerSize; height: width
+      source: pic.corner
+      sourceSize: Qt.size(width * 2, height * 2)
+      mipmap: true
     }
   }
-  // What the line of the day holds, by kind (the item says only which one it is, the data is read live by its id).
-  component TimelineRow: Item {
-    id: tl
-    required property string rid
-    required property int index
-    readonly property var modelData: keyedTl.row(rid) || ({ kind: "pause", id: rid })
-    readonly property string kind: modelData.kind
-    objectName: kind === "job" ? "doneJob" : kind === "note" ? "noteEntry" : kind === "agent" ? "workRow" : kind === "pause" ? "tlPause" : "tlMore"
+  // One step of a job under it (1.75.0): 21 high, the time in a field of 32, the words in one line; a click opens its chat.
+  component StepRow: Item {
+    id: step
+    required property var modelData
+    objectName: "doneStep"
+    readonly property bool hovered: stepMouse.containsMouse
+    width: parent ? parent.width : 0
+    height: Style.space(21)
+    Rectangle {
+      anchors { fill: parent; leftMargin: -Style.space(6); rightMargin: -Style.space(6) }
+      radius: Style.space(9)
+      color: Util.alpha(Commons.Color.popups.text, 0.07)
+      opacity: step.hovered ? 1 : 0
+      Behavior on opacity { NumberAnimation { duration: Style.duration(160); easing.type: Easing.OutCubic } }
+    }
+    Plain { width: Style.space(32); anchors.verticalCenter: parent.verticalCenter; font.pixelSize: Style.font.caption; color: view.soft; text: Qt.formatTime(new Date(step.modelData.at), "HH:mm") }
+    Plain {
+      objectName: "entryText"
+      x: Style.space(40); width: parent.width - x
+      anchors.verticalCenter: parent.verticalCenter
+      font.pixelSize: Style.font.caption
+      text: step.modelData.text || step.modelData.name || ""
+    }
+    onHoveredChanged: view.tipHover(step, view.doneTipText(modelData))
+    Component.onDestruction: view.tipOff(step)
+    MouseArea {
+      id: stepMouse
+      anchors.fill: parent
+      hoverEnabled: true
+      cursorShape: Qt.PointingHandCursor
+      onPositionChanged: function(m) { if (view.mouseMoved(stepMouse, m)) view.tipMove(step, view.doneTipText(step.modelData)) }
+      onClicked: { view.tipOff(step); view.otok.openJob(step.modelData) }
+    }
+  }
+  // One thing of the day (1.75.0): an agent that works ("sada"), a job done (its steps open under it) or a group of notifications
+  // (one card, a cross takes the whole group away). The big one stands beside the column in the view of cards (the whole height of its
+  // area); the small ones are 36 (38) high in the column, and as cards of the whole width in the view of small ones. A quiet of 3 h
+  // or more and "+N" are lines without a card (16 high). What it says is read live by its id: the line is built again only when its
+  // key changes.
+  component DayCard: ListCard {
+    id: dc
+    required property var item  // what the line says of it: kind, id, the agent, the words of a pause
+    property bool wide: false  // the view of small ones: the whole width, in one line
+    property bool first: false  // the first of its list
+    readonly property var modelData: item
+    readonly property string kind: item.kind || "pause"
     readonly property bool counted: kind !== "pause" && kind !== "more"
-    readonly property bool leads: kind === "more"  // it stands before the rows (a pause never does)
-    readonly property bool first: index === 0
-    readonly property bool last: index === view.tlItems.length - 1
-    readonly property var list: parent && parent.parent && parent.parent.parent && parent.parent.parent.contentY !== undefined ? parent.parent.parent : null
-    readonly property var agent: kind === "agent" ? view.agentRow(modelData.agent) : null
+    readonly property bool leads: kind === "more" || (kind === "pause" && first)  // it has its height also as the first row
+    readonly property var agent: kind === "agent" ? view.agentRow(item.agent) : null
     readonly property var work: agent ? (view.fresh[agent.id] || agent).jobs[0] : null
-    readonly property var job: kind === "job" ? view.jobById(modelData.id) : null
-    readonly property var group: kind === "note" ? view.groupById(modelData.id) : null
+    readonly property var job: kind === "job" ? view.jobById(item.id) : null
+    readonly property var group: kind === "note" ? view.groupById(item.id) : null
     readonly property var newest: group ? group.notes[0] : null
     readonly property var steps: job ? (job.steps || [job]) : []
     readonly property bool many: steps.length > 1
-    readonly property bool open: many && view.jobOpen === modelData.id
-    readonly property real baseHeight: kind === "pause" ? Style.space(24) : kind === "more" ? Style.space(20) : Style.space(27)  // closed
+    readonly property bool open: many && view.jobOpen === item.id
+    readonly property bool shown: !counted || !!(work || job || newest)
+    readonly property real baseHeight: counted ? view.prCardH : Style.space(16)  // closed
     readonly property real ran: work ? Math.max(0, view.otok.now - work.since) : 0
-    readonly property bool shown: !!(work || job || newest)
+    readonly property bool long: ran > view.otok.longMs
     readonly property string timeText: kind === "agent" ? "sada" : job ? Qt.formatTime(new Date(job.at), "HH:mm") : newest ? Qt.formatTime(new Date(newest.at), "HH:mm") : ""
-    readonly property string words: view.tlWords(modelData)
-    // What the row does not write, in the bubble on the mouse: how long an agent works and what it said last; what a job
-    // took and said; what a notification says, and how many there are in its group.
+    readonly property string words: view.tlWords(item)
+    // What the card does not write, in the bubble on the mouse: how long an agent works and what it said last; what a job took and said;
+    // what a notification says, and how many there are in its group. A title that is cut comes first, whole.
     readonly property string tipText: {
-      if (work) return [view.otok.duration(ran), work.said].filter(Boolean).join(" · ")
+      if (work) return [view.otok.duration(ran), work.said].filter(Boolean).join(" \u00B7 ")
       if (job) return view.doneTipText(job)
       if (!newest) return ""
       var body = String(newest.body || "").replace(/\s+/g, " ")
-      return [body, group.notes.length > 1 ? N.notices(group.notes.length) : ""].filter(Boolean).join(" · ") || newest.app || ""
+      return [body, group.notes.length > 1 ? N.notices(group.notes.length) : ""].filter(Boolean).join(" \u00B7 ") || newest.app || ""
     }
     readonly property string picture: work ? (work.avatar ? Qt.resolvedUrl("assets/" + work.avatar + ".png") : view.doneIcon(work)) : job ? view.doneIcon(job) : group ? group.icon || "" : ""
     readonly property string corner: work ? view.otok.appBadge(work) : job ? view.otok.appBadge(job) : ""
     readonly property string glyph: work ? view.doneGlyph(work) : job ? view.doneGlyph(job) : "\u{F009A}"
-    // The row is not rebuilt when a job says something new, so a bubble that is open says the new words.
-    onTipTextChanged: if (view.tipRow === line && tipText) view.tipText = tipText
+    readonly property bool cut: counted && titleMeasure.truncated
+    readonly property bool tall: big && !open  // the big card closed: the picture above, the title in up to three lines, the sign below
+    readonly property real headH: big ? Style.space(40) : baseHeight  // the line of a small card, and of the big one with its steps
+    readonly property bool onMouse: hovered || cross.hovered
+    readonly property var list: parent && parent.parent && parent.parent.parent && parent.parent.parent.contentY !== undefined ? parent.parent.parent : null
+    readonly property real signScale: tall || wide ? 1 : 0.8
+    readonly property real imgX: wide ? Style.space(30) : big ? Style.space(12) : Style.space(10)
+    readonly property real titleX: tall ? Style.space(12) : imgX + Style.space(31)
+    readonly property real countRoom: many ? countBox.width + Style.space(8) : 0
+    readonly property real clockRoom: wide ? Math.max(clockText.implicitWidth, kind === "note" ? Style.space(24) : 0) : 0
+    // The room of the words with nothing else shown on the mouse (this decides whether the bubble needs the whole title) and with the
+    // cross of a group (a small card of the column gives it the room only while the mouse is on it).
+    readonly property real titleFull: tall ? width - Style.space(24) : wide ? width - titleX - Style.space(11) - clockRoom - Style.space(8) - countRoom : width - titleX - Style.space(11) - countRoom
+    readonly property real titleW: Math.max(0, titleFull - (!tall && !wide && kind === "note" && onMouse ? Style.space(32) : 0))
+    readonly property real lineH: Math.max(1, Math.ceil(boldBodyFont.height))
+    objectName: big ? "dayBig" : kind === "job" ? "doneJob" : kind === "note" ? "noteEntry" : kind === "agent" ? "workRow" : kind === "pause" ? "tlPause" : "tlMore"
+    bare: !counted
+    visible: shown
+    hitHeight: tall ? -1 : headH
+    ink: kind === "agent" ? Commons.Color.accent : kind === "job" ? view.signInk.done : view.signInk.notes
+    lit: open || cross.hovered  // the card stays lit while the mouse is on its cross
+    z: cross.hovered ? 20 : 0  // the bubble of the cross over the card under it
+    tipWords: counted ? (cut ? words + (tipText ? "\n" : "") : "") + tipText : ""
+    Accessible.name: counted ? words : ""
     // Where it stands with every row closed, which is how the rows lie once it is the one open.
     function closedY() {
       var y = 0, kids = parent.children
-      for (var i = 0; i < kids.length && kids[i] !== tl; i++) if (kids[i].baseHeight !== undefined) y += kids[i].baseHeight
+      for (var i = 0; i < kids.length && kids[i] !== dc; i++) if (kids[i].baseHeight !== undefined && kids[i].visible && kids[i].height > 0) y += kids[i].baseHeight + (list ? list.gap : 0)
       return y
     }
-    width: parent ? parent.width : 0
-    height: baseHeight + (open ? stepsBox.height : 0)
-    TLine {
-      id: line
-      visible: tl.counted && tl.shown
-      kind: tl.kind
-      first: tl.first
-      last: tl.last && !tl.open
-      lineTo: tl.height
-      long: tl.ran > view.otok.longMs
-      belowTip: tl.list !== null && tl.y - tl.list.contentY < tl.list.height / 2
-      forget: tl.group ? tl.group.notes.map(function(n) { return n.id }) : []
-      head: tl.timeText
-      badgeImage: tl.picture
-      badgeGlyph: tl.glyph
-      badgeCorner: tl.corner
-      text: tl.words
-      count: tl.steps.length
-      lit: tl.open
-      onHoveredChanged: view.tipHover(line, tl.tipText)
-      onMoved: view.tipMove(line, tl.tipText)
-      Component.onDestruction: view.tipOff(line)
-      onClicked: {
-        view.tipOff(line)
-        if (tl.kind === "agent") { view.otok.openJob(tl.work); return }
-        if (tl.kind === "note") { view.otok.noteOpen(tl.group); return }
-        if (!tl.many) { view.otok.openJob(tl.job); return }
-        view.jobOpen = tl.open ? "" : tl.modelData.id
-        // The open job goes to the top of the list, where there is something to scroll.
-        if (tl.open) Qt.callLater(function() { if (tl.list && tl.list.most > 0) tl.list.contentY = Math.min(tl.list.most, tl.closedY()) })
+    onClicked: {
+      if (!counted) return
+      view.tipOff(dc)
+      if (kind === "agent") { view.otok.openJob(work); return }
+      if (kind === "note") { view.otok.noteOpen(group); return }
+      if (!many) { view.otok.openJob(job); return }
+      view.jobOpen = open ? "" : item.id
+      // The open job goes to the top of the list, where there is something to scroll.
+      if (open) Qt.callLater(function() { if (dc.list && dc.list.most > 0) dc.list.contentY = Math.min(dc.list.most, dc.closedY()) })
+    }
+    // The same words at the width they have with nothing else shown, not drawn: whether the title is cut says whether the bubble has it whole.
+    Plain {
+      id: titleMeasure
+      visible: false
+      width: dc.titleFull
+      font: titleText.font
+      wrapMode: titleText.wrapMode
+      maximumLineCount: titleText.maximumLineCount
+      text: dc.words
+    }
+    DayPic {
+      visible: dc.counted
+      x: dc.tall ? Style.space(12) : dc.imgX
+      y: dc.tall ? Style.space(11) : (dc.headH - height) / 2
+      width: dc.tall ? Style.space(36) : Style.space(22)
+      height: width
+      radius: dc.tall ? Style.space(8) : Style.space(5)
+      cornerSize: dc.tall ? Style.space(16) : Style.space(10)
+      glyphSize: dc.tall ? Style.space(20) : Style.space(13)
+      source: dc.picture; glyph: dc.glyph; corner: dc.corner
+    }
+    Plain {
+      id: titleText
+      objectName: "entryText"
+      visible: dc.counted
+      x: dc.titleX
+      y: dc.tall ? Style.space(57) : dc.wide ? (dc.headH - height) / 2 : (dc.headH - height - clockText.implicitHeight) / 2
+      width: dc.titleW
+      font.pixelSize: Style.font.body
+      font.bold: dc.big
+      wrapMode: dc.tall ? Text.Wrap : Text.NoWrap
+      maximumLineCount: dc.tall ? Math.max(1, Math.min(3, Math.floor((dc.height - y - Style.space(36)) / dc.lineH))) : 1
+      text: dc.words
+    }
+    // The sign of what it is: a ring (an agent that works), a ring that is full (a job done) or a dot (a notification).
+    Item {
+      id: sign
+      objectName: "daySign"
+      visible: dc.counted
+      width: (dc.kind === "agent" ? Style.space(16) : Style.space(11)) * dc.signScale
+      height: width
+      x: dc.wide ? Style.space(15.5) - width / 2 : dc.titleX
+      y: dc.tall ? clockText.y + (clockText.implicitHeight - height) / 2 : dc.wide ? (dc.headH - height) / 2 : titleText.y + titleText.height + (clockText.implicitHeight - height) / 2
+      Rectangle {
+        visible: dc.kind === "job"
+        anchors.fill: parent
+        radius: width / 2
+        color: Qt.rgba(0, 0, 0, 0)
+        border.width: Style.space(2) * dc.signScale
+        border.color: dc.ink
+      }
+      Rectangle {
+        objectName: "tlDot"
+        visible: dc.kind === "note"
+        anchors.centerIn: parent
+        width: Style.space(7) * dc.signScale; height: width; radius: width / 2
+        color: dc.ink
+      }
+      Ring {
+        objectName: "tlRing"
+        visible: dc.kind === "agent"
+        anchors.fill: parent
+        kind: "start"
+        tint: dc.long ? Commons.Color.warning : view.otok.ink(Commons.Color.accent)
+        live: view.live
       }
     }
-    Item {  // a quiet of 3 h or more: a dashed piece of the line and how long
-      visible: tl.kind === "pause"
-      width: parent.width; height: tl.baseHeight
-      Repeater {
-        model: Math.floor(tl.baseHeight / Style.space(6))
-        Rectangle { x: Style.space(46); y: index * Style.space(6) + Style.space(1.5); width: 1; height: Style.space(3); color: Util.alpha(Commons.Color.popups.text, 0.3) }
-      }
-      Small { x: Style.space(60); anchors.verticalCenter: parent.verticalCenter; elide: Text.ElideNone; font.pixelSize: Style.font.caption; text: tl.modelData.text || ""; color: view.soft }
+    Plain {
+      id: clockText
+      objectName: "dayClock"
+      visible: dc.counted
+      elide: Text.ElideNone
+      font.pixelSize: dc.tall ? Style.font.body : dc.wide ? Style.font.bodySmall : Style.font.caption
+      font.bold: dc.kind === "agent"
+      color: dc.kind === "agent" ? view.otok.ink(Commons.Color.accent) : view.soft
+      text: dc.timeText
+      opacity: dc.wide && dc.kind === "note" && dc.onMouse ? 0 : 1  // the cross takes its place
+      x: dc.tall ? sign.x + sign.width + Style.space(7) : dc.wide ? dc.width - Style.space(11) - implicitWidth : sign.x + sign.width + Style.space(6)
+      y: dc.tall ? dc.height - Style.space(12) - implicitHeight : dc.wide ? (dc.headH - implicitHeight) / 2 : titleText.y + titleText.height
     }
-    Item {  // the agents that are not shown
-      visible: tl.kind === "more"
-      width: parent.width; height: tl.baseHeight
-      Rectangle { x: Style.space(46); width: 1; height: parent.height; color: Util.alpha(Commons.Color.popups.text, 0.2) }
-      Small { x: Style.space(60); anchors.verticalCenter: parent.verticalCenter; elide: Text.ElideNone; text: "+" + (tl.modelData.n || 0); color: view.soft }
+    // The count of the steps of a job.
+    Rectangle {
+      id: countBox
+      objectName: "dayCount"
+      visible: dc.many
+      width: Math.max(Style.space(20), countLabel.implicitWidth + Style.space(10))
+      height: Style.space(16)
+      radius: height / 2
+      color: Util.alpha(Commons.Color.popups.text, 0.1)
+      x: dc.tall ? dc.width - Style.space(12) - width : dc.wide ? clockText.x - Style.space(8) - width : dc.width - Style.space(11) - width
+      y: dc.tall ? Style.space(11) + (Style.space(36) - height) / 2 : (dc.headH - height) / 2
+      Plain { id: countLabel; anchors.centerIn: parent; font.pixelSize: Style.font.caption; color: view.soft; text: dc.steps.length }
     }
+    // The cross takes the whole group of a notification away; it is seen only on the mouse, in room kept for it, so nothing moves.
+    Chip {
+      id: cross
+      objectName: "noteForget"
+      visible: dc.kind === "note"
+      x: dc.tall ? dc.width - Style.space(12) - width : dc.width - Style.space(8) - width
+      y: dc.tall ? dc.height - Style.space(12) - height : (dc.headH - height) / 2
+      height: Style.space(24)
+      enabled: dc.onMouse  // not a click where it cannot be seen
+      opacity: dc.onMouse ? 1 : 0
+      glyph: "\u{F0156}"
+      tip: "Obriši"
+      tipRight: true
+      tipBelow: dc.list !== null && dc.y - dc.list.contentY < dc.list.height / 2
+      onClicked: view.otok.notes.forget(dc.group ? dc.group.notes.map(function(n) { return n.id }) : [])
+    }
+    // The steps of an open job: in the small card under its line, in the big one in a list of their own (the big card does not grow).
     Item {
       id: stepsBox
       objectName: "doneSteps"
-      visible: tl.open
-      x: Style.space(60)
-      y: line.height
-      width: parent.width - x
-      height: stepsCol.height + Style.space(4)
+      visible: dc.open && !dc.big
+      x: dc.wide ? Style.space(63) : Style.space(11)
+      y: dc.baseHeight
+      width: dc.width - x - Style.space(11)
+      height: dc.steps.length * Style.space(21)
       Column {
-        id: stepsCol
         width: parent.width
-        Repeater {
-          model: tl.open ? tl.steps : []
-          Entry {
-            id: stepRow
-            required property var modelData
-            small: true
-            lines: 1
-            head: Qt.formatTime(new Date(modelData.at), "HH:mm")
-            headWidth: Style.space(32)
-            text: modelData.text || modelData.name
-            onHoveredChanged: view.tipHover(stepRow, view.doneTipText(modelData))
-            onMoved: view.tipMove(stepRow, view.doneTipText(modelData))
-            Component.onDestruction: view.tipOff(stepRow)
-            onClicked: { view.tipOff(stepRow); view.otok.openJob(modelData) }
-          }
+        Repeater { model: stepsBox.visible ? dc.steps : []; StepRow {} }
+      }
+    }
+    Loader {
+      active: dc.big
+      x: Style.space(11); y: Style.space(44)
+      width: dc.width - Style.space(20)
+      height: Math.max(0, Math.floor((dc.height - Style.space(52)) / Style.space(21)) * Style.space(21))  // whole steps, so the fifth does not fade
+      sourceComponent: Item {
+        id: bigSteps
+        objectName: "doneSteps"
+        visible: dc.open
+        ScrollList {
+          objectName: "bigSteps"
+          fixed: Math.max(1, parent.height)
+          fadeOnCut: true
+          model: bigSteps.visible ? dc.steps : []
+          row: StepRow {}
         }
       }
     }
+    // A quiet of 3 h or more: its words in the middle and a thin line each side. "+N": the agents that are not shown.
+    Item {
+      visible: dc.kind === "pause"
+      width: parent.width; height: dc.baseHeight
+      Rectangle { x: 0; width: Math.max(0, pauseText.x - Style.space(8)); height: 1; anchors.verticalCenter: parent.verticalCenter; color: Util.alpha(Commons.Color.popups.text, 0.12) }
+      Rectangle { x: pauseText.x + pauseText.width + Style.space(8); width: Math.max(0, parent.width - x); height: 1; anchors.verticalCenter: parent.verticalCenter; color: Util.alpha(Commons.Color.popups.text, 0.12) }
+      Plain { id: pauseText; objectName: "pauseText"; anchors.verticalCenter: parent.verticalCenter; x: (parent.width - implicitWidth) / 2; elide: Text.ElideNone; font.pixelSize: Style.font.caption; color: view.soft; text: dc.item.text || "" }
+    }
+    Plain {
+      objectName: "moreText"
+      visible: dc.kind === "more"
+      width: dc.width; height: dc.baseHeight
+      horizontalAlignment: Text.AlignHCenter; verticalAlignment: Text.AlignVCenter
+      font.pixelSize: Style.font.caption
+      color: view.soft
+      text: "+" + (dc.item.n || 0)
+    }
+  }
+  // A row of the list of the day: the card of its place, as high as it is (closed, or with its steps under its line).
+  component TodayRow: DayCard {
+    required property string rid
+    required property int index
+    item: keyedTl.row(rid) || ({ kind: "pause", id: rid })
+    first: index === 0
+    wide: view.todayRows
+    width: parent ? parent.width : 0
+    height: baseHeight + (open && counted ? steps.length * Style.space(21) + Style.space(6) : 0)
   }
   // Rows of a part that scroll in their own place: as tall as its first `rows` rows, the rest under the wheel, the
   // bottom fading while there is more. The card does not grow with the list.
@@ -735,7 +937,9 @@ Item {
     property real fixed: 0  // a height of its own, whatever the rows are (the notes: the area is as high as the limits)
     property real gap: 0  // between the rows
     property bool fades: true  // the notes show a whole row at the bottom, the track says there is more
-    property int grow: 0  // with fewer than 3 rows the list may grow to this many rows, or the open one would not show
+    property bool fadeOnCut: false  // fades only while a row is cut at the bottom: whole cards at the edge need no fade (1.75.0)
+    property real minHeight: 0  // the list is at least this high, whatever its rows are
+    property real growTo: 0  // with fewer than 3 rows the list may grow to this height, or the open one would not show
     readonly property real out: Style.space(6)  // the rows' hover reaches this far past both sides, so the clip leaves it
     x: -out
     width: parent ? parent.width + 2 * out : 0
@@ -746,19 +950,19 @@ Item {
     // something typed beside it.
     // The height of the first `count` rows (and the pauses between them), by the rules above.
     function heightOf(count) {
-      var h = 0, n = 0, first = 0, kids = col.children
+      var h = 0, n = 0, first = 0, any = false, kids = col.children
       for (var i = 0; i < kids.length; i++) {
         if (!kids[i].visible || kids[i].height <= 0) continue
         var b = kids[i].baseHeight !== undefined ? kids[i].baseHeight : kids[i].height
-        if (kids[i].counted === false) { if ((n > 0 || kids[i].leads === true) && n < count) h += b; continue }
-        if (n < count) h += b
+        if (kids[i].counted === false) { if ((n > 0 || kids[i].leads === true) && n < count) { h += b + (any ? gap : 0); any = true } continue }
+        if (n < count) { h += b + (any ? gap : 0); any = true }
         if (n === 0) first = b
         n++
       }
-      h = Math.max(h, keep * first)
-      return grow > 0 && n < 3 ? Math.max(h, Math.min(contentHeight, grow * first)) : h
+      h = Math.max(h, keep > 0 ? keep * first + (keep - 1) * gap : 0)
+      return growTo > 0 && n < 3 ? Math.max(h, Math.min(contentHeight, growTo)) : h
     }
-    height: fixed > 0 ? fixed : heightOf(rows)
+    height: fixed > 0 ? fixed : Math.max(minHeight, heightOf(rows))
     contentHeight: col.implicitHeight
     // Clipped only while there is more under the wheel: with all rows in view the tips of their buttons are whole.
     clip: most > 0
@@ -767,10 +971,17 @@ Item {
     readonly property real most: Math.max(0, contentHeight - height)
     readonly property bool more: contentY < most - 1
     signal wheeled()  // Damir scrolled it
+    // How much one more row takes: the first row and the gap before the next.
     function firstHeight() {
       var kids = col.children
-      for (var i = 0; i < kids.length; i++) if (kids[i].visible && kids[i].height > 0) return kids[i].baseHeight !== undefined ? kids[i].baseHeight : kids[i].height
+      for (var i = 0; i < kids.length; i++) if (kids[i].visible && kids[i].height > 0) return (kids[i].baseHeight !== undefined ? kids[i].baseHeight : kids[i].height) + gap
       return 0
+    }
+    // A row that is cut by the bottom edge (not one that ends there or lies under it).
+    readonly property bool cutBottom: {
+      var edge = contentY + height, kids = col.children
+      for (var i = 0; i < kids.length; i++) if (kids[i].visible && kids[i].y < edge - 0.5 && kids[i].y + kids[i].height > edge + 0.5) return true
+      return false
     }
     function keepIn() { if (contentY > most) contentY = most; if (contentY < 0) contentY = 0 }
     // A list that is scrolled keeps what is in view where it is when rows come or go above it (a model that says
@@ -834,7 +1045,7 @@ Item {
         color: Util.alpha(Commons.Color.popups.text, 0.35)
       }
     }
-    layer.enabled: list.more && list.fades  // the bottom fades while there is more
+    layer.enabled: list.more && list.fades && (!list.fadeOnCut || list.cutBottom)  // the bottom fades while there is more
     layer.effect: BottomFade { fade: Style.space(18) }
   }
 
@@ -997,29 +1208,48 @@ Item {
       clip: view.prsFrozen >= 0
       opacity: view.otok.openPrs.length > 0 ? 1 : 0
       first: true  // what is above it (asks, film, music) ends in a rule of its own
-      Head { sign: "\u{F04C2}"; tint: view.signInk.prs; text: "Otvoreni PR-ovi" }
-      ScrollList {
-        objectName: "prsList"
-        id: prsList
-        rows: view.prShown
-        keep: Math.min(view.prShown, view.otok.openPrs.length)  // never an empty row
-        model: view.otok.openPrs
-        row: Entry {
-          required property var modelData
-          head: "#" + modelData.url.split("/").pop()
-          headWidth: Style.space(36)
-          readonly property string author: modelData.author || ""  // empty for Damir's own
-          tag: author || view.prRepo(modelData)
-          lines: 1
-          text: modelData.text
-          readonly property bool draft: modelData.draft === true && modelData.kind !== "prfail" && modelData.kind !== "prwait"
-          readonly property string checks: ({ prfail: "Provjere su pale", prwait: "Provjere traju", prdone: "Provjere su prošle" })[modelData.kind] || "bez provjera"
-          end: draft ? "\u{F4DD}" : ({ prfail: "\u{F015A}", prwait: "\u{F0150}", prdone: "\u{F05E1}" })[modelData.kind] || "\u{F09DE}"
-          readonly property string tipText: (author ? view.prRepo(modelData) + " · " : "") + (modelData.draft === true ? "nacrt · " : "") + checks.toLowerCase()
-          tip: author ? tipText : tipText.charAt(0).toUpperCase() + tipText.slice(1)
-          endColor: modelData.kind === "prfail" && !author && !view.seenHere[modelData.url] ? view.otok.ink(Commons.Color.urgent) : !draft && modelData.kind === "prdone" ? view.otok.ink(Commons.Color.accent) : view.soft
-          onClicked: view.otok.openPr(modelData)
-          onRightClicked: { view.otok.seenPr(modelData); var s = Object.assign({}, view.seenHere); s[modelData.url] = true; view.seenHere = s }
+      trim: Style.space(5)
+      Head {
+        sign: "\u{F04C2}"; tint: view.signInk.prs; text: "Otvoreni PR-ovi"
+        button: true; buttonName: "prsHeadButton"
+        onClicked: view.changeView("prs")
+      }
+      Item { width: 1; height: Style.space(5) }
+      // The open PRs as cards (1.75.0): the big one and the small ones beside it, or small ones only. The area is as high as its
+      // cards, the big one as the small ones are (at least 126 beside them), up to 162 under a row of cards and 216 without it.
+      Item {
+        id: prsArea
+        objectName: "prsArea"
+        width: parent.width
+        height: prsList.height
+        NumberAnimation { id: prsFade; target: prsArea; property: "opacity"; from: 0; to: 1; duration: Style.duration(120) }
+        Repeater {
+          model: view.prsRows || !view.bigPr ? [] : [view.bigPr]
+          PrCard {
+            big: true
+            width: view.prListN > 0 ? Style.space(202) : prsArea.width
+            height: prsArea.height
+          }
+        }
+        Item {
+          x: view.prsRows ? 0 : Style.space(210)
+          width: parent.width - x
+          height: parent.height
+          ScrollList {
+            id: prsList
+            objectName: "prsList"
+            rows: view.prShown
+            keep: Math.min(view.prShown, view.prListN)  // never an empty row
+            gap: Style.space(6)
+            fadeOnCut: true
+            minHeight: view.prsRows ? 0 : Style.space(126)
+            model: view.prsModel
+            row: PrCard {
+              width: parent ? parent.width : 0
+              wide: view.prsRows
+              height: view.prCardH
+            }
+          }
         }
       }
     }
@@ -1123,6 +1353,7 @@ Item {
     for (var i = 0; i < askRows.count; i++) if (askRows.itemAt(i)) most = Math.max(most, askRows.itemAt(i).wanted)
     leftWidth = Math.max(leftMin, Math.min(leftMost, Math.ceil(most)))
   }
+  FontMetrics { id: boldBodyFont; font.family: Style.font.family; font.pixelSize: Style.font.body; font.bold: true }  // the line of a bold title
   FontMetrics { id: plainFont; font.family: Style.font.family; font.pixelSize: Style.font.bodySmall; onFontChanged: view.fontCame() }
   FontMetrics { id: boldFont; font.family: Style.font.family; font.pixelSize: Style.font.bodySmall; font.bold: true }
   // The width of the question is counted again once, when the font is there; not while a note is typed or the mouse is on a
@@ -1138,11 +1369,37 @@ Item {
   readonly property var tlNow: TL.build(works.filter(function(r) { return carded.indexOf(r.id) < 0 }).map(function(r) { return r.id }), TL.merge(otok.doneToday, noteGroups), more)
   readonly property string tlKey: TL.key(tlNow)
   readonly property var tlItems: JSON.parse(tlKey)
-  // The rows are kept by their id: a new reading changes what a row says, not the row (and not its bubble).
-  KeyedModel { id: keyedTl; source: view.tlItems }
-  readonly property int tlAgents: tlItems.filter(function(i) { return i.kind === "agent" }).length
-  readonly property int tlEvents: tlItems.filter(function(i) { return i.kind === "job" || i.kind === "note" }).length
-  readonly property int tlRows: TL.rowLimit(tlAgents, tlEvents, bandH > 0)
+  // The rows are kept by their id: a new reading changes what a row says, not the row (and not its bubble). In the view of cards the
+  // big card is the first thing of the day (an agent that works, else the newest job or notification) and the list has the rest.
+  KeyedModel { id: keyedTl; source: view.tlModel }
+  readonly property var tlBig: !todayRows ? (tlItems.find(function(i) { return i.kind === "agent" || i.kind === "job" || i.kind === "note" }) || null) : null
+  readonly property string tlBigId: tlBig ? tlBig.id : ""
+  readonly property var tlModel: tlBig ? tlItems.filter(function(i) { return i.id !== tlBig.id }) : tlItems
+  readonly property int tlCounted: tlModel.filter(function(i) { return i.kind !== "pause" && i.kind !== "more" }).length
+  // The big card gives way to a new one: an open job stays open as the first small card and the list goes to its top.
+  onTlBigIdChanged: if (jobOpen !== "") Qt.callLater(function() { tlList.contentY = 0 })
+  readonly property bool tlBigOpen: !!tlBig && tlBig.kind === "job" && jobOpen === tlBig.id && (jobById(tlBig.id) ? (jobById(tlBig.id).steps || []).length > 1 : false)
+  // The area of the day is as high as its cards (and the pauses between them), up to 162 under a row of cards and 216 without it; the
+  // big card beside a list is at least 126 high (as the notes and the limits), and 157 while its steps are open: the five of them.
+  readonly property real tlMost: Style.space(bandH > 0 ? 162 : 216)
+  // As high as the PRs at the left (four or five whole cards) while more cards wait behind a pause, so the next one is under the edge
+  // and fades; when all of them fit, as high as they are.
+  readonly property real tlMin: tlCounted > tlRows ? prMost * prCardH + (prMost - 1) * Style.space(6) : todayRows || !tlBig ? 0 : tlBigOpen ? Math.min(tlMost, Style.space(157)) : Style.space(126)
+  // How many cards of the list fit in the most (counted from the kinds of the rows, as the list counts the heights of its rows).
+  readonly property int tlRows: {
+    var gap = Style.space(6), line = Style.space(16), total = 0, kids = 0, n = 0, waiting = []
+    for (var i = 0; i < tlModel.length; i++) {
+      var k = tlModel[i].kind
+      if (k === "pause" || k === "more") { if (n > 0 || k === "more" || i === 0) waiting.push(line); continue }
+      var t = total, m = kids
+      waiting.forEach(function(w) { t += w + (m > 0 ? gap : 0); m++ })
+      t += prCardH + (m > 0 ? gap : 0); m++
+      if (t > tlMost + 0.5) break
+      total = t; kids = m; n++; waiting = []
+    }
+    return n
+  }
+  function tlH(n) { return Math.max(tlMin, tlList.heightOf(n)) }
   // The words of a row, by kind (the row draws them; a title longer than the row ends in "…").
   function tlWords(it) {
     if (it.kind === "agent") {
@@ -1182,27 +1439,27 @@ Item {
   function fitRows(spare, each, most) { return each > 0 ? Math.max(0, Math.min(most, Math.floor((spare + prSlack) / each))) : 0 }
   // Rows of the line past the ones shown that fit in `room` (pauses between them have their height).
   function fitLine(room, most) {
-    var k = 0, base = tlList.heightOf(tlRows)
-    while (k < most && tlList.heightOf(tlRows + k + 1) - base <= room) k++
+    var k = 0, base = tlH(tlRows)
+    while (k < most && tlH(tlRows + k + 1) - base <= room) k++
     return k
   }
   // Counted after the layout is composed (the heights of both sides change), not at the moment the PRs come: the left
   // side does not yet have them then. Settled when a second count gives the same; `late` is a count after that.
   function count(late) {
-    var n = otok.openPrs.length, first = prsList.firstHeight()
+    var n = prListN, first = prsList.firstHeight()
     var prs = prMost, line = 0, leftBase = 0, rightBase = 0, lineHad = 0, common = 0, leftTop = 0, rightTop = 0, top = 0, extra = 0
     var spare = facts.implicitHeight - people.implicitHeight + (n > prMost ? (prShown - prMost) * first : 0)
     if (aligned) {
       // Tops without the rows that are over, and the common height of the bottoms.
       leftBase = people.implicitHeight - jotPart.implicitHeight - leftGapH - (n > prMost ? (prShown - prMost) * first : 0)
-      lineHad = tlList.heightOf(tlRows + tlExtra) - tlList.heightOf(tlRows)
+      lineHad = tlH(tlRows + tlExtra) - tlH(tlRows)
       rightBase = facts.implicitHeight - limitsPart.implicitHeight - rightGapH - lineHad
       common = Math.max(leftBase, rightBase)
       if (n > prMost && first > 0) prs += fitRows(common - leftBase, first, n - prMost)
-      line = fitLine(common - rightBase, tlAgents + tlEvents - tlRows)
+      line = fitLine(common - rightBase, tlCounted - tlRows)
       if (late) { prs = Math.min(prs, prCap); line = Math.min(line, tlCap) }
       leftTop = leftBase + (prs - prMost) * (n > prMost ? first : 0)
-      rightTop = rightBase + tlList.heightOf(tlRows + line) - tlList.heightOf(tlRows)
+      rightTop = rightBase + tlH(tlRows + line) - tlH(tlRows)
       top = Math.max(leftTop, rightTop)
       if (Math.abs(top - leftTop - leftGapH) > 0.5) leftGapH = Math.max(0, top - leftTop)
       if (Math.abs(top - rightTop - rightGapH) > 0.5) rightGapH = Math.max(0, top - rightTop)
@@ -1245,10 +1502,12 @@ Item {
   Connections { target: people; function onImplicitHeightChanged() { view.trimLater() } }
   Connections { target: facts; function onImplicitHeightChanged() { view.trimLater() } }
   onAlignedChanged: trimLater()
-  // While a note is typed the PR part keeps the height it had, and takes the one it should have when that is over.
+  // While a note is typed the PR part and the part of the day keep the height they had, and takes the one it should have when that is over.
   property real prsFrozen: -1
+  property real tlFrozen: -1  // the same for the day: a new event while typing does not move the field either
   onTypingNoteChanged: {
     prsFrozen = typingNote ? (prsPart.visible ? prsPart.height : 0) : -1
+    tlFrozen = typingNote ? (tlPart.visible ? tlPart.height : 0) : -1
     if (typingNote) return
     if (settled && !prsCounted && otok.openPrs.length > 0) settled = false  // the PRs came while typing
     settleLater()
@@ -1292,18 +1551,26 @@ Item {
         }
       }
     }
-    // The line of the day (1.69.0): agents that work ("sada"), jobs done and notifications, newest first; a quiet of
-    // 3 h or more is a row of its own. Nothing to show, no part.
+    // The day (1.69.0, as cards since 1.75.0): agents that work ("sada"), jobs done and notifications, newest first; a quiet of 3 h or
+    // more is a line of its own. The big card and the list beside it, or small cards only. Nothing to show, no part.
     Part {
       id: tlPart
       objectName: "timelinePart"
-      visible: view.tlItems.length > 0
+      visible: view.tlItems.length > 0 || view.tlFrozen > 0
+      height: view.tlFrozen >= 0 ? view.tlFrozen : implicitHeight
+      clip: view.tlFrozen >= 0
+      opacity: view.tlItems.length > 0 ? 1 : 0
       first: !view.hasAmp
+      trim: Style.space(5)
       Item {
         width: parent.width
         height: Style.space(26)
         z: clearNotes.hovered ? 20 : 0
-        Head { sign: "\u{F02DA}"; tint: Commons.Color.popups.text; text: "Danas" }
+        Head {
+          sign: "\u{F02DA}"; tint: Commons.Color.popups.text; text: "Danas"
+          button: true; buttonName: "todayHeadButton"
+          onClicked: view.changeView("today")
+        }
         Chip {
           id: clearNotes
           objectName: "clearNotes"
@@ -1316,14 +1583,39 @@ Item {
           onClicked: view.otok.notes.clear()
         }
       }
-      ScrollList {
-        id: tlList
-        objectName: "timelineList"
-        rows: view.tlRows + view.tlExtra
-        grow: 5
-        onWheeled: { view.tipHold = true; view.tipOff(null) }
-        model: keyedTl
-        row: TimelineRow {}
+      Item { width: 1; height: Style.space(5) }
+      Item {
+        id: todayArea
+        objectName: "todayArea"
+        width: parent.width
+        height: tlList.height
+        NumberAnimation { id: todayFade; target: todayArea; property: "opacity"; from: 0; to: 1; duration: Style.duration(120) }
+        Repeater {
+          model: view.tlBig ? 1 : 0
+          DayCard {
+            big: true
+            item: view.tlBig || ({ kind: "pause", id: "" })
+            width: view.tlModel.length > 0 ? Style.space(202) : todayArea.width
+            height: todayArea.height
+          }
+        }
+        Item {
+          x: view.todayRows ? 0 : Style.space(210)
+          width: parent.width - x
+          height: parent.height
+          ScrollList {
+            id: tlList
+            objectName: "timelineList"
+            rows: view.tlRows + view.tlExtra
+            gap: Style.space(6)
+            fadeOnCut: true
+            minHeight: view.tlMin
+            growTo: view.tlMost
+            onWheeled: { view.tipHold = true; view.tipOff(null) }
+            model: keyedTl
+            row: TodayRow {}
+          }
+        }
       }
     }
     Item { width: 1; height: view.rightGapH }

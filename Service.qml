@@ -189,10 +189,36 @@ Item {
     }
     return limitsMode
   }
-  function savePrefs() { prefsFile.setText(JSON.stringify({ limitsMode: limitsMode, quiet: hushed })) }
+  // The two upper lists of the overview (1.75.0): "cards" is the big card with small ones, "rows" is small ones only. Each side has
+  // its own choice; anything else that is read is "cards". A click before prefs.json is read waits (`savePending`), so the file
+  // is never written with the defaults over what was saved.
+  property string prsView: "cards"
+  property string todayView: "cards"
+  property bool prsViewTouched: false
+  property bool todayViewTouched: false
+  property bool savePending: false
+  function viewName(v) { return v === "rows" ? "rows" : "cards" }
+  function togglePrsView() {
+    prsViewTouched = true
+    prsView = prsView === "rows" ? "cards" : "rows"
+    savePrefs()
+    return prsView
+  }
+  function toggleTodayView() {
+    todayViewTouched = true
+    todayView = todayView === "rows" ? "cards" : "rows"
+    savePrefs()
+    return todayView
+  }
+  function savePrefs() {
+    if (demo) return
+    if (!prefsReady) { savePending = true; return }
+    prefsFile.setText(JSON.stringify({ limitsMode: limitsMode, quiet: hushed, prsView: prsView, todayView: todayView }))
+  }
   function sendLimitsMode() {
     if (news.running && (prefsReady || limitsModeTouched)) news.write("mode " + limitsMode + "\n")
   }
+  function flushPrefs() { if (savePending) { savePending = false; savePrefs() } }
   FileView {
     id: prefsFile
     path: Quickshell.env("HOME") + "/.cache/otok/prefs.json"
@@ -208,9 +234,12 @@ Item {
           root.limitsMode = d.limitsMode
           root.sendLimitsMode()
         }
+        if (d && !root.prsViewTouched) root.prsView = root.viewName(d.prsView)
+        if (d && !root.todayViewTouched) root.todayView = root.viewName(d.todayView)
       } catch (e) {}
+      root.flushPrefs()
     }
-    onLoadFailed: root.prefsReady = true
+    onLoadFailed: { root.prefsReady = true; root.flushPrefs() }
   }
   // How long until a limit is whole again.
   function renewsIn(l) {

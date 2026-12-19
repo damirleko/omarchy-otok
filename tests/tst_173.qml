@@ -875,7 +875,7 @@ Item {
       var s = setup({ limits: day(), jots: jots(3), openPrs: prs }, [])
       wait(120)
       var list = findByName(s.view, "prsList")
-      verify(list.height >= 5 * list.firstHeight(), "najmanje 5 redaka PR-ova: " + list.height)
+      verify(list.height >= 5 * (list.firstHeight() - list.gap) + 4 * list.gap, "najmanje 5 kartica PR-ova: " + list.height)
       verify(s.view.prShown >= 5)
       gone(s)
     }

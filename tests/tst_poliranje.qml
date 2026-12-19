@@ -39,8 +39,10 @@ Item {
       property var ampRunner: []
       property int orbsMost: 2
       property var openPrs: []
+      property string prsView: "cards"
       property var limits: []
       property var doneToday: []
+      property string todayView: "rows"  // these tests look at the small cards of the whole width (1.75.0: the view of cards has its own tests in tst_175)
       property var activeTools: []
       property var wait: []
       property var music: null
@@ -991,7 +993,7 @@ Item {
       ;["a", "b", "c", "d"].forEach(function(id) {
         ;["5h", "tj", "ft"].forEach(function(sh) { accounts.push({ provider: "claude", accountId: id, account: id, active: true, group: "Claude", short: sh, rowLabel: sh, pct: 10, stale: false }) })
       })
-      var roomy = mockOtokComp.createObject(root, { limits: accounts, jots: five,
+      var roomy = mockOtokComp.createObject(root, { limits: accounts, jots: five, doneToday: [1, 2, 3, 4, 5, 6, 7, 8].map(function(k) { return { at: 1765640000000 + k * 600000, name: "Agent", text: "Zadatak " + k, ms: 120000 } }),
         ampOrbs: [amp(1, "orb")], ampRunner: [amp(2, "runner"), amp(3, "runner")] })
       var tall = overviewComp.createObject(root, { otok: roomy })
       wait(50)
@@ -1092,7 +1094,7 @@ Item {
         verify(head, name)
         compare(String(head.end), "", name + " bez ukupnog broja")
       })
-      verify(findAllByName(view, "entryCount").some(function(c) { return c.visible }), "broj koraka ostaje")
+      verify(findAllByName(view, "dayCount").some(function(c) { return c.visible }), "broj koraka ostaje")
       view.destroy(); otok.destroy()
     }
 
@@ -1252,21 +1254,22 @@ Item {
       var doneList = findByName(view, "timelineList")
       verify(doneList)
       verify(!findByName(view, "moreDoneRow"))
-      compare(doneList.rows, 8)
+      compare(doneList.rows, 5, "1.75.0: 5 kartica od 38 u najviše 216")
       verify(doneList.contentHeight > doneList.height)  // more under the wheel
       verify(doneList.most > 0)
-      verify(doneList.layer.enabled)  // the bottom fades while there is more
-      var track = findAllByName(doneList, "listTrack")[0], thumb = findAllByName(doneList, "listThumb")[0]
+      verify(!doneList.layer.enabled)  // 1.75.0: whole cards at the edge need no fade; it fades while a card is cut there
+      var track = findAllByName(doneList, "listTrack").filter(function(t) { return t.parent === doneList })[0], thumb = findAllByName(track, "listThumb")[0]
       verify(track.visible)  // and a thin track says how much more
       verify(thumb.height < track.height)
       compare(thumb.y, 0)
       var icons = findAllByName(doneList, "entryIcon")
       compare(icons.length, 11)
-      verify(icons[0].visible && icons[0].width === Style.space(20), "1.69.0: znak na crti je 20, ne 16")
+      verify(icons[0].visible && icons[0].width === Style.space(22), "1.75.0: slika na kartici je 22")
       // The wheel scrolls the list in its place, down to its end and no further.
       mouseWheel(doneList, doneList.width / 2, doneList.height / 2, 0, -120)
       wait(10)
       verify(doneList.contentY > 0)
+      verify(doneList.layer.enabled, "kartica je odrezana na dnu: blijedi")
       for (var w = 0; w < 10; w++) mouseWheel(doneList, doneList.width / 2, doneList.height / 2, 0, -120)
       wait(10)
       compare(doneList.contentY, doneList.most)
@@ -1282,11 +1285,11 @@ Item {
       var prsPart = findByName(view, "prsPart")
       var prsList = findByName(prsPart, "prsList")
       verify(prsList)
-      compare(prsList.height, prsList.contentHeight)
+      verify(prsList.height >= prsList.contentHeight)  // 1.75.0: beside the big card the list is at least 126 high
       verify(!findAllByName(prsList, "listTrack")[0].visible)
-      var tags = findAllByName(prsPart, "entryTag")
-      compare(tags.length, 4)  // all four in view; the 4th takes its repo from the address
-      verify(tags[0].visible)
+      var shownCards = findAllByName(prsPart, "prBig").concat(findAllByName(prsPart, "prCard"))
+      compare(shownCards.length, 4)  // all four in view (1.75.0: the big one and three small ones); the 4th takes its repo from the address
+      compare(shownCards.sort(function(x, y) { return x.number < y.number ? -1 : 1 }).map(function(c) { return c.tag }), ["omarchy-otok", "horvind-admin", "omarchy", "extra-repo"])
       // Twelve PRs: as many in view as were counted when it opened (at least five), the rest under the wheel, no "Još" row.
       var twelve = []
       for (var k = 0; k < 12; k++) twelve.push({ url: "https://github.com/damir/r/pull/" + (k + 1), repo: "r", text: "PR " + k, kind: "pr" })
@@ -1304,11 +1307,11 @@ Item {
         { url: "https://github.com/org/r/pull/9", repo: "r", text: "Moj", kind: "prfail", author: "" }
       ]
       wait(20)
-      var mixed = findAllByName(prsList, "entryTag").map(function(t) { return t.parent })
+      var mixed = findAllByName(prsPart, "prBig").concat(findAllByName(prsPart, "prCard")).sort(function(a, b) { return a.modelData.url < b.modelData.url ? -1 : 1 })
       compare(mixed.map(function(e) { return e.tag }), ["karlocicko", "r"])
-      compare(mixed.map(function(e) { return e.tip }), ["r · provjere su pale", "Provjere su pale"])
-      compare(mixed[0].endColor, view.soft)
-      verify(!Qt.colorEqual(mixed[1].endColor, view.soft))
+      compare(mixed.map(function(e) { return e.stateText }), ["r · provjere su pale", "Provjere su pale"])
+      compare(mixed[0].signInk, view.soft)
+      verify(!Qt.colorEqual(mixed[1].signInk, view.soft))
 
       view.destroy()
       wait(0)
@@ -1409,10 +1412,8 @@ Item {
       var jobs = findAllByName(list, "doneJob")
       compare(jobs.length, 10)
       var closed = list.height
-      var eight = 0
-      for (var i = 0; i < 8; i++) eight += jobs[i].baseHeight
-      compare(closed, eight, "8 redaka poslova (1.69.0: bilo 5)")
-      compare(findAllByName(list, "entryCount").filter(function(c) { return c.visible }).length, 3, "broj koraka samo od 2")
+      compare(closed, 5 * jobs[0].baseHeight + 4 * 6, "5 kartica poslova u najviše 216 (1.75.0; bilo 8 redaka)")
+      compare(findAllByName(list, "dayCount").filter(function(c) { return c.visible }).length, 3, "broj koraka samo od 2")
       verify(!findByName(list, "doneSteps").visible)
       // One step: opens the chat, as before.
       mouseClick(jobs[1], jobs[1].width / 2, jobs[1].baseHeight / 2)
@@ -1458,15 +1459,15 @@ Item {
       var list = findByName(view, "timelineList")
       var jobs = findAllByName(list, "doneJob")
       var closed = list.height
-      compare(closed, jobs[0].baseHeight + jobs[1].baseHeight)
+      compare(closed, jobs[0].baseHeight + 6 + jobs[1].baseHeight)
       mouseClick(jobs[0], jobs[0].width / 2, jobs[0].baseHeight / 2)
       wait(20)
       verify(list.height > closed, "inače se koraci ne vide")
-      compare(list.height, 5 * jobs[0].baseHeight, "najviše 5 redaka")
+      compare(list.height, view.tlMost, "najviše do najveće visine (1.75.0; bilo 5 redaka)")
       // Three jobs or more: the list does not grow.
       otok.doneToday = jobsOf([20, 1, 1])
       wait(20)
-      compare(list.height, findAllByName(list, "doneJob").reduce(function(h, j) { return h + j.baseHeight }, 0))
+      compare(list.height, findAllByName(list, "doneJob").reduce(function(h, j) { return h + j.baseHeight }, 0) + 2 * 6)
       view.destroy(); otok.destroy()
     }
 
@@ -1476,7 +1477,7 @@ Item {
       wait(20)
       var list = findByName(view, "timelineList")
       compare(findAllByName(list, "doneJob").length, 1)
-      verify(!findAllByName(list, "entryCount")[0].visible)
+      verify(!findAllByName(list, "dayCount")[0].visible)
       mouseClick(list, list.width / 2, Style.space(10))
       compare(otok.openedJobs.length, 1)
       view.destroy(); otok.destroy()

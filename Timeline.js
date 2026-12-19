@@ -1,11 +1,8 @@
-// The line of the day in the big overview (1.69.0): what is merged, where it is quiet, how many rows show.
-// Only the arithmetic is here; how it looks is Overview.qml.
+// The day in the big overview (1.69.0): what is merged and where it is quiet. How many cards show is the height of their area
+// (Overview.qml, 1.75.0). Only the arithmetic is here; how it looks is Overview.qml.
 .pragma library
 
 var PAUSE_MS = 3 * 3600000  // this quiet between two neighbours is a row of its own
-var ROWS = 8  // rows before it scrolls, the agents in them
-var ROWS_CARDS = 6  // the same, while the cards of what goes on stand over it (1.70.0); more only where there is room
-var MIN_EVENTS = 5  // but with agents there are always this many events, if there are so many
 
 // Jobs of today and groups of notifications, newest first. A group is one event, at the time of its newest.
 function merge(jobs, groups) {
@@ -32,9 +29,6 @@ function withPauses(events) {
   })
   return out
 }
-
-// How many rows (a pause is no row) show before the rest scrolls: 8 with the agents, never fewer than 5 events; 6 under cards.
-function rowLimit(agents, events, cards) { return Math.min(agents + events, Math.max(cards ? ROWS_CARDS : ROWS, agents + MIN_EVENTS)) }
 
 // The agents first (no pause after them: "now" is not an event), the count of those not shown, then the events.
 function build(agentIds, events, more) {

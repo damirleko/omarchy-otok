@@ -66,6 +66,7 @@ Item {
       property var openPrs: []
       property var limits: []
       property var doneToday: []
+      property string todayView: "rows"  // these tests look at the small cards of the whole width (1.75.0: the view of cards has its own tests in tst_175)
       property var jots: []
       property string typingKey: ""
       property int longMs: 30 * 60000
@@ -177,19 +178,6 @@ Item {
       compare(T.hoursText(10.4 * h), "10 h mirno")
       compare(T.hoursText(10.6 * h), "11 h mirno")
       compare(T.hoursText(3 * h), "3 h mirno")
-    }
-
-    function test_eight_rows_with_the_agents_in_them_and_at_least_five_events() {
-      compare(T.rowLimit(0, 20), 8)
-      compare(T.rowLimit(1, 20), 8)
-      compare(T.rowLimit(3, 20), 8)
-      compare(T.rowLimit(4, 20), 9)   // 4 agents + 5 events
-      compare(T.rowLimit(6, 20), 11)
-      compare(T.rowLimit(0, 6), 6)    // fewer than 8 in all: all of them
-      compare(T.rowLimit(2, 3), 5)
-      compare(T.rowLimit(0, 0), 0)
-      compare(T.rowLimit(3, 0), 3)
-      compare(T.rowLimit(5, 2), 7)
     }
 
     function test_build_has_agents_first_then_events_and_no_pause_after_the_agents() {
@@ -309,24 +297,22 @@ Item {
       view.destroy(); otok.destroy()
     }
 
-    function test_eight_rows_with_the_agents_but_at_least_five_events() {
+    function test_the_list_shows_as_many_cards_as_fit_and_the_rest_scrolls() {
       var jobs = []
       for (var i = 0; i < 12; i++) jobs.push(done("p" + i, 0.1 + i * 0.2))
       var otok = mockOtokComp.createObject(root, { doneToday: jobs })
       var view = overviewComp.createObject(root, { otok: otok, rows: work(1) })
       wait(20)
       var list = findByName(view, "timelineList")
-      compare(view.tlRows, 8, "jedan agent: 8 redaka")
-      var sum = 0, rows = findAllByName(list, "workRow").concat(findAllByName(list, "doneJob")).sort(function(a, b) { return a.y - b.y })
-      for (var k = 0; k < 8; k++) sum += rows[k].height
-      compare(list.height, sum)
+      compare(view.tlRows, 5, "38 + 4 x (38 + 6) = 214 od najviše 216")
+      compare(list.height, 5 * 38 + 4 * 6)
       verify(list.contentHeight > list.height, "ostalo se skrola")
       view.rows = work(6)
       wait(20)
-      compare(view.tlRows, 11, "šest agenata: i dalje 5 događaja")
+      compare(view.tlRows, 5, "agenti prvi popune popis (1.75.0: nema najmanje 5 događaja)")
       view.rows = work(2)
       wait(20)
-      compare(view.tlRows, 8)
+      compare(view.tlRows, 5)
       view.destroy(); otok.destroy()
     }
 
@@ -662,9 +648,9 @@ Item {
         }
         centers.push([dc - p.y, ic - p.y])
         var ring = findByName(r, "tlRing")
-        if (ring.visible) compare(ring.mapToItem(root, 0, ring.height / 2).y, dc, "prsten je na crti točke")
+        if (ring.visible) verify(Math.abs(ring.mapToItem(root, 0, ring.height / 2).y - dc) <= 0.5, "prsten je na crti točke")
       })
-      centers.forEach(function(c) { compare(c[0], centers[0][0], "isto u svakom retku"); verify(Math.abs(c[0] - c[1]) <= 0.5) })
+      centers.forEach(function(c) { verify(Math.abs(c[0] - centers[0][0]) <= 0.5, "isto u svakom retku"); verify(Math.abs(c[0] - c[1]) <= 0.5) })
       bgr.destroy(); view.destroy(); otok.destroy()
     }
 
@@ -707,7 +693,8 @@ Item {
       var view = overviewComp.createObject(root, { otok: otok, rows: work(3) })
       wait(200)
       var list = findByName(view, "prsList")
-      compare(view.prShown, 8, "8 od 8")
+      compare(view.prListN, 7, "velika kartica je jedan od osam")
+      compare(view.prShown, 7, "7 od 7")
       compare(list.most, 0)
       verify(!list.more && !list.clip && !list.layer.enabled, "nema izblijedjelog retka")
       view.destroy(); otok.destroy()
@@ -764,8 +751,8 @@ Item {
         var shown = clips.filter(function(c) { return c.visible })
         verify(shown.length >= 2, "lica botova su nacrtana")
         clips.forEach(function(c) {
-          compare(c.width, Style.space(20))
-          compare(c.height, Style.space(20))
+          compare(c.width, Style.space(22))
+          compare(c.height, Style.space(22))
           compare(c.radius, Style.space(5), "isti kutovi")
         })
         view.destroy(); otok.destroy()

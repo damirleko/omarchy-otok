@@ -68,6 +68,7 @@ Item {
       property var openPrs: []
       property var limits: []
       property var doneToday: []
+      property string todayView: "rows"  // these tests look at the small cards of the whole width (1.75.0: the view of cards has its own tests in tst_175)
       property var jots: []
       property string typingKey: ""
       property int longMs: 30 * 60000
@@ -256,13 +257,6 @@ Item {
       verify(!AC.pausedOld(now - 10 * 60000, now))
       verify(AC.pausedOld(now - 11 * 60000, now))
       verify(!AC.pausedOld(0, now), "kad se ne zna, nije staro")
-    }
-    function test_the_line_of_the_day_has_six_rows_under_cards() {
-      compare(T.rowLimit(0, 20), 8)
-      compare(T.rowLimit(0, 20, true), 6)
-      compare(T.rowLimit(0, 4, true), 4)
-      compare(T.rowLimit(3, 20, true), 8)  // three agents without a card: still five events
-      compare(T.rowLimit(2, 20, false), 8)
     }
   }
 
@@ -1097,18 +1091,18 @@ Item {
       Style.font.family = family
       gone(s)
     }
-    function test_the_window_is_20_higher_with_two_cards_than_without_and_the_line_has_six_rows() {
+    function test_the_window_is_22_higher_with_two_cards_than_without_and_the_day_has_four_cards() {
       var jobs = []
       for (var i = 0; i < 14; i++) jobs.push(done("p" + i, 0.1 + i * 0.2))
       var props = { doneToday: jobs, jots: jotList(1), limits: accountList() }
       var s0 = setup(props, [])
       wait(250)
       var h0 = s0.view.implicitHeight
-      compare(s0.view.tlRows, 8)
+      compare(s0.view.tlRows, 5, "bez kartica: 5 kartica od 38 u 216")
       var s2 = setup(Object.assign({ music: player() }, props), work(1))
       wait(250)
-      compare(s2.view.tlRows, 6)
-      compare(s2.view.implicitHeight, h0 + 74 - 2 * 27, "472 → 492")
+      compare(s2.view.tlRows, 4, "ispod kartica: 4 kartice od 36 u 162")
+      compare(s2.view.implicitHeight, h0 + 74 - (214 - 162), "područje Danas je 214 → 162 (1.75.0; bilo 8 → 6 redaka od 27)")
       compare(findByName(s2.view, "peopleColumn").y, 74)
       compare(findByName(s2.view, "factsColumn").y, 74, "oba stupca ispod kartica")
       gone(s0); gone(s2)

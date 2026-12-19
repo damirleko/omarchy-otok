@@ -73,6 +73,7 @@ Item {
       property var openPrs: []
       property var limits: []
       property var doneToday: []
+      property string todayView: "rows"  // these tests look at the small cards of the whole width (1.75.0: the view of cards has its own tests in tst_175)
       property var activeTools: []
       property var wait: []
       property var music: null
@@ -119,6 +120,7 @@ Item {
     var src = xhr.responseText.replace("Island { otok: root }", "Item {}")
     var svc = Qt.createQmlObject(src, root, Qt.resolvedUrl("../Service.qml"))
     if (!svc) throw new Error("Service.qml se ne može učitati (QML_XHR_ALLOW_FILE_READ=1)")
+    svc.todayView = "rows"  // these tests look at the small cards of the whole width (1.75.0: the view of cards has its own tests in tst_175)
     return svc
   }
   // Island.qml je PanelWindow s WlrLayershell i BackgroundEffect koji u testu ne postoje: bez tih redaka i sidara, a otok i zaslon dolaze iz roota.
@@ -972,7 +974,7 @@ Item {
     }
 
     // 1.69.0: the notifications are rows of the one line of the day (no pile, the count is in the bubble); the part is "Danas".
-    function test_14_overview_timeline_shows_eight_groups_and_scrolls_the_rest() {
+    function test_14_overview_timeline_shows_five_groups_and_scrolls_the_rest() {
       var box = notesComp.createObject(root, { demo: true })
       ;["Iva", "Ana", "Meet", "Sustav", "Luka", "Petra", "Ivo", "Eva", "Tea", "Marko", "Marko"].forEach(function(s) { box.receive(fake({ summary: s })) })
       var otok = mockOtokComp.createObject(root, { notes: box })
@@ -982,9 +984,7 @@ Item {
       var list = findByName(view, "timelineList")
       var entries = findAllByName(list, "noteEntry")
       compare(entries.length, 10, "skupina je jedan redak; ostali skrolom, bez retka Još")
-      var eight = 0
-      for (var i = 0; i < 8; i++) eight += entries[i].height
-      compare(list.height, eight, "vidi se 8 redaka")
+      compare(list.height, 5 * entries[0].height + 4 * 6, "vidi se 5 kartica od 38 u 216 (1.75.0; bilo 8 redaka)")
       verify(list.contentHeight > list.height)
       for (var w = 0; w < 10; w++) mouseWheel(list, list.width / 2, list.height / 2, 0, -120)
       verify(list.contentY > 0)
@@ -994,7 +994,7 @@ Item {
       // The list clips at its top: the tip of the upper rows opens below, of the lower ones above.
       var crosses = findAllByName(list, "noteForget")
       verify(crosses[0].tipBelow)
-      verify(!crosses[7].tipBelow)
+      verify(!crosses[4].tipBelow)
       verify(list.clip)
       // A group is one row, no pile and no number in the words (the count is in the bubble, test_48).
       verify(!findByName(view, "noteMany"), "bez broja u tekstu")
@@ -1005,7 +1005,7 @@ Item {
       wait(20)
       var two = findAllByName(list, "noteEntry")
       compare(two.length, 2)
-      compare(list.height, two[0].height + two[1].height)
+      compare(list.height, two[0].height + 6 + two[1].height)
       box.clear()
       box.receive(fake({ summary: "Sama" }))
       wait(20)
