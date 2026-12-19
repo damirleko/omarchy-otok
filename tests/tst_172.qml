@@ -57,6 +57,7 @@ Item {
       property var openPrs: []
       property var limits: []
       property var doneToday: []
+      property string todayView: "rows"  // these tests look at the small cards of the whole width (1.75.0: the view of cards has its own tests in tst_175)
       property var jots: []
       property var jotLost: []
       function jotDrop() {}
@@ -358,7 +359,7 @@ Item {
       var line = findByName(s.view, "timelineList")
       var corners = findAllByName(line, "entryCorner").filter(function(c) { return c.visible })
       var texts = {}
-      findAllByName(line, "entryCorner").forEach(function(c) { var e = c; while (e && e.hasBadge === undefined) e = e.parent; texts[e.text] = c.visible })
+      findAllByName(line, "entryCorner").forEach(function(c) { var e = c; while (e && e.words === undefined) e = e.parent; texts[e.words] = c.visible })
       compare(corners.length, 2, "oznaka na retku agenta u crti dana i na gotovom T3 poslu: " + corners.length + " " + JSON.stringify(texts))
       Object.keys(texts).forEach(function(t) { compare(texts[t], t.indexOf("term") < 0 && t.indexOf("puna sesija 4") < 0, "samo T3: " + t) })
       var c = corners[0], face = c.parent

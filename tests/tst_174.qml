@@ -438,7 +438,7 @@ Item {
     }
     function test_the_cards_use_the_colors_of_the_theme_and_not_a_fixed_one() {
       var src = read("Overview.qml")
-      var a = src.indexOf("component JotTick"), b = src.indexOf("// One line there; it can be clicked.")
+      var a = src.indexOf("component JotTick"), b = src.indexOf("component ListCard")
       var block = src.slice(a, b)
       verify(a > 0 && b > a)
       verify(!/#[0-9a-fA-F]{3,8}\b/.test(block), "u kartici bilješke nema tvrdo upisane boje")
