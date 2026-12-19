@@ -3,6 +3,18 @@
 Testovi za dodatak `damir.otok`. Podrazumijevano testiraju kopiju u roditeljskoj mapi
 repozitorija (ako je tamo `watch.py`), inače instaliranu kopiju u `~/.config/omarchy/plugins/damir.otok`.
 
+## Svi testovi odjednom
+
+```bash
+tests/sve.sh                    # sve, oko 1 min (redom traje oko 6 min)
+tests/sve.sh py                 # samo Python; qml: samo QML
+tests/sve.sh tst_172 test_news  # samo ove datoteke
+```
+
+Izlaz 0 samo kad je svaka datoteka stvarno pokrenula barem jedan test i nijedan nije pao. Preskočeni se
+ispišu i ne broje; iz Orce se skripta sama pokrene izvan nje, da se `test_ask.py` ne preskoči. Nova datoteka
+`tst_*.qml` ili `test_*.py` ulazi sama. `qmllint` i dalje ide zasebno.
+
 ## Pokretanje iz korijena repozitorija
 
 Prije i poslije svake promjene otoka:
