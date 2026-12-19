@@ -48,7 +48,11 @@ OTHERS = "is:pr is:open author:karlocicko repo:karlocicko/horvind-admin"
 QUERY = """query{search(query:"is:pr is:open author:@me sort:updated-desc",type:ISSUE,first:20){...prs}
 others:search(query:"%s sort:updated-desc",type:ISSUE,first:20){...prs}}
 fragment prs on SearchResultItemConnection{nodes{... on PullRequest{
-number title url createdAt updatedAt isDraft author{login} commits(last:1){nodes{commit{oid statusCheckRollup{state}}}}}}}""" % OTHERS
+number title url createdAt updatedAt isDraft mergeable author{login} reviewThreads(first:50){nodes{isResolved}}
+commits(last:1){nodes{commit{oid statusCheckRollup{state contexts(first:1){totalCount checkRunCountsByState{state count} statusContextCountsByState{state count}}}}}}}}}""" % OTHERS
+# Checks that are not finished (Otok 1.76.0); every other state of a check run or a status is a finished one.
+RUNNING = ("QUEUED", "IN_PROGRESS", "PENDING", "WAITING", "EXPECTED")
+MERGE_HOLD = 1.5  # s; a pull request that was merged stays in the list this long, saying so (Otok 1.76.0)
 KINDS = {"SUCCESS": "ok", "FAILURE": "fail", "ERROR": "fail", "PENDING": "wait", "EXPECTED": "wait"}
 
 
@@ -435,6 +439,28 @@ def repo_of(url):
     return parts[4] if len(parts) > 4 else ""
 
 
+def check_counts(rollup):
+    """(finished, all) checks of a commit, from both kinds (check runs and statuses); (0, 0) when GitHub does not say."""
+    c = (rollup or {}).get("contexts") or {}
+    by = [x for k in ("checkRunCountsByState", "statusContextCountsByState") for x in (c.get(k) or []) if isinstance(x, dict)]
+    count = lambda x: x.get("count") if isinstance(x.get("count"), int) else 0
+    total = sum(count(x) for x in by) or (c.get("totalCount") if isinstance(c.get("totalCount"), int) else 0)
+    return max(0, total - sum(count(x) for x in by if x.get("state") in RUNNING)) if by else 0, total
+
+
+def fetch_state(url):
+    """"MERGED", "CLOSED" or "OPEN" of one pull request, or None when GitHub did not answer."""
+    if shutil.which("gh") is None:
+        return None
+    try:
+        p = subprocess.run(["timeout", "10", "gh", "pr", "view", url, "--json", "state", "-q", ".state"], capture_output=True, text=True,
+                           timeout=15, cwd="/tmp", stdin=subprocess.DEVNULL)
+        v = p.stdout.strip()
+        return v if p.returncode == 0 and v in ("MERGED", "CLOSED", "OPEN") else None
+    except Exception:
+        return None
+
+
 def fetch_prs():
     """[pull requests], the last changed first, or None when GitHub did not answer or gh is not installed.
     "author" is empty for Damir's own."""
@@ -450,10 +476,15 @@ def fetch_prs():
         out = []
         for n, own in [(n, True) for n in mine] + [(n, False) for n in others]:
             commit = n["commits"]["nodes"][0]["commit"] if n.get("commits", {}).get("nodes") else {}
-            kind = KINDS.get((commit.get("statusCheckRollup") or {}).get("state"), "")  # "" right after a push
+            rollup = commit.get("statusCheckRollup") or {}
+            kind = KINDS.get(rollup.get("state"), "")  # "" right after a push
+            done, total = check_counts(rollup)
+            threads = [t for t in ((n.get("reviewThreads") or {}).get("nodes") or []) if isinstance(t, dict)]
             if re.fullmatch(URL, str(n.get("url"))):
                 out.append({"url": n["url"], "number": int(n["number"]), "text": clip(n.get("title")), "oid": str(commit.get("oid")),
-                            "check": kind, "draft": n.get("isDraft") is True, "updated": epoch(n.get("updatedAt")), "created": epoch(n.get("createdAt")),
+                            "check": kind, "draft": n.get("isDraft") is True, "done": done, "total": total,
+                            "conflict": {"CONFLICTING": True, "MERGEABLE": False}.get(n.get("mergeable")),  # None: GitHub does not know yet
+                            "comments": sum(1 for t in threads if t.get("isResolved") is False), "updated": epoch(n.get("updatedAt")), "created": epoch(n.get("createdAt")),
                             "author": "" if own else clip((n.get("author") or {}).get("login") or "?", 40)})
         return sorted(out, key=lambda p: -p["updated"])
     except Exception:
@@ -466,8 +497,16 @@ class Checks:
     def __init__(self, told):
         self.told = told  # url -> {oid, check: what was told last, seen}; None before the first reading ever
         self.since, self.good = {}, {}  # url -> when its checks were first seen running; (oid, since when) passed
+        # url -> whether it had a conflict when GitHub last said (it says "unknown" for a while after a push); what was saved counts too
+        self.conflict = {u: t["conf"] for u, t in (told or {}).items() if t.get("conf") is not None}
 
     def update(self, prs, now):
+        for p in prs:  # what GitHub does not know keeps what was known; a pull request that never was known is no conflict
+            if p.get("conflict") is None:
+                p["conflict"] = self.conflict.get(p["url"])
+            else:
+                self.conflict[p["url"]] = p["conflict"]
+        self.conflict = {u: v for u, v in self.conflict.items() if u in {p["url"] for p in prs} or u in (self.told or {})}  # one missing from an answer is remembered
         prs = [p for p in prs if not p.get("author")]  # how someone else's checks end is not Damir's news
         first, old, listed = self.told is None, self.told or {}, {p["url"] for p in prs}
         # One missing from this answer keeps what is known of it.
@@ -500,6 +539,15 @@ class Checks:
             elif check == "fail" and t["check"] != "fail":
                 t = {"oid": p["oid"], "check": "fail"}
                 events.append({"k": "pr", "job": self.job(p, "prfail")})
+            # A conflict is news only when it ARISES: it was clean when last known (1.76.0). What 1.75.0 saved has no such mark, so
+            # a conflict that is already there is only remembered.
+            was, now_conflict = (old.get(url) or {}).get("conf"), p.get("conflict")
+            if now_conflict is None:
+                t["conf"] = was
+            else:
+                t["conf"] = now_conflict
+                if now_conflict and was is False:
+                    events.append({"k": "pr", "job": self.job(p, "prconf")})
             told[url] = t
             if check == "wait":
                 self.since.setdefault(url, now)
@@ -515,9 +563,9 @@ class Checks:
         return any(self.told.get(u, {}).get("check") != "ok" for u in self.good) if self.told else False
 
     def job(self, p, kind):
-        title = "PR #%d" % p["number"] + (" otvoren" if kind == "prnew" else "")
+        title = "PR #%d" % p["number"] + (" otvoren" if kind == "prnew" else " ima sukob" if kind == "prconf" else "")
         # Its own key: in the queue of the island the newest of a key is kept, and the result must not swallow the news of the pull request (nor the news the result).
-        return {"key": ("prnew:" if kind == "prnew" else "pr:") + p["url"], "app": "news", "kind": kind, "url": p["url"], "title": title, "text": p["text"],
+        return {"key": ({"prnew": "prnew:", "prconf": "prconf:"}.get(kind) or "pr:") + p["url"], "app": "news", "kind": kind, "url": p["url"], "title": title, "text": p["text"],
                 "critical": kind == "prfail", "since": int(self.since.get(p["url"], 0) * 1000), "made": int(p.get("created", 0) * 1000)}
 
 
@@ -526,7 +574,50 @@ def open_rows(prs):
     kinds = {"ok": "prdone", "fail": "prfail", "wait": "prwait"}
     return [{"key": "pr:" + p["url"], "url": p["url"], "repo": repo_of(p["url"]), "text": p["text"],
              "kind": kinds.get(p["check"], "pr"), "draft": p.get("draft", False),
-             "author": p.get("author", "")} for p in prs]
+             "author": p.get("author", ""), "conflict": p.get("conflict") is True, "comments": int(p.get("comments") or 0),
+             "done": int(p.get("done") or 0), "total": int(p.get("total") or 0)} for p in prs]
+
+
+class Gone:
+    """A pull request that left the list is asked about once; a merged one stays in the list a moment, saying so (Otok 1.76.0).
+    Closed without merging, or GitHub not answering: it only goes."""
+
+    def __init__(self, ask):
+        self.ask = ask  # ask(url) -> a future of "MERGED", "CLOSED", "OPEN" or None
+        self.prev, self.out = [], []  # the rows of the last list as GitHub gave them; as they were shown, held ones too
+        self.asking, self.until, self.asked = {}, {}, set()  # url -> (future, row); url -> (when it goes, row); asked once already
+
+    def update(self, rows, now):
+        """The rows to show: the new ones, each held one in the place where it was."""
+        live = {r["url"] for r in rows}
+        self.asked &= {r["url"] for r in self.prev} | set(self.asking) | set(self.until)
+        self.asked -= live  # back on the list: if it leaves again it is asked again
+        for r in self.prev:
+            if r["url"] not in live and r["url"] not in self.asked:
+                self.asked.add(r["url"])
+                self.asking[r["url"]] = (self.ask(r["url"]), r)
+        for u, (f, row) in list(self.asking.items()):
+            if u in live:
+                del self.asking[u]  # it was only missing from one answer
+            elif f.done():
+                del self.asking[u]
+                try:
+                    merged = f.result() == "MERGED"
+                except Exception:
+                    merged = False
+                if merged:
+                    self.until[u] = (now + MERGE_HOLD, dict(row, kind="prmerged"))
+        for u in [u for u, (t, _) in self.until.items() if t <= now or u in live]:
+            del self.until[u]
+        held = [(u, row) for u, (f, row) in self.asking.items()] + [(u, row) for u, (t, row) in self.until.items()]
+        out = list(rows)
+        for u, row in held:
+            out.insert(min(next((i for i, r in enumerate(self.out) if r["url"] == u), 0), len(out)), row)
+        self.prev, self.out = list(rows), out
+        return out
+
+    def holding(self):
+        return bool(self.until or self.asking)
 
 
 def chase_step(left):
@@ -621,10 +712,12 @@ def main():
     rows, opened, shown, saved, buf = [], [], None, None, b""
     pool, asked, asked_at, next_at, offline = ThreadPoolExecutor(max_workers=1), None, 0, 0, 0
     chase = ()
+    pool_state = ThreadPoolExecutor(max_workers=2)  # the question about a pull request that left the list; not behind the list
+    gone, listed_rows = Gone(lambda u: pool_state.submit(fetch_state, u)), []
     asleep, again = False, False  # the screen is locked: systemd is not asked; a pull request was made while GitHub was asked
     gh_since, renew, renew_at = 0, None, 0  # when GitHub began not to answer (s); what the renewal said, and when it was asked (monotonic)
     while True:
-        if select.select([0], [], [], 2)[0]:
+        if select.select([0], [], [], 0.2 if gone.holding() else 2)[0]:
             chunk = os.read(0, 4096)
             if not chunk:
                 os._exit(0)  # not waiting for GitHub
@@ -663,7 +756,7 @@ def main():
             gh_since = 0 if prs is not None else gh_since or now
             if prs is not None:
                 rows, new = checks.update(prs, now)
-                opened = open_rows(prs)
+                listed_rows = open_rows(prs)
                 events += new
                 offline = 0
             else:
@@ -672,7 +765,7 @@ def main():
                 offline += 1
                 if offline >= 2:
                     rows = [r for r in rows if r["kind"] != "prwait"]
-                    opened = [dict(r, kind="pr") if r["kind"] == "prwait" else r for r in opened]
+                    listed_rows = [dict(r, kind="pr") if r["kind"] == "prwait" else r for r in listed_rows]
             next_at = time.monotonic() + (FAST if prs is None and offline < 2 else OFFLINE if prs is None else FAST if checks.since or checks.unsure() else SLOW)
             if again:
                 next_at, again = 0, False
@@ -680,6 +773,7 @@ def main():
                 wait, chase = chase_step(chase)
                 if wait is not None:
                     next_at = min(next_at, time.monotonic() + wait)
+        opened = gone.update(listed_rows, time.monotonic())
         state = json.dumps([told, checks.told, forecast.state()])
         if state != saved:
             save(told, checks.told, forecast.state())

@@ -671,6 +671,213 @@ class NewPr(unittest.TestCase):
         self.assertEqual([r["kind"] for r in n.open_rows([self.pr("")])], ["pr"])
 
 
+class Conflict(unittest.TestCase):
+    """Otok 1.76.0: a conflict on Damir's pull request is told once, when it ARISES; what is already there is only remembered."""
+
+    def pr(self, conflict, url=URL, oid="a", **kw):
+        return dict({"url": url, "number": int(url.rsplit("/", 1)[1]), "text": "Gumb", "oid": oid, "check": "", "updated": NOW - 9999,
+                     "created": NOW - 99999, "author": "", "conflict": conflict}, **kw)
+
+    def kinds(self, ev):
+        return [e["job"]["kind"] for e in ev]
+
+    def ready(self, conflict=False):
+        c = n.Checks(None)
+        c.update([], NOW)
+        c.update([self.pr(conflict)], NOW)
+        return c
+
+    def test_a_conflict_that_arises_is_one_card(self):
+        c = self.ready(False)
+        _, ev = c.update([self.pr(True)], NOW + 30)
+        self.assertEqual(self.kinds(ev), ["prconf"])
+        job = ev[0]["job"]
+        self.assertEqual((ev[0]["k"], job["title"], job["text"], job["url"], job["key"]), ("pr", "PR #7 ima sukob", "Gumb", URL, "prconf:" + URL))
+        self.assertEqual(c.update([self.pr(True)], NOW + 60)[1], [], "isti sukob dvaput: bez druge kartice")
+        self.assertEqual(c.update([self.pr(True, oid="b")], NOW + 90)[1], [], "ni nakon novog commita, dok traje")
+
+    def test_solved_and_back_is_a_new_card(self):
+        c = self.ready(False)
+        c.update([self.pr(True)], NOW + 30)
+        self.assertEqual(c.update([self.pr(False)], NOW + 60)[1], [])
+        self.assertEqual(self.kinds(c.update([self.pr(True)], NOW + 90)[1]), ["prconf"])
+
+    def test_unknown_keeps_the_last_known_state(self):
+        c = self.ready(False)
+        self.assertEqual(c.update([self.pr(None)], NOW + 30)[1], [])
+        self.assertEqual(self.kinds(c.update([self.pr(True)], NOW + 60)[1]), ["prconf"], "sukob nakon nepoznatog se javlja")
+        c = self.ready(True)
+        self.assertEqual(c.update([self.pr(None)], NOW + 30)[1], [])
+        self.assertEqual(c.update([self.pr(False)], NOW + 60)[1], [])
+        self.assertEqual(self.kinds(c.update([self.pr(True)], NOW + 90)[1]), ["prconf"])
+        rows = n.open_rows([dict(self.pr(False), conflict=False)])
+        self.assertFalse(rows[0]["conflict"], "nepoznato od početka nije sukob")
+
+    def test_unknown_keeps_a_conflict_in_the_list(self):
+        c = self.ready(True)
+        prs = [self.pr(None)]
+        c.update(prs, NOW + 30)
+        self.assertTrue(n.open_rows(prs)[0]["conflict"], "zadnje poznato stanje ostaje")
+
+    def test_a_remembered_conflict_survives_a_restart_while_github_says_unknown(self):
+        c = n.Checks({URL: {"oid": "a", "check": "ok", "seen": True, "conf": True}})
+        prs = [self.pr(None)]
+        c.update(prs, NOW)
+        self.assertTrue(n.open_rows(prs)[0]["conflict"], "sukob iz news.json vrijedi dok GitHub ne zna")
+
+    def test_unknown_from_the_start_is_no_conflict_and_no_card(self):
+        c = n.Checks(None)
+        c.update([], NOW)
+        prs = [self.pr(None)]
+        self.assertEqual(c.update(prs, NOW)[1], [])
+        self.assertFalse(n.open_rows(prs)[0]["conflict"])
+        self.assertEqual(c.update([self.pr(True)], NOW + 30)[1], [], "bez prethodnog čistog stanja nema kartice")
+
+    def test_the_first_reading_ever_is_silent(self):
+        c = n.Checks(None)
+        self.assertEqual(c.update([self.pr(True)], NOW), ([], []))
+        self.assertEqual(c.update([self.pr(True)], NOW + 30)[1], [])
+        self.assertTrue(c.told[URL]["conf"])
+
+    def test_news_json_of_1_75_0_without_the_mark_does_not_tell_what_is_there(self):
+        c = n.Checks({URL: {"oid": "a", "check": "ok", "seen": True}})
+        self.assertEqual(c.update([self.pr(True)], NOW)[1], [], "postojeći sukob pri prvom pokretanju")
+        self.assertEqual(c.update([self.pr(True)], NOW + 30)[1], [])
+        c = n.Checks({URL: {"oid": "a", "check": "ok", "seen": True}})
+        c.update([self.pr(False)], NOW)
+        self.assertEqual(self.kinds(c.update([self.pr(True)], NOW + 30)[1]), ["prconf"])
+
+    def test_karlos_gets_no_card_but_the_row_knows(self):
+        c = self.ready(False)
+        theirs = self.pr(True, author="karlocicko")
+        self.assertEqual(c.update([theirs], NOW + 30)[1], [])
+        self.assertTrue(n.open_rows([theirs])[0]["conflict"])
+
+    def test_a_new_pr_that_comes_with_a_conflict_is_only_new(self):
+        c = n.Checks(None)
+        c.update([], NOW)
+        _, ev = c.update([self.pr(True, created=NOW - 60)], NOW)
+        self.assertEqual(self.kinds(ev), ["prnew"])
+
+    def test_github_says_what_the_row_needs(self):
+        for word in ("mergeable", "reviewThreads", "checkRunCountsByState", "statusContextCountsByState"):
+            self.assertIn(word, n.QUERY)
+        node = lambda c: {"number": 3, "title": "x", "url": URL, "updatedAt": iso(NOW), "createdAt": iso(NOW - 120), "isDraft": False, "mergeable": c,
+                          "reviewThreads": {"nodes": [{"isResolved": False}, {"isResolved": True}, {"isResolved": False}]},
+                          "commits": {"nodes": [{"commit": {"oid": "a", "statusCheckRollup": {"state": "PENDING", "contexts": {
+                              "totalCount": 7, "checkRunCountsByState": [{"state": "SUCCESS", "count": 3}, {"state": "IN_PROGRESS", "count": 1}, {"state": "SKIPPED", "count": 1}],
+                              "statusContextCountsByState": [{"state": "SUCCESS", "count": 1}, {"state": "PENDING", "count": 1}]}}}}]}}
+        answer = json.dumps({"data": {"search": {"nodes": [node("CONFLICTING"), node("MERGEABLE"), node("UNKNOWN")]}}})
+        with mock.patch.object(n.shutil, "which", return_value="/usr/bin/gh"), \
+             mock.patch.object(n.subprocess, "run", return_value=mock.Mock(stdout=answer, returncode=0)):
+            prs = n.fetch_prs()
+        self.assertEqual([p["conflict"] for p in prs], [True, False, None])
+        self.assertEqual((prs[0]["comments"], prs[0]["done"], prs[0]["total"]), (2, 5, 7), "dvije nerije\u0161ene teme; 5 od 7 gotovo, obje vrste")
+        row = n.open_rows(prs)[0]
+        self.assertEqual((row["conflict"], row["comments"], row["done"], row["total"]), (True, 2, 5, 7))
+
+    def test_an_answer_without_the_new_fields_is_fine(self):
+        node = {"number": 3, "title": "x", "url": URL, "updatedAt": iso(NOW), "isDraft": False,
+                "commits": {"nodes": [{"commit": {"oid": "a", "statusCheckRollup": {"state": "SUCCESS"}}}]}}
+        answer = json.dumps({"data": {"search": {"nodes": [node]}}})
+        with mock.patch.object(n.shutil, "which", return_value="/usr/bin/gh"), \
+             mock.patch.object(n.subprocess, "run", return_value=mock.Mock(stdout=answer, returncode=0)):
+            row = n.open_rows(n.fetch_prs())[0]
+        self.assertEqual((row["conflict"], row["comments"], row["done"], row["total"]), (False, 0, 0, 0))
+
+
+class GoneTests(unittest.TestCase):
+    """Otok 1.76.0: a pull request that left the list is asked about once; a merged one stays a moment saying so."""
+
+    class Fut:
+        def __init__(self, v): self.v = v
+        def done(self): return True
+        def result(self): return self.v
+
+    def setUp(self):
+        self.asked = []
+        self.answer = {}
+        def ask(u):
+            self.asked.append(u)
+            return self.Fut(self.answer.get(u))
+        self.g = n.Gone(ask)
+
+    def row(self, k, kind="prdone"):
+        return {"key": "pr:u%d" % k, "url": "u%d" % k, "kind": kind}
+
+    def urls(self, rows):
+        return [(r["url"], r["kind"]) for r in rows]
+
+    def test_merged_stays_a_moment_in_its_place_then_goes(self):
+        self.answer["u2"] = "MERGED"
+        self.g.update([self.row(1), self.row(2), self.row(3)], 0)
+        out = self.g.update([self.row(1), self.row(3)], 1)
+        self.assertEqual(self.urls(out), [("u1", "prdone"), ("u2", "prmerged"), ("u3", "prdone")])
+        self.assertEqual(self.urls(self.g.update([self.row(1), self.row(3)], 1 + n.MERGE_HOLD / 2)), self.urls(out))
+        self.assertEqual(self.urls(self.g.update([self.row(1), self.row(3)], 1 + n.MERGE_HOLD + 0.1)), [("u1", "prdone"), ("u3", "prdone")])
+        self.assertFalse(self.g.holding())
+        self.g.update([self.row(1), self.row(3)], 20)
+        self.assertEqual(self.asked, ["u2"], "provjereno samo jednom")
+
+    def test_closed_or_unanswered_only_goes(self):
+        for verdict in ("CLOSED", "OPEN", None):
+            self.setUp()
+            self.answer["u2"] = verdict
+            self.g.update([self.row(1), self.row(2)], 0)
+            self.assertEqual(self.urls(self.g.update([self.row(1)], 1)), [("u1", "prdone")], verdict)
+
+    def test_one_that_was_only_missing_from_an_answer_is_not_merged(self):
+        self.answer["u2"] = "MERGED"
+        self.g.update([self.row(1), self.row(2)], 0)
+        self.g.update([self.row(1)], 1)
+        self.assertEqual(self.urls(self.g.update([self.row(1), self.row(2)], 1.1)), [("u1", "prdone"), ("u2", "prdone")])
+
+    def test_one_that_went_and_came_back_is_asked_again_when_it_really_merges(self):
+        self.g.update([self.row(1), self.row(2)], 0)
+        self.g.update([self.row(1)], 1)  # missing from one answer, GitHub says nothing
+        self.g.update([self.row(1), self.row(2)], 2)
+        self.answer["u2"] = "MERGED"
+        out = self.g.update([self.row(1)], 3)
+        self.assertEqual(self.urls(out), [("u1", "prdone"), ("u2", "prmerged")])
+
+    def test_a_late_answer_of_a_first_absence_is_not_merged_later(self):
+        class Slow(self.Fut):
+            def done(self): return False
+        futures = []
+        def ask(u):
+            futures.append(Slow("MERGED"))
+            return futures[-1]
+        g = n.Gone(ask)
+        g.update([self.row(1), self.row(2)], 0)
+        g.update([self.row(1)], 1)  # asked, pending
+        g.update([self.row(1), self.row(2)], 2)  # back while the question lasts
+        futures[0].done = lambda: True  # the old answer arrives late
+        out = g.update([self.row(1), self.row(2)], 3)
+        self.assertEqual(self.urls(out), [("u1", "prdone"), ("u2", "prdone")])
+        self.assertFalse(g.holding())
+
+    def test_a_pending_answer_holds_the_row_as_it_was(self):
+        class Slow(self.Fut):
+            def done(self): return False
+        g = n.Gone(lambda u: Slow(None))
+        g.update([self.row(1), self.row(2)], 0)
+        self.assertEqual(self.urls(g.update([self.row(1)], 1)), [("u1", "prdone"), ("u2", "prdone")])
+        self.assertTrue(g.holding())
+
+    def test_the_first_list_asks_nothing(self):
+        self.g.update([self.row(1)], 0)
+        self.assertEqual(self.asked, [])
+
+    def test_the_question_is_gh_pr_view(self):
+        with mock.patch.object(n.shutil, "which", return_value="/usr/bin/gh"), \
+             mock.patch.object(n.subprocess, "run", return_value=mock.Mock(stdout="MERGED\n", returncode=0)) as run:
+            self.assertEqual(n.fetch_state(URL), "MERGED")
+        self.assertIn("view", run.call_args[0][0])
+        with mock.patch.object(n.shutil, "which", return_value="/usr/bin/gh"), \
+             mock.patch.object(n.subprocess, "run", return_value=mock.Mock(stdout="", returncode=1)):
+            self.assertIsNone(n.fetch_state(URL))
+
+
 class Poke(unittest.TestCase):
     """The overview opened: GitHub is asked now, not up to two minutes later."""
 

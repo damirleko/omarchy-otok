@@ -123,7 +123,7 @@ PanelWindow {
       else if (before || noting) l = []
       else if (s.k === "alert") l = otok.askRows({ big: true })
       else if (s.k === "limit" || s.k === "pr") {
-        l = s.jobs.map(function(j) { return { kind: j.kind, jobs: [j], big: j.kind === "prnew" } })  // a new pull request has its button
+        l = s.jobs.map(function(j) { return { kind: j.kind, jobs: [j], big: j.kind === "prnew" || j.kind === "prconf" } })  // a new pull request, or one that got a conflict, has its button
         l = l.filter(function(r) { return r.kind === "prfail" }).concat(l.filter(function(r) { return r.kind !== "prfail" }))  // a failure leads, and the card is red
       }
       else l = [{ kind: s.k, jobs: s.jobs }]

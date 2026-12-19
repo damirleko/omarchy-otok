@@ -269,10 +269,10 @@ Item {
       compare(bigOf([pr(1, { kind: "prfail", author: "karlo" }), pr(2, { kind: "prdone" }), pr(3, { kind: "prfail", draft: true })]), "3", "nacrt s palim provjerama je i dalje pravilo 1")
     }
     function test_11_big_pr_rule_two_is_Damirs_first_finished_that_is_no_draft() {
-      compare(bigOf([pr(1, { kind: "prdone", author: "karlo" }), pr(2, { kind: "prdone", draft: true }), pr(3, { kind: "prwait" }), pr(4, { kind: "prdone" })]), "4")
+      compare(bigOf([pr(1, { kind: "prdone", author: "karlo" }), pr(2, { kind: "prdone", draft: true }), pr(3, { kind: "prwait", author: "karlo" }), pr(4, { kind: "prdone" })]), "4")  // 1.76.0: Damir's own whose checks run now comes before (tst_176)
     }
     function test_12_big_pr_rule_three_is_the_first_whoever_it_is() {
-      compare(bigOf([pr(7, { kind: "prwait", author: "karlo" }), pr(8, { kind: "prwait" })]), "7")
+      compare(bigOf([pr(7, { kind: "prwait", author: "karlo" }), pr(8, { kind: "prwait", author: "karlo" })]), "7")  // 1.76.0: only Karlo's, else Damir's waiting one is first
       compare(bigOf([pr(5, { kind: "prfail", author: "karlo" }), pr(6, { kind: "prdone", author: "karlo" })]), "5", "samo Karlovi: nikad crven, prvi je velik")
       var s = setup({ openPrs: [pr(5, { kind: "prfail", author: "karlo" })] }, []); wait(40)
       verify(String(big(s).ink) !== String(Commons.Color.urgent), "Karlov PR nikad nije crven")

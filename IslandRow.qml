@@ -11,7 +11,7 @@ import "Doing.js" as D
 Item {
   id: row
   required property var otok
-  required property string kind  // start, done, sum, need, error, limit, prnew, prdone, prfail, prwait, or work in the list of all
+  required property string kind  // start, done, sum, need, error, limit, prnew, prconf, prdone, prfail, prwait, or work in the list of all
   required property var jobs
   required property bool live  // on screen, so its mark may move
   property real come: 1  // how far an event's lines have come in, one after the other
@@ -30,7 +30,7 @@ Item {
   readonly property bool alert: kind === "need" || kind === "error"
   readonly property bool asksToo: kind === "sum" && job.ms === undefined  // those who ask are first
   readonly property color prInk: otok.light ? "#6D4AC8" : "#A78BFA"  // the sign of a pull request that was just made
-  readonly property color tint: kind === "need" || asksToo ? otok.attention : kind === "error" || kind === "prfail" || job.critical ? Commons.Color.urgent
+  readonly property color tint: kind === "need" || asksToo ? otok.attention : kind === "error" || kind === "prfail" || kind === "prconf" || job.critical ? Commons.Color.urgent
       : kind === "limit" ? Commons.Color.warning : kind === "prnew" ? prInk : Commons.Color.accent
   readonly property string said: many ? "" : String(job.said || "")
   readonly property bool hovered: hover.hovered
@@ -131,9 +131,9 @@ Item {
             readonly property bool gemini: slot.modelData.group === "Gemini"
             avatar: slot.modelData.avatar || ""
             worker: slot.modelData.worker === true
-            sign: row.pr ? "\u{F04C2}" : gemini ? "✦" : "✻"
+            sign: row.kind === "prconf" ? "\u{F0026}" : row.pr ? "\u{F04C2}" : gemini ? "✦" : "✻"
             appIcon: !row.pr && !gemini ? row.otok.appIcon(slot.modelData) : ""
-            ink: row.kind === "prnew" ? row.prInk : row.pr ? Commons.Color.popups.text : gemini ? "#74A8C7" : "#D97757"
+            ink: row.kind === "prnew" ? row.prInk : row.kind === "prconf" ? row.otok.ink(Commons.Color.urgent) : row.pr ? Commons.Color.popups.text : gemini ? "#74A8C7" : "#D97757"
           }
           Image {
             objectName: "rowBadge"
@@ -261,7 +261,7 @@ Item {
           opacity: slot.offers ? 0 : 1
           Behavior on opacity { NumberAnimation { duration: Style.duration(160) } }
           Gauge { objectName: "rowGauge"; visible: row.kind === "limit" || row.kind === "prwait"; pct: row.kind === "prwait" ? 28 : row.otok.limitShown(row.job); tint: row.kind === "prwait" ? Commons.Color.warning : row.tint; anchors.centerIn: parent }
-          Ring { objectName: "rowRing"; visible: row.kind !== "limit" && row.kind !== "prwait" && row.kind !== "prnew"; kind: row.sending ? "start" : row.went ? "done" : ({ work: "start", prnew: "done", prdone: "done", prfail: "error", sum: row.asksToo ? "need" : "done" })[row.kind] || row.kind; tint: row.tint; live: row.live; anchors.centerIn: parent }
+          Ring { objectName: "rowRing"; visible: row.kind !== "limit" && row.kind !== "prwait" && row.kind !== "prnew" && row.kind !== "prconf"; kind: row.sending ? "start" : row.went ? "done" : ({ work: "start", prnew: "done", prdone: "done", prfail: "error", sum: row.asksToo ? "need" : "done" })[row.kind] || row.kind; tint: row.tint; live: row.live; anchors.centerIn: parent }
         }
         // What a click on the mark does, in words, only while the mouse is on it; it lies over the row.
         Tip {
