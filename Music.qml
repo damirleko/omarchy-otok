@@ -2,9 +2,11 @@ import QtQuick
 import Quickshell.Widgets
 import qs.Commons
 import qs.Commons as Commons
+import "Wave.js" as W
 
 // What plays, in the open island (Damir, 7.12.2026.). Under the title: the bar, then the three buttons in the middle with the time passed on the left and the length on the right
 // (M1, Damir, 14.12.2026.). A button the player does not offer stays, faint. No length, no bar.
+// Its ground has the color of the cover (1.77.0).
 Item {
   id: row
   required property var otok
@@ -18,6 +20,23 @@ Item {
   readonly property real position: song.position
   function clock(seconds) { return song.clock(seconds) }
   height: Math.max(Style.space(60), info.implicitHeight + Style.space(20))  // a long title takes a second line
+  // The ground has the color of the cover (1.77.0); a grey cover or none leaves it as it was.
+  Rectangle {
+    id: musicGround
+    objectName: "musicGround"
+    readonly property var hue: row.otok.sound ? row.otok.sound.hue : null
+    // The same as on the card: the color of the cover that goes from the left into the dark, the words at least 4.5 to 1 on it.
+    readonly property var wash: hue ? W.wash(hue, Commons.Color.popups.background, Commons.Color.popups.text, 0.72) : null
+    visible: !!wash
+    anchors { fill: parent; leftMargin: Style.space(6); rightMargin: Style.space(6) }
+    radius: Style.space(14)
+    gradient: Gradient {
+      orientation: Gradient.Horizontal
+      GradientStop { position: 0; color: musicGround.wash ? musicGround.wash.from : "transparent" }
+      GradientStop { position: W.WASH_MID; color: musicGround.wash ? musicGround.wash.mid : "transparent" }
+      GradientStop { position: 1; color: musicGround.wash ? musicGround.wash.to : "transparent" }
+    }
+  }
   ClippingRectangle {
     id: art
     objectName: "musicArt"

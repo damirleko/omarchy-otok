@@ -3,6 +3,7 @@ import Quickshell.Widgets
 import qs.Commons
 import qs.Commons as Commons
 import "Doing.js" as D
+import "Wave.js" as W
 
 // One activity on top of the big overview (1.70.0), as a card 64 high: the picture or the cover, the name, one fact,
 // and on the right what can be done (the buttons of the song, the end of the recording, deleting a reminder). The ground
@@ -13,6 +14,9 @@ import "Doing.js" as D
 // it does now (writes, a command, looks, tests) and, when its plan has steps, "3 / 6", and the line under the words is divided
 // by the steps (1.71.0); before them, in yellow, how full its conversation is, from 80 % (1.72.0). watch.py reads all of it from
 // its transcript, never what is in a command or a file (Doing.qml). Claude in T3 Code has a small T3 in the corner of its face.
+// The card of the music (1.77.0) is 100 high: above the cover, the words and five dashes that follow the sound (Wave.qml), under them
+// the three buttons in a row of their own; its ground is the color of the cover that goes from the left, smoothly, into the dark (grey, or
+// none: the theme's, as before).
 ClippingRectangle {
   id: card
   required property var view
@@ -23,6 +27,10 @@ ClippingRectangle {
   readonly property bool narrow: width < Style.space(330)
   readonly property bool light: view.lightTheme
   readonly property color text1: Commons.Color.popups.text
+  readonly property bool twoRows: act.kind === "music"
+  readonly property var coverHue: twoRows && otok.sound ? otok.sound.hue : null
+  // The ground of the music with a cover: { from, mid, to } (Wave.js), the words read on it at least 4.5 to 1.
+  readonly property var wash: coverHue ? W.wash(coverHue, Commons.Color.popups.background, text1, 0.72) : null
 
   MusicInfo { id: song; otok: card.otok; active: card.view.live && card.view.visible && card.act.kind === "music" }
 
@@ -40,7 +48,7 @@ ClippingRectangle {
   // What the card says now, as plain values; `held` is the last of them, for a card whose activity is over.
   readonly property var fresh: !going || (act.kind === "rec" && !(otok.film.rec > 0)) ? null : act.kind === "music" ? ({
       title: player.trackTitle || "", datum: player.trackArtist || player.identity || "", art: song.art, who: "",
-      track: song.timed ? song.position / song.length : -1, paused: player.isPlaying !== true, busy: false, long: false, hue: Commons.Color.accent,
+      track: song.timed ? song.position / song.length : -1, paused: player.isPlaying !== true, busy: false, long: false, hue: coverHue || Commons.Color.accent,
       tip: tipTitle(player.trackTitle || "") + "\n" + [player.trackArtist, player.identity].filter(Boolean).join(" · ")
         + (song.timed ? "\n" + song.clock(song.position) + " / " + song.clock(song.length) : "") + (player.isPlaying !== true ? " · pauzirano" : "") })
     : act.kind === "agent" ? ({
@@ -66,12 +74,24 @@ ClippingRectangle {
   readonly property bool cardTip: true  // its bubble may have 6 lines (the others 4)
 
   radius: Style.space(16)
-  color: Util.alpha(d.hue, d.art || d.who ? 0.1 : 0.2)
-  // The colors of the cover or of the face: the picture in 3 by 2 points, drawn out smoothly over the card.
-  Image { objectName: "cardWash"; anchors.fill: parent; source: card.d.art || card.d.who; fillMode: Image.Stretch; smooth: true; sourceSize.width: 3; sourceSize.height: 2 }
+  color: wash ? wash.to : Util.alpha(d.hue, d.art || d.who ? 0.1 : 0.2)
+  // The music with a cover: one color that goes from the left into the dark, nothing else under the words.
+  Rectangle {
+    objectName: "cardGradient"
+    visible: !!card.wash
+    anchors.fill: parent
+    gradient: Gradient {
+      orientation: Gradient.Horizontal
+      GradientStop { position: 0; color: card.wash ? card.wash.from : "transparent" }
+      GradientStop { position: W.WASH_MID; color: card.wash ? card.wash.mid : "transparent" }
+      GradientStop { position: 1; color: card.wash ? card.wash.to : "transparent" }
+    }
+  }
+  // The others: the colors of the cover or of the face, the picture in 3 by 2 points, drawn out smoothly over the card.
+  Image { objectName: "cardWash"; visible: !card.wash; anchors.fill: parent; source: card.wash ? "" : card.d.art || card.d.who; fillMode: Image.Stretch; smooth: true; sourceSize.width: 3; sourceSize.height: 2 }
   // Dimmed so the words read on any cover, a white one or a black one: a little less while it plays than while it is paused.
-  Rectangle { anchors.fill: parent; color: Util.alpha(Commons.Color.popups.background, card.light ? (card.d.paused ? 0.92 : 0.86) : card.d.paused ? 0.84 : 0.72) }
-  Rectangle { anchors.fill: parent; color: Util.alpha(card.text1, 0.06) }
+  Rectangle { visible: !card.wash; anchors.fill: parent; color: Util.alpha(Commons.Color.popups.background, card.light ? (card.d.paused ? 0.92 : 0.86) : card.d.paused ? 0.84 : 0.72) }
+  Rectangle { visible: !card.wash; anchors.fill: parent; color: Util.alpha(card.text1, 0.06) }
 
   HoverHandler { id: aim }
   onHoveredChanged: view.tipHover(card, tipText)
@@ -89,11 +109,13 @@ ClippingRectangle {
     onClicked: { card.view.tipOff(card); card.otok.openJob(card.d.job) }
   }
 
+  // What is above the buttons of the music: the cover, the words and the dashes are centered in it; for the others it is the whole card.
+  Item { id: upper; width: parent.width; height: card.twoRows ? Style.space(64) : card.height }
   Item {
     id: icon
     objectName: "cardIcon"
     x: Style.space(10)
-    anchors.verticalCenter: parent.verticalCenter
+    anchors.verticalCenter: upper.verticalCenter
     width: Style.space(44); height: width
     Face {
       visible: card.act.kind === "agent"
@@ -125,11 +147,34 @@ ClippingRectangle {
     }
   }
   Column {
-    anchors { left: icon.right; leftMargin: Style.space(12); right: ends.left; rightMargin: Style.space(12); verticalCenter: parent.verticalCenter }
+    anchors { left: icon.right; leftMargin: Style.space(12); right: card.twoRows ? dashes.left : ends.left; rightMargin: Style.space(12); verticalCenter: upper.verticalCenter }
     spacing: Style.space(1)
     // A long name goes into a second line (the artist is then in the bubble); an agent's stays one line.
     Plain { id: name; objectName: "cardTitle"; width: parent.width; font.pixelSize: Style.font.body; font.bold: true; text: card.d.title; wrapMode: card.act.kind === "agent" ? Text.NoWrap : Text.Wrap; maximumLineCount: card.act.kind === "agent" ? 1 : 2 }
     Plain { objectName: "cardDatum"; visible: text !== "" && name.lineCount < 2; width: parent.width; font.pixelSize: Style.font.bodySmall; color: card.otok.dim(0.85); text: card.d.datum }
+  }
+  Wave {
+    id: dashes
+    objectName: "cardWave"
+    visible: card.twoRows && !card.ended
+    anchors { right: parent.right; rightMargin: Style.space(14); verticalCenter: upper.verticalCenter }
+    sound: card.otok.sound || null
+    seen: visible && card.view.live && card.view.visible
+    // the lightest of what is under it: the ground there is not one color
+    ground: card.wash ? [W.washAt(card.wash, x / card.width), W.washAt(card.wash, (x + width) / card.width)] : Commons.Color.popups.background
+    fallback: card.text1
+    most: Style.space(30); dash: Style.space(4); gap: Style.space(3)
+  }
+  Row {
+    id: keys
+    objectName: "cardKeys"
+    visible: card.twoRows && !card.ended
+    anchors.horizontalCenter: parent.horizontalCenter
+    y: upper.height + (card.height - Style.space(3) - upper.height - height) / 2
+    spacing: Style.space(26)
+    MusicKey { objectName: "cardPrev"; text: "\u{F04AE}"; can: !!card.player && card.player.canGoPrevious === true; onClicked: card.player.previous() }
+    MusicKey { objectName: "cardPlay"; text: card.player && card.player.isPlaying ? "\u{F03E4}" : "\u{F040A}"; can: !!card.player && card.player.canTogglePlaying === true; onClicked: card.player.togglePlaying() }
+    MusicKey { objectName: "cardNext"; text: "\u{F04AD}"; can: !!card.player && card.player.canGoNext === true; onClicked: card.player.next() }
   }
   Row {
     id: ends
@@ -146,9 +191,6 @@ ClippingRectangle {
       sign: card.d.doing || ""
       load: card.d.load || 0
     }
-    MusicKey { objectName: "cardPrev"; visible: !card.ended && card.act.kind === "music"; anchors.verticalCenter: parent.verticalCenter; text: "\u{F04AE}"; can: !!card.player && card.player.canGoPrevious === true; onClicked: card.player.previous() }
-    MusicKey { objectName: "cardPlay"; visible: !card.ended && card.act.kind === "music"; anchors.verticalCenter: parent.verticalCenter; text: card.player && card.player.isPlaying ? "\u{F03E4}" : "\u{F040A}"; can: !!card.player && card.player.canTogglePlaying === true; onClicked: card.player.togglePlaying() }
-    MusicKey { objectName: "cardNext"; visible: !card.ended && card.act.kind === "music"; anchors.verticalCenter: parent.verticalCenter; text: "\u{F04AD}"; can: !!card.player && card.player.canGoNext === true; onClicked: card.player.next() }
     Chip { id: stopKey; objectName: "cardStop"; bubble: false; visible: !card.ended && card.act.kind === "rec"; height: Style.space(28); glyph: "\u{F04DB}"; tip: "Zaustavi"; tint: Commons.Color.urgent; glow: 1; ink: card.otok.filledInk; onClicked: card.otok.stopFilm() }
     Chip { id: dropKey; objectName: "cardDrop"; bubble: false; visible: !card.ended && card.act.kind === "reminder"; height: Style.space(28); glyph: "\u{F0156}"; tip: "Obriši"; onClicked: card.otok.dropReminder(card.rem) }
   }

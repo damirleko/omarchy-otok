@@ -1,17 +1,24 @@
 import QtQuick
+import Quickshell.Widgets
 import qs.Commons
 import qs.Commons as Commons
 
 // Who works, left of the clock: only the face, no name and no words about the job (R3, Damir, 14.12.2026.;
 // the name went on 14.12.2026.); those are in the card, the drop and the overview. A PR keeps its short
 // "PR #N", which its icon alone cannot tell. The line makes way for the next one. `face` comes from Service.qml.
+// While the music plays and nobody works (1.77.0, `music`) there is only the cover of the song here, small, left of the clock.
 Item {
   id: root
+  objectName: "pillFace"
   property var face: null
   property bool live: true  // on screen, so it may move
   property color cut: "black"  // the capsule behind it
+  property bool music: false
+  property string art: ""
   readonly property bool shown: !!face && !face.idle
-  implicitWidth: shown ? now.x + now.needs + Style.space(8) : 0
+  readonly property bool withCover: music && !shown
+  readonly property real rest: withCover ? Style.space(32) : 0  // what is left of it when nothing is told
+  implicitWidth: shown ? now.x + now.needs + Style.space(8) : withCover ? Style.space(32) : 0
   implicitHeight: Style.space(20)
   clip: true
 
@@ -25,7 +32,7 @@ Item {
     if (!first && live && width > 0 && next.id !== line.id) { before = line; line = next; turn.restart() }
     else line = next
   }
-  onWidthChanged: if (width === 0 && face && face.idle) line = face.line  // gone: nothing left to turn
+  onWidthChanged: if (width <= rest && face && face.idle) line = face.line  // gone (to the cover, if it keeps the place): nothing left to turn
   NumberAnimation { id: turn; target: root; property: "turned"; from: 0; to: 1; duration: Style.duration(280); easing.type: Easing.OutCubic; onFinished: root.before = null }
 
   component Small: Plain { font.pixelSize: Style.font.bodySmall; anchors.verticalCenter: parent.verticalCenter }
@@ -55,6 +62,16 @@ Item {
       font.bold: true
       text: one.d && one.icon !== "face" ? one.d.name : ""
     }
+  }
+  ClippingRectangle {
+    objectName: "pillCover"
+    visible: root.withCover
+    x: Style.space(8)
+    anchors.verticalCenter: parent.verticalCenter
+    width: Style.space(18); height: width; radius: Style.space(5)
+    color: Util.alpha(Commons.Color.popups.text, 0.12)
+    Plain { anchors.centerIn: parent; visible: pic.status !== Image.Ready; elide: Text.ElideNone; font.pixelSize: Style.font.bodySmall; text: "\u{F075A}" }
+    Image { id: pic; anchors.fill: parent; source: root.art; sourceSize.width: 64; sourceSize.height: 64; fillMode: Image.PreserveAspectCrop; asynchronous: true }
   }
   Line { d: root.before; visible: root.turned < 1; y: -Style.space(16) * root.turned; opacity: 1 - root.turned }
   Line { id: now; d: root.line; y: Style.space(16) * (1 - root.turned); opacity: root.turned }

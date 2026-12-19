@@ -56,6 +56,10 @@ BarWidget {
   // Under the mouse it stands still.
   property var face: null
   Binding { target: root; property: "face"; when: !!root.otok && !root.otok.opening && !root.otok.looking && !hit.hovered && !root.otok.startComing; value: root.otok ? root.otok.face : null; restoreMode: Binding.RestoreNone }
+  // The rhythm of the music (1.77.0): while it plays and nobody works, asks or just ended, the cover of the song is left of the clock and
+  // five dashes right of it. Whatever else there is to tell has the place, as before.
+  readonly property var sound: otok ? otok.sound || null : null
+  readonly property bool musicOn: !!sound && otok.musicPill === true && !!face && face.idle
   readonly property real clockWidth: withClock ? slot.x - clockSlot.x : 0
   // It stretches and shrinks like the island of a phone (Damir, 6.12.2026.). The bar keeps its
   // middle section centered, so the clock and the weather make way to both sides.
@@ -134,6 +138,8 @@ BarWidget {
     x: root.beforeSide
     width: root.leadRoom
     face: root.face
+    music: root.musicOn
+    art: root.sound ? root.sound.art : ""
     cut: pill.color
     opacity: root.leadRoom === 0 ? 0 : 1  // an empty clip does not cut everything off
   }
@@ -144,6 +150,8 @@ BarWidget {
     x: (root.withClock ? root.gap : pill.x) + root.side
     y: pill.y
     face: root.face
+    music: root.musicOn
+    sound: root.sound
     blind: root.blindOn
     cut: pill.color
     opacity: root.room === 0 ? 0 : 1

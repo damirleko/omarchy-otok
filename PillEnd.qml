@@ -3,16 +3,19 @@ import qs.Commons
 import qs.Commons as Commons
 
 // Right of the clock: the rhythm of the job in the color of its state, and who else works or asks (R3, Damir, 14.12.2026.).
-// `face` comes from Service.qml.
+// `face` comes from Service.qml. While the music plays and nobody works (1.77.0, `music`) it is five dashes that follow the sound (Wave.qml).
 Item {
   id: root
   property var face: null
   property bool live: true  // on screen, so it may move
   property color cut: "black"  // the capsule behind it
+  property var sound: null
+  property bool music: false  // it plays and nothing else is to be told
   property bool blind: false  // a source of the island's data does not answer (otok 1.67.0): a small red dot at the end, also when nobody works
   readonly property bool shown: !!face && !face.idle
+  readonly property bool dashes: music && !shown
   readonly property real dotX: row.x + dot.x  // for the place that says what it is (BarWidget.qml)
-  implicitWidth: shown || blind ? row.width + Style.space(15) : 0
+  implicitWidth: shown || dashes || blind ? row.width + Style.space(15) : 0
   implicitHeight: Style.space(20)
   clip: true
 
@@ -28,6 +31,14 @@ Item {
       kind: root.face ? root.face.rhythm : ""
       tint: root.face ? root.face.rhythmTone : "transparent"
       live: root.live
+    }
+    Wave {
+      objectName: "pillWave"
+      visible: root.dashes
+      anchors.verticalCenter: parent.verticalCenter
+      sound: root.sound
+      seen: root.dashes && root.live && root.width > 0
+      ground: root.cut
     }
     Glyph { visible: root.shown && root.face.checks === "prfail"; text: "\u{F05D6}"; color: Commons.Color.urgent; font.pixelSize: Style.space(12) }
     Checks { visible: root.shown && root.face.checks === "prwait"; live: root.live; width: Style.space(12); anchors.verticalCenter: parent.verticalCenter }

@@ -272,7 +272,19 @@ Item {
     musicPausedAt = !music || plays ? 0 : anew === true || musicPausedAt <= 0 ? Date.now() : musicPausedAt
   }
   onMusicChanged: { notePause(true); closeEmpty() }  // a list of only the music is over with it
-  onMusicPlaysChanged: { notePause(); if (musicPlays && shown) musicHeld = true }
+  onMusicPlaysChanged: {
+    notePause()
+    if (musicPlays && shown) musicHeld = true
+    if (musicPlays) { musicLull.stop(); musicTail = true } else if (musicTail) musicLull.restart()
+  }
+  // The rhythm of the music (1.77.0): the cover left of the clock and five dashes right of it, while it plays and nobody works, nobody asks
+  // and nothing just ended (BarWidget.qml). It stays 2 s after the end, so a pause or the gap between two songs does not make the capsule shrink
+  // and stretch again. One meter for the whole island (Sound.qml); it measures only while a dash is seen.
+  property bool musicTail: false
+  readonly property bool musicPill: musicPlays || musicTail
+  Timer { id: musicLull; interval: 2000; onTriggered: root.musicTail = false }
+  Sound { id: sound; player: root.music; plays: root.musicPlays; allowed: !root.covered && !Style.reduceMotion }
+  readonly property alias sound: sound
   Connections { target: root.music; function onTrackTitleChanged() { root.notePause(true) } }
   Component.onCompleted: notePause()
 
