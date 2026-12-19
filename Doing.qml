@@ -5,18 +5,23 @@ import "Doing.js" as D
 
 // What a Claude that works is doing, on the right of its card or row: how full its conversation is (yellow, from 80 %), where it is
 // in its plan ("3 / 6") and a sign of what it does now. Each has its own place, so a new sign or number moves nothing but itself.
-// `prefix` names the parts for the card ("card") and the row ("row"); the words of the bubble are `tipText`, set by the one that holds it.
+// While helper agents work (1.78.0) their count ("2/4") stands in the place of the steps, or a ring when it is one, and the sign is not shown;
+// it is not shown either while tests run (`quiet`). `prefix` names the parts for the card ("card") and the row ("row"); the words of the bubble are `tipText`, set by the one that holds it.
 Row {
   id: doing
   required property var otok
   property string prefix: "card"
   property bool shown: true
   property var steps: null
+  property var agents: null  // {n, done} of the helpers that work (Doing.js agentsOf)
+  property bool quiet: false  // tests run: no sign
+  property bool live: false  // on screen, so the ring may turn
   property string sign: ""
   property int load: 0
   property string tipText: ""
   objectName: prefix + "Doing"
-  readonly property bool any: shown && (load > 0 || !!steps || sign !== "")
+  readonly property bool signShown: sign !== "" && !quiet && !agents
+  readonly property bool any: shown && (load > 0 || !!steps || !!agents || signShown)
   visible: any
   property real gap: Style.space(14)
   spacing: gap
@@ -40,7 +45,7 @@ Row {
   }
   Plain {
     objectName: doing.prefix + "StepsText"
-    visible: doing.shown && !!doing.steps
+    visible: doing.shown && !!doing.steps && !doing.agents
     anchors.verticalCenter: parent.verticalCenter
     width: doing.steps ? Math.max(implicitWidth, metrics.advanceWidth(doing.steps.of + " / " + doing.steps.of)) : implicitWidth
     horizontalAlignment: Text.AlignRight
@@ -50,9 +55,33 @@ Row {
     color: doing.otok.dim(0.85)
     text: doing.steps ? doing.steps.n + " / " + doing.steps.of : ""
   }
+  // How many helpers have ended, of how many ("2/4", no spaces), as wide as the widest it can be.
+  Plain {
+    objectName: doing.prefix + "AgentsText"
+    visible: doing.shown && !!doing.agents && doing.agents.n > 1
+    anchors.verticalCenter: parent.verticalCenter
+    width: doing.agents ? Math.max(implicitWidth, metrics.advanceWidth(doing.agents.n + "/" + doing.agents.n)) : implicitWidth
+    horizontalAlignment: Text.AlignRight
+    elide: Text.ElideNone
+    font.pixelSize: Style.font.bodySmall
+    font.bold: true
+    color: doing.otok.dim(0.85)
+    text: doing.agents ? doing.agents.done + "/" + doing.agents.n : ""
+  }
+  // One helper: a ring that turns (only while it is seen) on a faint one.
+  Item {
+    id: helper
+    objectName: doing.prefix + "AgentRing"
+    property bool live: doing.live
+    visible: doing.shown && !!doing.agents && doing.agents.n === 1
+    anchors.verticalCenter: parent.verticalCenter
+    width: Style.space(20); height: width
+    Rectangle { anchors.centerIn: parent; width: Style.space(16); height: width; radius: width / 2; color: "transparent"; border { width: Style.space(2); color: Util.alpha(Commons.Color.popups.text, 0.16) } }
+    Ring { anchors.centerIn: parent; width: Style.space(18); kind: "start"; tint: doing.otok.ink(Commons.Color.accent); live: helper.live }
+  }
   // A box of its own size, so a new sign moves nothing.
   Item {
-    visible: doing.shown && doing.sign !== ""
+    visible: doing.shown && doing.signShown
     anchors.verticalCenter: parent.verticalCenter
     width: Style.space(20); height: width
     Plain {

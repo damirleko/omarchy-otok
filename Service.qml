@@ -36,6 +36,8 @@ Item {
 
   property var active: []
   property var wait: []       // needs Damir, until he clicks it or answers in Orca
+  // Sessions that have answered but whose helper agents still work (1.78.0, watch.py `helping`): only the big overview has a card for them.
+  property var helping: []
   property var shown: null    // { k, jobs } while the island is open
   property var pending: ({})  // k -> { jobs, at }
   property var buffer: []
@@ -248,6 +250,9 @@ Item {
   }
   readonly property string waitText: wait.length ? needText(wait.length) : ""
   // Working now; one that asks in the middle of its turn counts as the question only.
+  readonly property var helpers: helping.filter(function(h) {
+    return !root.active.some(function(a) { return a.key === h.key }) && !root.wait.some(function(q) { return q.key.indexOf(h.key + ":") === 0 })
+  })
   readonly property var busy: active.filter(function(a) { return !root.wait.some(function(q) { return q.key.indexOf(a.key + ":") === 0 }) })
 
   // ---- what plays (Damir, 7.12.2026.): the one that plays now, or else the one that played last, paused
@@ -491,6 +496,7 @@ Item {
 
   property var limits: []
   property var prs: []  // failed ones not looked at, then those whose checks run
+  property var mains: []  // merged ones whose checks on main run (1.78.0): { key, number, repo, title, url, done, total, since }, a card in the big overview only
   property var openPrs: []  // every open one, Karlo's too, for the overview
   property var lastNews: ({})
   property bool openKnown: false  // the last news came with the list of open pull requests
@@ -501,6 +507,9 @@ Item {
     queue(n.events)
     limits = (n.limits || []).slice(0, 24)
     prs = (n.prs || []).slice(0, 20)
+    mains = Array.isArray(n.main) ? n.main.filter(function(m) {
+      return !!m && typeof m === "object" && typeof m.key === "string" && m.key.indexOf("main:") === 0 && isFinite(m.number) && typeof m.url === "string"
+    }).slice(0, 20) : []
     closeEmpty()
   }
   function limitTint(left) { return left <= 5 ? Commons.Color.urgent : left <= 20 ? Commons.Color.warning : Commons.Color.accent }
@@ -508,9 +517,15 @@ Item {
   // What the open list has to show. closeEmpty asks the function, not the property: a handler of `music` runs before the property is made anew.
   function listHeld() { return wait.length + busy.length + prs.length > 0 || (!!music && musicHeld) }
   readonly property bool hasList: listHeld()
+  // What a click may open: a pull request, or (the card of main) the page of the check that failed, which is only ever on github.com.
+  function prUrlOk(job) {
+    var u = String(job.url || "")
+    if (/^https:\/\/github\.com\/[A-Za-z0-9-]+\/(?!\.\.?\/)[A-Za-z0-9._-]+\/pull\/[0-9]+$/.test(u)) return true
+    return job.kind === "mainfail" && u.length <= 500 && /^https:\/\/github\.com\/[^\s@]*$/.test(u)
+  }
   function openPr(job) {
     seenPr(job)
-    if (!demo && /^https:\/\/github\.com\/[A-Za-z0-9-]+\/(?!\.\.?\/)[A-Za-z0-9._-]+\/pull\/[0-9]+$/.test(job.url || "")) Quickshell.execDetached(["xdg-open", job.url])
+    if (!demo && prUrlOk(job)) Quickshell.execDetached(["xdg-open", job.url])
     close()
   }
   function seenPr(job) {
@@ -651,6 +666,7 @@ Item {
     if (l.k === "idle") return { kind: "", tone: "transparent" }
     if (l.k === "wait" ? line.job.kind === "error" : l.alarm !== "") return { kind: "error", tone: Commons.Color.urgent }
     if (l.k === "wait") return { kind: "ask", tone: attention }
+    if (l.k === "work" && line.job && line.job.testing) return { kind: "test", tone: Qt.color("#3FB950") }
     return { kind: "work", tone: line.tone || Commons.Color.warning }
   }
   // One icon for each tool: on the left who is next, beside it the first of ANOTHER tool (from those who wait or work, in that order),
@@ -731,6 +747,7 @@ Item {
   function take(snap) {
     queue(snap.events)
     root.active = (snap.active || []).slice(0, 50)
+    root.helping = (snap.helping || []).slice(0, 50)
     root.madePrs(root.active, snap.events || [])
     root.rawWait = (snap.wait || []).slice(-50)
     // The same words in a new reading are not a change: the rows of the overview and what Damir points at stay.
@@ -894,7 +911,10 @@ Item {
     }
     // A new pull request that waited over an hour (Ne ometaj, the lock) is no news any more; its result stays as it is.
     if (p.pr) {
-      var newer = p.pr.jobs.filter(function(j) { return j.kind !== "prnew" || !(j.made > 0) || now - j.made < 3600000 })
+      // The same for a green main (its result is from the merge, `made`); a red one waits, unless a newer green one of the same repository came.
+      var newer = p.pr.jobs.filter(function(j) { return (j.kind !== "prnew" && j.kind !== "mainok") || !(j.made > 0) || now - j.made < 3600000 })
+      var repoOf = function(j) { return String(j.key).replace(/^[a-z]+:/, "") }
+      newer = newer.filter(function(j) { return j.kind !== "mainfail" || !newer.some(function(o) { return o.kind === "mainok" && repoOf(o) === repoOf(j) && o.made > j.made }) })
       // A conflict that was settled while the card waited (Ne ometaj, the lock), or whose pull request is gone from the list (merged, closed), is no news any more.
       newer = newer.filter(function(j) { var o = openPrs.find(function(x) { return x.url === j.url }); return j.kind !== "prconf" || (!o && !openKnown) || (!!o && o.conflict === true) })
       if (newer.length) p.pr = { jobs: newer, at: p.pr.at }; else delete p.pr
@@ -1466,7 +1486,7 @@ Item {
   // What a click on a row opens: its chat, window or pull request.
   function openJob(job) {
     if (job.kind === "need" || job.kind === "error") settle(job, true)
-    else if (String(job.kind || "").indexOf("pr") === 0) openPr(job)
+    else if (/^(pr|main)/.test(String(job.kind || ""))) openPr(job)
     else { go(job); close() }
   }
   function miniClicked(button, screenName, there) {
@@ -1927,7 +1947,7 @@ Item {
       }
     }
     stderr: SplitParser { onRead: function(line) { console.warn("damir.otok:", line) } }
-    onExited: { root.watchExited(root.deliberate); root.deliberate = false; root.snapped = false; root.active = []; root.rawWait = []; root.orcaUp = false; root.watchHealth = ({}); root.applyWait(); again.interval = root.restarting ? 300 : 10000; root.restarting = false; again.restart() }
+    onExited: { root.watchExited(root.deliberate); root.deliberate = false; root.snapped = false; root.active = []; root.helping = []; root.rawWait = []; root.orcaUp = false; root.watchHealth = ({}); root.applyWait(); again.interval = root.restarting ? 300 : 10000; root.restarting = false; again.restart() }
   }
   property bool restarting: false
   property bool deliberate: false  // the restart was asked for (demo), not a failure

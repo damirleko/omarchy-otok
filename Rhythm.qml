@@ -36,6 +36,8 @@ Item {
       }
     }
   }
+  // Tests run: a ring that turns a quarter every 4 s, in the green of the tests.
+  Checks { objectName: "rhythmTest"; visible: root.kind === "test"; anchors.centerIn: parent; tint: root.tint; live: root.live; width: Style.space(14) }
   Dots { visible: root.kind === "ask"; anchors.centerIn: parent; ink: root.tint; live: root.live; size: Style.space(4); spacing: Style.space(3) }
   Rectangle {
     visible: root.kind === "error"

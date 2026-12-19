@@ -1139,5 +1139,372 @@ class Jobs(unittest.TestCase):
         self.assertEqual(len(done), 200)
 
 
+class Live(unittest.TestCase):
+    """1.78.0: tests that run (a bar that fills by the times of the last runs, then the result for a while) and helper agents."""
+    SVE_OK = "Datoteka: 33/33 prolazi, testova u njima: 1035, 41 s"
+    SVE_BAD = "PAD  test_x (izlaz 1)\nDatoteka: 31/33 prolazi, testova u njima: 1000, 44 s\nCijeli ispis: /tmp/otok-testovi.abc"
+
+    def setUp(self):
+        d = tempfile.mkdtemp()
+        self.addCleanup(lambda: [os.unlink(os.path.join(d, f)) for f in os.listdir(d)] and os.rmdir(d) or os.path.isdir(d) and os.rmdir(d))
+        self.times = os.path.join(d, "tests.json")
+        patch = mock.patch.object(w, "TIMES", self.times)
+        patch.start()
+        self.addCleanup(patch.stop)
+
+    def write(self, lines):
+        f = tempfile.NamedTemporaryFile("w", suffix=".jsonl", delete=False)
+        f.write("\n".join(lines) + "\n")
+        f.close()
+        self.addCleanup(os.unlink, f.name)
+        return f.name
+
+    def at(self, d, ago):
+        d["timestamp"] = datetime.datetime.fromtimestamp(time.time() - ago, datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%S.%f")[:-3] + "Z"
+        return json.dumps(d)
+
+    def call(self, ident, name, ago=0, **given):
+        return self.at({"type": "assistant", "message": {"content": [{"type": "tool_use", "id": ident, "name": name, "input": given}]}}, ago)
+
+    def back(self, ident, ago=0, text="ok", error=False, **extra):
+        d = {"type": "user", "message": {"content": [{"type": "tool_result", "tool_use_id": ident, "is_error": error, "content": text}]}}
+        if extra:
+            d["toolUseResult"] = extra
+        return self.at(d, ago)
+
+    def ran(self, ident, ago, secs, text, cmd="tests/sve.sh", **kw):
+        return [self.call(ident, "Bash", ago, command=cmd), self.back(ident, ago - secs, text, **kw)]
+
+    def live(self, *lines):
+        path = self.write(lines)
+        w.file_doing(path)
+        return w.file_live(path)
+
+    # ---- what a test run says
+
+    def test_the_end_of_sve_sh_and_other_runners_say_how_it_went(self):
+        for text, ok, said in (
+            (self.SVE_OK, True, "1035 prolazi"), (self.SVE_BAD, False, "2 padaju"),
+            ("....\nRan 72 tests in 1.2s\n\nOK", True, "72 prolazi"), ("Ran 5 tests in 0.1s\n\nFAILED (failures=2, errors=1)", False, "3 padaju"),
+            ("== 2 failed, 10 passed in 3s ==", False, "2 padaju"), ("== 12 passed in 3s ==", True, "12 prolazi"),
+            ("Totals: 12 passed, 3 failed, 0 skipped, 0 blacklisted, 80ms", False, "3 padaju"),
+            ("Totals: 12 passed, 0 failed, 0 skipped, 0 blacklisted, 80ms", True, "12 prolazi"),
+            ("test result: ok. 5 passed; 0 failed", True, "5 prolazi"), ("test result: FAILED. 4 passed; 1 failed", False, "1 pada"),
+            ("== 21 failed, 10 passed in 3s ==", False, "21 pada"), ("== 31 failed, 1 passed in 3s ==", False, "31 pada"),
+            ("== 11 failed, 1 passed in 3s ==", False, "11 padaju"), ("== 12 failed, 1 passed in 3s ==", False, "12 padaju"),
+        ):
+            with self.subTest(text=text):
+                self.assertEqual(w.test_outcome(text), {"ok": ok, "text": said})
+
+    def test_an_unclear_or_broken_off_output_says_nothing(self):
+        for text, error in (("", False), ("pokrećem...", False), ("Datoteka: 33/33 prolazi, testova u njima: 1035, 41 s", True),
+                            ("Ran 72 tests in 1.2s", False), ("Datoteka: 0/0 prolazi, testova u njima: 0, 1 s", False),
+                            ("12 passed\nTerminated", False), ("Datoteka: 33/33 prolazi, testova u njima: 0, 1 s", False)):
+            with self.subTest(text=text, error=error):
+                self.assertIsNone(w.test_outcome(text, error))
+
+    def test_a_failure_wins_over_a_pass_and_an_error_exit_never_says_green(self):
+        self.assertEqual(w.test_outcome("Totals: 9 passed, 0 failed\nRan 3 tests in 1s\n\nFAILED (failures=1)")["ok"], False)
+        self.assertEqual(w.test_outcome("Exit code 1\n" + self.SVE_BAD, True), {"ok": False, "text": "2 padaju"})
+
+    def test_sve_sh_is_a_test_run(self):
+        for cmd in ("tests/sve.sh", "tests/sve.sh tst_178 test_watch", "cd x && bash tests/sve.sh py"):
+            with self.subTest(cmd=cmd):
+                self.assertEqual(w.sign_of("Bash", {"command": cmd}), "test")
+        self.assertEqual(w.sign_of("Bash", {"command": "cat tests/sve.sh"}), "read")
+
+    # ---- a test that runs
+
+    def test_a_run_that_has_no_answer_yet_is_running_and_has_no_result(self):
+        got = self.live(prompt(), self.call("a", "Bash", 5, command="tests/sve.sh"))
+        self.assertEqual(got["testing"]["expect"], 0, "bez prošlih trajanja nema crte")
+        self.assertAlmostEqual(got["testing"]["since"] / 1000, time.time() - 5, delta=2)
+        self.assertIsNone(got["result"])
+
+    def test_the_answer_ends_it_and_is_the_result_for_a_while(self):
+        got = self.live(prompt(), *self.ran("a", 3, 2, self.SVE_OK))
+        self.assertIsNone(got["testing"])
+        self.assertEqual((got["result"]["ok"], got["result"]["text"]), (True, "1035 prolazi"))
+        self.assertAlmostEqual(got["result"]["at"] / 1000, time.time() - 1, delta=2)
+        bad = self.live(prompt(), *self.ran("a", 3, 2, self.SVE_BAD))
+        self.assertEqual((bad["result"]["ok"], bad["result"]["text"]), (False, "2 padaju"))
+
+    def test_an_old_result_or_an_unclear_one_is_not_shown(self):
+        self.assertIsNone(self.live(prompt(), *self.ran("a", 600, 40, self.SVE_OK))["result"], "iz prošlosti")
+        got = self.live(prompt(), *self.ran("a", 3, 2, "Ran 3 tests"))
+        self.assertEqual((got["result"], got["testing"]), (None, None), "nejasan ispis: bez boje")
+        self.assertIsNone(self.live(prompt(), *self.ran("a", 3, 2, self.SVE_OK, error=True))["result"], "prekinuto")
+
+    def test_a_new_message_or_another_command_clears_a_run_and_its_result(self):
+        self.assertIsNone(self.live(prompt(), self.call("a", "Bash", 5, command="tests/sve.sh"), prompt("Dalje"))["testing"])
+        got = self.live(prompt(), *self.ran("a", 3, 2, self.SVE_OK), prompt("Dalje"))
+        self.assertIsNone(got["result"])
+
+    # ---- the times of the runs of the same command
+
+    def runs(self, *secs, cmd="tests/sve.sh"):
+        lines = [prompt()]
+        for i, s in enumerate(secs):
+            lines += self.ran("r%d" % i, 5000 - i * 1000, s, self.SVE_OK, cmd=cmd)
+        return lines
+
+    def test_three_runs_of_the_same_command_give_the_expected_time_the_median_of_the_last_five(self):
+        self.assertEqual(self.live(*self.runs(40, 50, cmd="tests/sve.sh py"), self.call("n", "Bash", 1, command="tests/sve.sh py"))["testing"]["expect"], 0, "dva ne dovoljno")
+        got = self.live(*self.runs(900, 30, 50, 40, 60, 45), self.call("n", "Bash", 1, command="tests/sve.sh"))
+        self.assertEqual(got["testing"]["expect"], 45, "medijan zadnjih 5 (30 50 40 60 45), ne onog od 900")
+
+    def test_another_command_has_its_own_times_and_the_place_it_runs_from_does_not_matter(self):
+        self.live(*self.runs(40, 50, 60))
+        other = self.live(prompt(), self.call("n", "Bash", 1, command="tests/sve.sh tst_178"))
+        self.assertEqual(other["testing"]["expect"], 0)
+        same = self.live(prompt(), self.call("n", "Bash", 1, command="cd /tmp/x && tests/sve.sh"))
+        self.assertEqual(same["testing"]["expect"], 50)
+
+    def test_the_times_file_has_a_hash_and_numbers_never_a_command_or_a_secret(self):
+        self.live(prompt(), *self.ran("a", 100, 40, self.SVE_OK, cmd="TAJNA=abc123xyz tests/sve.sh && curl -H 'Authorization: tajna456' x"))
+        raw = open(self.times).read()
+        for bad in ("abc123xyz", "tajna456", "curl", "sve.sh", "Authorization"):
+            self.assertNotIn(bad, raw)
+        data = json.loads(raw)
+        self.assertEqual([len(k) for k in data], [16])
+
+    def test_a_run_is_counted_once_however_often_the_file_is_read_and_unclear_ones_not_at_all(self):
+        lines = self.runs(40, 50, 60)
+        path = self.write(lines)
+        for _ in range(3):
+            w.doing_state.pop(path, None)
+            w.file_doing(path)
+            w.file_live(path)
+        self.assertEqual(sum(len(v) for v in json.load(open(self.times)).values()), 3)
+        self.live(prompt(), *self.ran("u", 50, 9, "Ran 3 tests", cmd="tests/sve.sh"))
+        self.assertEqual(sum(len(v) for v in json.load(open(self.times)).values()), 3, "nejasan ispis ne ulazi")
+
+    def test_few_commands_and_few_times_are_kept(self):
+        for i in range(w.TIMES_KEYS + 10):
+            self.live(prompt(), *self.ran("a", 100, 40, self.SVE_OK, cmd="pytest -k k%d" % i))
+        self.assertLessEqual(len(json.load(open(self.times))), w.TIMES_KEYS)
+        self.live(*self.runs(*range(30, 30 + 3 * w.TIMES_KEPT)))
+        self.assertTrue(all(len(v) <= w.TIMES_KEPT for v in json.load(open(self.times)).values()))
+
+    def test_a_run_in_the_background_is_no_time_and_no_result_and_the_notice_ends_it(self):
+        start = [prompt(), self.call("b", "Bash", 30, command="tests/sve.sh", run_in_background=True),
+                 self.back("b", 29, "Command running in background with ID: bx1. Output is being written to: /tmp/x", backgroundTaskId="bx1")]
+        got = self.live(*start)
+        self.assertEqual((got["testing"] is not None, got["result"]), (True, None), "tek je pokrenut")
+        self.assertFalse(os.path.exists(self.times) and json.load(open(self.times)), "potvrda pokretanja nije trajanje")
+        end = self.live(*start, json.dumps({"type": "queue-operation", "operation": "enqueue", "content": self.notice("b", "completed")}))
+        self.assertEqual((end["testing"], end["result"]), (None, None))
+        self.assertFalse(os.path.exists(self.times) and json.load(open(self.times)))
+
+    # ---- helper agents
+
+    def notice(self, ident, status):
+        return ("<task-notification>\n<task-id>a1</task-id>\n<tool-use-id>%s</tool-use-id>\n<output-file>/tmp/x</output-file>\n<status>%s</status>\n"
+                "<summary>Agent done</summary>\n</task-notification>" % (ident, status))
+
+    def notified(self, ident, status="completed", how="queue"):
+        text = self.notice(ident, status)
+        if how == "queue":
+            return json.dumps({"type": "queue-operation", "operation": "enqueue", "content": text})
+        if how == "attachment":
+            return json.dumps({"type": "attachment", "attachment": {"type": "queued_command", "prompt": text}})
+        return json.dumps({"type": "user", "origin": {"kind": "task-notification"}, "message": {"role": "user", "content": text}})
+
+    def launch(self, ident, description="Mjesta u kodu", ago=60, name="Agent"):
+        return [self.call(ident, name, ago, description=description, subagent_type="Explore", prompt="tajna uputa"),
+                self.back(ident, ago - 1, "Async agent launched successfully.", isAsync=True, status="async_launched", agentId="a1")]
+
+    def test_a_helper_that_works_in_the_background_is_one_until_its_notice(self):
+        got = self.live(prompt(), *self.launch("g1"))["agents"]
+        self.assertEqual(got, {"n": 1, "done": 0, "text": "Mjesta u kodu"})
+        for how in ("queue", "attachment", "user"):
+            with self.subTest(how=how):
+                self.assertIsNone(self.live(prompt(), *self.launch("g1"), self.notified("g1", how=how))["agents"], "kraj javljen u obliku " + how)
+
+    def test_a_helper_that_is_waited_for_is_over_with_its_own_answer(self):
+        lines = [prompt(), self.call("g1", "Agent", 20, description="Čitam"), ]
+        self.assertEqual(self.live(*lines)["agents"], {"n": 1, "done": 0, "text": "Čitam"})
+        self.assertIsNone(self.live(*lines, self.back("g1", 5, "Izvještaj", error=False))["agents"])
+        self.assertIsNone(self.live(*lines, self.back("g1", 5, "Greška", error=True))["agents"])
+
+    def test_an_older_name_of_the_tool_is_a_helper_too(self):
+        self.assertEqual(self.live(prompt(), *self.launch("g1", name="Task"))["agents"]["n"], 1)
+
+    def test_two_or_more_are_counted_with_those_that_ended_and_a_stopped_or_failed_one_counts_as_ended(self):
+        lines = [prompt()] + sum((self.launch("g%d" % i, "Posao %d" % i) for i in range(4)), [])
+        self.assertEqual(self.live(*lines)["agents"], {"n": 4, "done": 0, "text": ""})
+        got = self.live(*lines, self.notified("g0"), self.notified("g1", "killed", "attachment"))["agents"]
+        self.assertEqual((got["n"], got["done"]), (4, 2))
+        self.assertIsNone(self.live(*lines, *[self.notified("g%d" % i, ("failed", "completed")[i % 2]) for i in range(4)])["agents"], "svi gotovi: nema što pokazati")
+
+    def test_one_that_works_while_the_other_ended_is_still_one_to_show(self):
+        lines = [prompt()] + self.launch("g0", "Prvi") + self.launch("g1", "Drugi") + [self.notified("g0")]
+        self.assertEqual(self.live(*lines)["agents"], {"n": 2, "done": 1, "text": ""})
+
+    def test_a_new_message_takes_the_ended_ones_away_and_keeps_those_that_still_work(self):
+        lines = [prompt()] + self.launch("g0") + self.launch("g1") + [self.notified("g0"), prompt("Dalje")]
+        self.assertEqual(self.live(*lines)["agents"], {"n": 1, "done": 0, "text": "Mjesta u kodu"})
+
+    def test_the_notice_of_one_that_is_not_known_or_a_notice_in_a_message_of_damir_changes_nothing(self):
+        self.assertIsNone(self.live(prompt(), self.notified("nepoznat"))["agents"])
+        quoted = prompt("Evo što je stiglo: " + self.notice("g1", "completed"))
+        self.assertEqual(self.live(prompt(), *self.launch("g1"), quoted)["agents"]["n"], 1, "poruka koju je napisao Damir nije javljanje")
+
+    def test_a_helper_that_never_reported_does_not_work_for_ever(self):
+        self.assertIsNone(self.live(prompt(), *self.launch("g1", ago=3 * 3600))["agents"])
+
+    def test_the_helper_agents_own_transcript_lines_and_its_prompt_are_not_told(self):
+        side = json.loads(self.call("s1", "Agent", 5, description="u pomoćniku"))
+        side["isSidechain"] = True
+        got = self.live(prompt(), *self.launch("g1"), json.dumps(side))
+        self.assertEqual(got["agents"]["n"], 1)
+        self.assertNotIn("tajna uputa", json.dumps(got))
+
+    # ---- in the job, and a session that answered while its helpers work
+
+    def test_a_job_carries_what_runs_what_came_of_it_and_the_agents(self):
+        tx = self.write([prompt(), *self.launch("g1"), self.call("a", "Bash", 4, command="tests/sve.sh")])
+        with mock.patch.object(w, "transcript", lambda d: tx):
+            job = w.session_job({"cwd": "/home/damir/Projekti/x", "sessionId": U1, "name": "x"}, 123, False, "cc:" + U1, 1)
+        self.assertEqual((job["testing"] is not None, job["result"], job["agents"]["n"]), (True, None, 1))
+
+    def sessions(self, status, tx):
+        sid, now = U1, int(time.time() * 1000)
+        info = {"pid": os.getpid(), "sessionId": sid, "kind": "interactive", "entrypoint": "claude-desktop", "status": status, "statusUpdatedAt": now,
+                "cwd": "/home/damir/Projekti/x", "name": "x"}
+        d = tempfile.mkdtemp()
+        self.addCleanup(lambda: [os.unlink(os.path.join(d, f)) for f in os.listdir(d)] and os.rmdir(d))
+        path = os.path.join(d, "1.json")
+        with open(path, "w") as f:
+            json.dump(info, f)
+        with mock.patch.object(w, "transcript", lambda d: tx), mock.patch.object(w, "SESSIONS", d + "/"):
+            return w.read_sessions({path: 1}, now)
+
+    def test_a_session_that_answered_while_its_helpers_work_is_done_as_before_and_its_helpers_are_told_apart(self):
+        tx = self.write([prompt(), *self.launch("g1")])
+        w.file_doing(tx)
+        active, needs, idle = self.sessions("idle", tx)
+        self.assertEqual((active, idle), ({}, {"cc:" + U1}), "the card of what is done comes out as today")
+        self.assertEqual(list(w.helping), ["cc:" + U1], "and the work that still goes on is told on its own")
+        self.assertEqual(w.helping["cc:" + U1]["agents"]["n"], 1)
+        job = w.helping["cc:" + U1]
+        with open(tx, "a") as f:
+            f.write(self.notified("g1") + "\n")
+        active, needs, idle = self.sessions("idle", tx)
+        self.assertEqual((active, idle, w.helping), ({}, {"cc:" + U1}, {}), "when the helpers end, nothing is left to tell")
+        t = w.Tracker([])
+        t.update({"cc:" + U1: job}, {}, {}, 1000, set())
+        done = t.update({}, {}, {}, 2000, {"cc:" + U1}, {"cc:" + U1: job})[1]
+        self.assertEqual([e["k"] for e in done], ["done"])
+        again = t.update({}, {}, {}, 3000, {"cc:" + U1}, {})
+        self.assertEqual((again[0], again[1]), (True, []), "the end of the helpers is a change of the rows, not a second card")
+        self.assertEqual(t.update({}, {}, {}, 4000, {"cc:" + U1}, {})[1], [])
+
+    def test_a_session_that_has_no_helpers_or_was_never_read_is_idle_as_before(self):
+        tx = self.write([prompt(), *self.launch("g1")])
+        w.doing_state.pop(tx, None)
+        self.assertEqual(self.sessions("idle", tx)[2], {"cc:" + U1}, "ovo nije bio čitan: ne čita se zbog mirne sesije")
+        self.assertEqual(w.helping, {})
+        tx2 = self.write([prompt(), self.call("a", "Read", 1, file_path="/a")])
+        w.file_doing(tx2)
+        self.assertEqual(self.sessions("idle", tx2)[2], {"cc:" + U1})
+
+    def test_a_new_result_or_a_new_helper_is_a_change_of_the_row(self):
+        job = {"key": "cc:1", "since": 5, "text": "x", "name": "Claude", "said": "", "doing": "test", "steps": None, "made": 0, "chat": "", "app": "claude"}
+        t = w.Tracker([])
+        t.update({"cc:1": job}, {}, {}, 1000, set())
+        self.assertFalse(t.update({"cc:1": dict(job)}, {}, {}, 2000, set())[0])
+        for extra in ({"testing": {"since": 1, "expect": 40}}, {"result": {"ok": True, "text": "3 prolazi", "at": 5}}, {"agents": {"n": 2, "done": 1, "text": ""}}):
+            with self.subTest(extra=extra):
+                self.assertTrue(t.update({"cc:1": dict(job, **extra)}, {}, {}, 3000, set())[0])
+                t.update({"cc:1": dict(job)}, {}, {}, 4000, set())
+
+    # ---- 1.78.0 review: what is a test run, what the output says, who stopped it, whose times
+
+    RUNS = (
+        "timeout 300 python3 -B -m unittest discover -s tests", "env FOO=1 pytest -x", "FOO=1 BAR=2 vendor/bin/pest", "nice -n 5 pytest",
+        "time cargo test", "sudo -u x pytest", "systemd-run --user --scope -p MemoryMax=1G pytest", "bash -c 'pytest -x'",
+        "sh -c \"cd x && pytest\"", "ls | xargs -n1 pytest", "lerd php artisan test", "docker exec -it app php artisan test",
+        "docker compose exec -T app vendor/bin/pest", "docker compose exec app php artisan test --filter=x",
+        "/usr/lib/qt6/bin/qmltestrunner -input x", "python3 -B -m unittest discover", "php artisan test --compact",
+        "APP_URL=http://horvind.test php artisan test --compact --no-tia --parallel",
+        "for t in a b; do QT_QPA_PLATFORM=offscreen /usr/lib/qt6/bin/qmltestrunner -input $t; done", "npm test", "pnpm run test:unit",
+        "cargo nextest run", "go test ./...", "npx vitest run", "tests/sve.sh tst_172", "cd x && python3 -m pytest -q",
+        "timeout 120 env A=1 nice qmltestrunner", "bash tests/sve.sh", "(cd x; pytest)", "time -p timeout -s KILL 60 jest",
+    )
+    NOT_RUNS = (
+        "cat /tmp/unittest-old.log", "grep -n pytest README.md", "git log --grep pytest", "sed -n 1,5p tests/test_x.py", "echo \"npm test\"",
+        "echo pytest", "cat tests/test_pytest.py", "grep -rn 'artisan test' .", "ls vendor/bin/pest", "which pytest", "pip install pytest",
+        "npm install jest", "cargo build", "python3 -m http.server", "rm -f /tmp/unittest-old.log", "echo \"a && pytest\"",
+        "git commit -m 'pytest za watch'", "head -3 tests/test_unittest.py", "gh pr create --title 'go test'",
+    )
+
+    def test_only_a_runner_in_the_place_of_the_command_is_a_test_run(self):
+        for cmd in self.RUNS:
+            with self.subTest(run=cmd):
+                self.assertIsNotNone(w.test_part(cmd))
+        for cmd in self.NOT_RUNS:
+            with self.subTest(not_run=cmd):
+                self.assertIsNone(w.test_part(cmd))
+                self.assertNotEqual(w.sign_of("Bash", {"command": cmd}), "test")
+
+    def test_a_crash_of_the_runner_is_never_green(self):
+        for text in ("Totals: 5 passed, 0 failed, 0 skipped\nQFATAL : tst_x::test() Received signal 11", "Ran 3 tests in 1s\n\nOK\nSegmentation fault (core dumped)",
+                     "12 passed\nAborted (core dumped)", "12 passed\nAborted", "Totals: 5 passed, 0 failed\ncore dumped", "12 passed\nQFATAL"):
+            with self.subTest(text=text):
+                self.assertIsNone(w.test_outcome(text))
+        self.assertEqual(w.test_outcome("QFATAL : x\nTotals: 2 passed, 1 failed, 0 skipped"), {"ok": False, "text": "1 pada"}, "jasan pad ostaje crven")
+
+    def test_a_traceback_is_not_green_unless_a_summary_comes_after_it(self):
+        tb = "Traceback (most recent call last):\n  File \"x\", line 1\nKeyError: 'a'\n"
+        self.assertIsNone(w.test_outcome(tb))
+        self.assertIsNone(w.test_outcome("12 passed\n" + tb), "ruši se nakon sažetka")
+        self.assertIsNone(w.test_outcome("Ran 3 tests in 1s\n\nOK\n" + tb))
+        self.assertEqual(w.test_outcome(tb + "\nRan 3 tests in 1s\n\nOK"), {"ok": True, "text": "3 prolazi"}, "prošli test ga je ispisao")
+        self.assertEqual(w.test_outcome(tb + "== 12 passed in 3s =="), {"ok": True, "text": "12 prolazi"})
+
+    def test_skipped_tests_are_not_passed_ones(self):
+        for text, said in (("Ran 4 tests in 0.1s\n\nOK (skipped=4)", None), ("Ran 4 tests in 0.1s\n\nOK (skipped=1)", "3 prolazi"),
+                           ("Ran 4 tests in 0.1s\n\nOK (skipped=1, expected failures=1)", "3 prolazi"),
+                           ("Ran 3 tests in 0.1s\n\nOK\nRan 4 tests in 0.1s\n\nOK (skipped=1)", "6 prolazi"),
+                           ("== 4 skipped in 0.1s ==", None), ("== 1 passed, 3 skipped in 0.1s ==", "1 prolazi"),
+                           ("Totals: 0 passed, 0 failed, 4 skipped, 0 blacklisted, 3ms", None), ("Totals: 1 passed, 0 failed, 3 skipped, 0 blacklisted, 3ms", "1 prolazi"),
+                           ("Tests:    4 skipped (0 assertions)", None), ("Tests:    3 skipped, 1 passed (1 assertions)", "1 prolazi"),
+                           ("Tests:    1 skipped, 5 passed (9 assertions)", "5 prolazi")):
+            with self.subTest(text=text):
+                self.assertEqual(w.test_outcome(text), {"ok": True, "text": said} if said else None)
+
+    def test_stopping_the_task_of_a_test_in_the_background_ends_the_run(self):
+        start = [prompt(), self.call("b", "Bash", 30, command="tests/sve.sh", run_in_background=True),
+                 self.back("b", 29, "Command running in background with ID: bx1", backgroundTaskId="bx1")]
+        self.assertIsNotNone(self.live(*start, self.call("t", "TaskStop", 5, task_id="bx9"))["testing"], "drugi zadatak ne gasi")
+        got = self.live(*start, self.call("t", "TaskStop", 5, task_id="bx1"))
+        self.assertEqual((got["testing"], got["result"]), (None, None))
+
+    def project_run(self, cwd, cmd="python3 -B -m unittest discover"):
+        lines = []
+        for s in (prompt(), self.call("a", "Bash", 3, command=cmd)):
+            d = json.loads(s)
+            d["cwd"] = cwd
+            lines.append(json.dumps(d))
+        path = self.write(lines)
+        w.file_doing(path)
+        return w.doing_state[path]["testing"]["key"]
+
+    def test_the_same_command_of_another_project_has_its_own_times_and_the_copies_of_a_project_share_them(self):
+        H = os.path.expanduser("~")
+        same = {self.project_run(c) for c in (
+            H + "/Projekti/otok/.claude/worktrees/x1", H + "/Projekti/otok/.claude/worktrees/x2/tests", H + "/.t3/worktrees/otok/ab12",
+            H + "/orca/workspaces/otok/branch-1", H + "/Projekti/otok")}
+        self.assertEqual(len(same), 1)
+        other = {self.project_run(c) for c in (H + "/Projekti/drugi", H + "/.t3/worktrees/drugi/ab12", H + "/orca/workspaces/drugi/b")}
+        self.assertEqual(len(other), 1)
+        self.assertTrue(same.isdisjoint(other))
+        self.assertNotEqual(self.project_run(H + "/Projekti/omarchy-otok"), self.project_run(H + "/Projekti/omarchy"), "ime mape se ne pogađa")
+        self.assertEqual(w.project_of(H + "/Projekti/omarchy-otok/.claude/worktrees/x"), "omarchy-otok")
+        self.assertEqual(w.project_of(""), "")
+        self.assertNotIn("otok", self.project_run(H + "/Projekti/otok"), "u ključu je samo hash")
+
+
 if __name__ == "__main__":
     unittest.main()
