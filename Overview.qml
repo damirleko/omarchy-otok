@@ -6,6 +6,7 @@ import qs.Commons as Commons
 import "Notes.js" as N
 import "Timeline.js" as TL
 import "Activities.js" as AC
+import "LinearInk.js" as LI
 
 // Overview card (1.70.0): on top, over both sides, a card for each thing that goes on (the recording, the music, the agents
 // that work, the reminders); under them, on the left, who asks, the open pull requests and the quick notes; on the right
@@ -108,9 +109,37 @@ Item {
     prSnap = next
   }
   Connections { target: view.otok; function onOpenPrsChanged() { view.takePrSnap() } }
-  readonly property var prsModel: prsRows ? (otok.openPrs || []) : (otok.openPrs || []).filter(function(p, i) { return i !== bigPrAt })
+  // Otok 1.80.0: the same part shows Linear's tasks when the choice is "linear" (the service keeps it). The big card is the first task that has no
+  // pull request yet; with none such the view is the small ones only. The service of a mock may lack these (a test), so everything has a default.
+  readonly property bool linearOn: otok.listKind === "linear"
+  readonly property var linearAll: otok.linearTasks || []
+  // The rows of the list of Linear's, kept by the identifier of the task: a task that changes is read again by its card, which stays where it is (and so does the list).
+  KeyedModel { id: keyedLinear; source: view.linearOn ? view.prsModel : [] }
+  readonly property int linearBigAt: linearAll.findIndex(function(t) { return !t.pr })
+  readonly property string linearBigId: linearOn && !listRows && linearBigAt >= 0 ? String(linearAll[linearBigAt].id) : ""
+  readonly property bool listRows: linearOn ? (prsRows || linearBigAt < 0) : prsRows
+  function linearById(id) { return linearAll.find(function(t) { return t.id === id }) || null }
+  readonly property var prsModel: linearOn ? (listRows ? linearAll : linearAll.filter(function(t, i) { return i !== linearBigAt }))
+    : prsRows ? (otok.openPrs || []) : (otok.openPrs || []).filter(function(p, i) { return i !== bigPrAt })
   readonly property int prListN: prsModel.length
-  onPrsRowsChanged: { prsList.contentY = 0; tipOff(null); prsFade.restart(); settled = false; settleLater() }
+  readonly property bool listHas: (otok.openPrs || []).length > 0 || linearAll.length > 0
+  readonly property bool linearEmpty: linearOn && linearAll.length === 0 && (otok.openPrs || []).length > 0
+  readonly property bool prsEmpty: !linearOn && (otok.openPrs || []).length === 0 && linearAll.length > 0
+  readonly property real linearAt0: Number(otok.linearAt) || 0
+  function listChanged() { prsList.contentY = 0; tipOff(null); prsFade.restart(); settled = false; settleLater() }
+  onListRowsChanged: listChanged()
+  // Which kind of rows the list holds. On a switch the rows go first, then the kind of row changes, then the new rows come: a row of one kind never meets the model of the other.
+  property bool listLinear: linearOn
+  property bool listGate: true
+  onLinearOnChanged: { listGate = false; listLinear = linearOn; listGate = true; listChanged() }
+  onLinearAllChanged: {
+    if (settled && !prsCounted && !typingNote && listHas) settled = false
+    settleLater()
+  }
+  function linearAtText() {
+    var at = Number(otok.linearAt) || 0
+    return linearAll.length + (at > 0 ? " \u00B7 od " + Qt.formatTime(new Date(at), "HH:mm") : "")
+  }
   onTodayRowsChanged: { tlList.contentY = 0; tipOff(null); todayFade.restart(); settled = false; settleLater() }
   onPrMostChanged: { settled = false; settleLater() }
   function changeView(side) {
@@ -190,6 +219,42 @@ Item {
   readonly property int otherShown: otherMinRest >= 0 ? (view.otok.limitsUsed ? 100 - otherMinRest : otherMinRest) : -1
   implicitHeight: bandH + Math.max(people.implicitHeight, facts.implicitHeight) + foot.height
 
+  // The quiet sign of an empty list (Linear's logo or the sign of PRs, pale), its words only in the bubble on the mouse.
+  component EmptyMark: Item {
+    id: mark
+    property bool shown: false
+    property bool logo: false
+    property string glyph: ""
+    property string name: ""
+    property string tipText: ""
+    visible: shown
+    width: parent.width
+    height: Style.space(32)
+    Accessible.role: Accessible.StaticText
+    Accessible.name: mark.name
+    LinearSign {
+      visible: mark.logo
+      anchors.centerIn: parent
+      kind: "logo"
+      size: Style.space(16)
+      tone: Util.alpha(Commons.Color.popups.text, 0.28)
+    }
+    Small {
+      visible: !mark.logo
+      anchors.centerIn: parent
+      font.pixelSize: Style.space(18)
+      text: mark.glyph
+      color: Util.alpha(Commons.Color.popups.text, 0.28)
+      elide: Text.ElideNone
+      Accessible.ignored: true
+    }
+    MouseArea { id: markMouse; anchors.fill: parent; hoverEnabled: true }
+    Tip {
+      open: markMouse.containsMouse && mark.visible
+      anchors { horizontalCenter: parent.horizontalCenter; top: parent.bottom; topMargin: Style.space(2) }
+      text: mark.tipText
+    }
+  }
   component Small: Plain { font.pixelSize: Style.font.bodySmall }
   function limitLabel(l) { return otok.limitLabel(l) }
   function limitRowLabel(l) {
@@ -287,6 +352,8 @@ Item {
     work: lightTheme ? "#C4552F" : "#D97757", done: lightTheme ? "#2F8A3C" : "#7FD18B", jot: otok.ink(Commons.Color.warning),
     prs: lightTheme ? "#6D4AC8" : "#A78BFA", notes: lightTheme ? "#C25A00" : "#F0A35E", limits: otok.ink(Commons.Color.accent)
   })
+  // Linear's own colors (1.80.0), as the sketch has them: the lilac of its logo, the orange of an urgent task, the ground of the button "Kreni".
+  readonly property var linearInk: LI.ink
   component Head: Item {
     id: head
     property string text
@@ -363,6 +430,49 @@ Item {
     }
     Small { visible: !head.signOnly; anchors { left: signed.right; verticalCenter: parent.verticalCenter } text: parent.text; font.bold: true }
     Small { anchors { right: parent.right; verticalCenter: parent.verticalCenter } text: parent.end; color: view.soft }
+  }
+  // The sign of Linear beside the sign of the PRs (1.80.0): a pill that holds Linear's logo, lit while the list of tasks is the shown one. Its words are in the tip.
+  component LinearTab: Item {
+    id: tab
+    property bool on: false
+    property string tipText: ""
+    property bool shut: false
+    signal clicked()
+    width: Style.space(28)
+    height: Style.space(26)
+    Accessible.role: Accessible.Button
+    Accessible.name: "Linear"
+    Accessible.onPressAction: tab.clicked()
+    Rectangle {
+      objectName: "linearPill"
+      anchors.centerIn: parent
+      width: Style.space(24); height: width; radius: width / 2
+      color: tab.on ? Util.alpha(view.linearInk.lilac, tabMouse.containsMouse ? 0.18 : 0.11) : Util.alpha(Commons.Color.popups.text, tabMouse.containsMouse ? 0.12 : 0)
+      scale: tabMouse.pressed ? 0.96 : 1
+      Behavior on color { ColorAnimation { duration: Style.duration(140) } }
+      Behavior on scale { NumberAnimation { duration: Style.duration(120); easing.type: Easing.OutCubic } }
+      LinearSign {
+        objectName: "linearLogo"
+        anchors.centerIn: parent
+        kind: "logo"
+        size: Style.space(14)
+        tone: tab.on ? view.linearInk.lilac : Util.alpha(Commons.Color.popups.text, 0.5)
+      }
+    }
+    MouseArea {
+      id: tabMouse
+      objectName: "linearHeadButton"
+      anchors.fill: parent
+      hoverEnabled: true
+      cursorShape: Qt.PointingHandCursor
+      onContainsMouseChanged: if (!containsMouse) tab.shut = false
+      onClicked: { tab.shut = true; tab.clicked() }
+    }
+    Tip {
+      open: tabMouse.containsMouse && !tab.shut && tab.tipText !== ""
+      anchors { left: parent.right; leftMargin: Style.space(2); verticalCenter: parent.verticalCenter }
+      text: tab.tipText
+    }
   }
   // A part of the right column, with a line over it unless it is the first.
   component Part: Item {
@@ -754,6 +864,150 @@ Item {
       font.bold: true
       color: pc.signInk
       text: pc.word
+    }
+  }
+  // One of Linear's tasks as a card (1.80.0; not LinearCard.qml, which is the card of its news), made like PrCard: small (the importance, the title, under it the state, the identifier and the pull
+  // request of the task), wide in the view of small ones, big (the identifier, the importance, the title, the state and the round button "Kreni").
+  // No words on it: the signs of Linear and of the PRs say them, and the bubble has the whole title and the meanings. The title is somebody
+  // else's text: it is only ever shown as plain text.
+  component TaskCard: ListCard {
+    id: lc
+    required property var modelData
+    property bool wide: false
+    readonly property string ident: String(modelData.id || "")
+    readonly property string title: String(modelData.title || "")
+    readonly property int prio: Math.max(0, Math.min(4, Math.floor(Number(modelData.priority) || 0)))
+    readonly property string stateType: String(modelData.state || "")
+    readonly property var pr: modelData.pr && typeof modelData.pr === "object" ? modelData.pr : null
+    readonly property var prNow: pr ? view.prByUrl(pr.url) : null
+    readonly property string prMark: !pr ? "" : pr.kind === "merged" ? "merged" : prNow && prNow.conflict === true ? "conf" : "open"
+    readonly property string prSign: ({ merged: "\u{F062D}", conf: "\u{F0026}", open: "\u{F04C2}" })[prMark] || ""
+    readonly property color prInk: prMark === "conf" ? view.otok.ink(Commons.Color.urgent) : view.signInk.prs
+    readonly property bool goable: view.otok.linearGoable ? view.otok.linearGoable(modelData) : false
+    readonly property string prioWord: ["Bez važnosti", "Hitno", "Visoka važnost", "Srednja važnost", "Niska važnost"][prio]
+    readonly property string prWord: ({ merged: "PR spojen", conf: "PR ima sukob", open: "PR otvoren" })[prMark] || ""
+    readonly property bool cut: titleMeasure.truncated
+    readonly property real titleX: big ? Style.space(12) : Style.space(41)
+    readonly property real tailW: wide ? idText.implicitWidth + (prSign ? Style.space(18) : 0) + Style.space(18) : 0
+    readonly property real titleW: big ? width - Style.space(24) : wide ? Math.max(0, width - titleX - tailW - Style.space(19)) : width - titleX - Style.space(11)
+    objectName: big ? "linearBig" : "linearCard"
+    ink: prio === 1 ? view.linearInk.urgent : view.linearInk.lilac
+    tipWords: [cut ? title : "", [modelData.stateName || "", prioWord, prWord].filter(function(t) { return t !== "" }).join(" \u00B7 ")].filter(function(t) { return t !== "" }).join("\n")
+    Accessible.name: ident + " " + title
+    onClicked: view.otok.linearOpen(modelData)
+    Plain {
+      id: titleMeasure
+      visible: false
+      width: lc.titleW
+      font: titleText.font
+      wrapMode: titleText.wrapMode
+      maximumLineCount: titleText.maximumLineCount
+      text: lc.title
+    }
+    LinearSign {  // the importance: at the left of a small card, at the top right of the big one
+      objectName: "linearPrio"
+      kind: "prio"
+      level: lc.prio
+      size: Style.space(lc.big ? 20 : 16)
+      x: lc.big ? lc.width - Style.space(12) - width : Style.space(10) + (Style.space(22) - width) / 2
+      y: lc.big ? Style.space(11) : (lc.height - height) / 2
+    }
+    Plain {
+      id: idText
+      objectName: "linearId"
+      visible: lc.big || lc.wide
+      x: lc.big ? Style.space(12) : lc.width - Style.space(11) - width
+      y: lc.big ? Style.space(11) : (lc.height - height) / 2
+      width: lc.big ? lc.width - Style.space(24) - Style.space(30) : implicitWidth
+      font.pixelSize: lc.big ? Style.space(19) : Style.font.caption
+      font.bold: lc.big
+      color: lc.big ? Commons.Color.popups.text : view.soft
+      text: lc.ident
+    }
+    Plain {
+      id: titleText
+      objectName: "linearTitle"
+      x: lc.titleX
+      y: lc.big ? Style.space(11) + Style.space(19) * 1.3 + Style.space(10) : lc.wide ? (lc.height - height) / 2 : (lc.height - height - underRow.height) / 2
+      width: lc.titleW
+      font.pixelSize: Style.font.body
+      font.bold: lc.big
+      wrapMode: lc.big ? Text.Wrap : Text.NoWrap
+      maximumLineCount: lc.big ? Math.max(1, Math.min(4, Math.floor((lc.height - y - Style.space(44)) / Math.max(1, Math.ceil(boldBodyFont.height))))) : 1
+      text: lc.title
+    }
+    Row {  // under the title of a small card: the state, the identifier, the pull request
+      id: underRow
+      objectName: "linearUnder"
+      visible: !lc.big && !lc.wide
+      x: lc.titleX
+      y: titleText.y + titleText.height
+      spacing: Style.space(5)
+      LinearSign { kind: "state"; stateType: lc.stateType; size: Style.space(12); anchors.verticalCenter: parent.verticalCenter }
+      Plain { text: lc.ident; font.pixelSize: Style.font.caption; color: view.soft; anchors.verticalCenter: parent.verticalCenter }
+      Plain { objectName: "linearPr"; visible: lc.prSign !== ""; text: lc.prSign; font.pixelSize: Style.space(13); color: lc.prInk; elide: Text.ElideNone; anchors.verticalCenter: parent.verticalCenter }
+    }
+    Row {  // the same on a wide card, at the right end, before the identifier
+      objectName: "linearTail"
+      visible: lc.wide
+      x: idText.x - width - Style.space(6)
+      y: (lc.height - height) / 2
+      spacing: Style.space(5)
+      LinearSign { kind: "state"; stateType: lc.stateType; size: Style.space(12); anchors.verticalCenter: parent.verticalCenter }
+      Plain { visible: lc.prSign !== ""; text: lc.prSign; font.pixelSize: Style.space(13); color: lc.prInk; elide: Text.ElideNone; anchors.verticalCenter: parent.verticalCenter }
+    }
+    LinearSign {  // the big card: the state at the bottom left
+      visible: lc.big
+      kind: "state"
+      stateType: lc.stateType
+      size: Style.space(19)
+      x: Style.space(12)
+      y: lc.height - height - Style.space(10)
+    }
+    Plain {
+      objectName: "linearPrBig"
+      visible: lc.big && lc.prSign !== ""
+      x: Style.space(12) + Style.space(28)
+      y: lc.height - height - Style.space(10) - Style.space(1)
+      text: lc.prSign
+      font.pixelSize: Style.space(18)
+      color: lc.prInk
+      elide: Text.ElideNone
+    }
+    Rectangle {  // "Kreni": the round button of the big card (a draft of a session of Claude; only for the tasks of the teams H and MUL)
+      id: goButton
+      objectName: "linearGo"
+      visible: lc.big && lc.goable
+      width: Style.space(30); height: width; radius: width / 2
+      x: lc.width - Style.space(10) - width
+      y: lc.height - Style.space(10) - height
+      color: goMouse.containsMouse ? view.linearInk.goOver : view.linearInk.go
+      scale: goMouse.pressed ? 0.94 : 1
+      Behavior on color { ColorAnimation { duration: Style.duration(140) } }
+      Behavior on scale { NumberAnimation { duration: Style.duration(120); easing.type: Easing.OutCubic } }
+      Accessible.role: Accessible.Button
+      Accessible.name: "Kreni " + lc.ident
+      Accessible.onPressAction: view.otok.linearGo(lc.modelData)
+      Plain {
+        anchors.centerIn: parent
+        text: "\u{F040A}"
+        font.pixelSize: Style.space(17)
+        color: view.linearInk.goSign
+        elide: Text.ElideNone
+      }
+      MouseArea {
+        id: goMouse
+        objectName: "linearGoMouse"
+        anchors.fill: parent
+        hoverEnabled: true
+        cursorShape: Qt.PointingHandCursor
+        onClicked: view.otok.linearGo(lc.modelData)
+      }
+      Tip {
+        open: goMouse.containsMouse
+        anchors { right: parent.left; rightMargin: Style.space(6); verticalCenter: parent.verticalCenter }
+        text: "Kreni: nacrt sesije u Claudeu"
+      }
     }
   }
   // The picture of a thing of the day: the icon of its app (a glyph while there is none) and a small picture in its corner (T3 on
@@ -1363,29 +1617,73 @@ Item {
     Part {
       id: prsPart
       objectName: "prsPart"
-      visible: view.otok.openPrs.length > 0 || view.prsFrozen > 0
+      visible: view.listHas || view.prsFrozen > 0
       height: view.prsFrozen >= 0 ? view.prsFrozen : implicitHeight
       clip: view.prsFrozen >= 0
-      opacity: view.otok.openPrs.length > 0 ? 1 : 0
+      opacity: view.listHas ? 1 : 0
       first: true  // what is above it (asks, film, music) ends in a rule of its own
       trim: Style.space(5)
-      Head {
-        sign: "\u{F04C2}"; tint: view.signInk.prs; text: "Otvoreni PR-ovi"
-        button: true; buttonName: "prsHeadButton"
-        onClicked: view.changeView("prs")
+      Item {
+        width: parent.width
+        height: Style.space(26)
+        Head {
+          width: Style.space(28)
+          sign: "\u{F04C2}"; tint: view.linearOn ? view.soft : view.signInk.prs; text: "Otvoreni PR-ovi"
+          button: true; buttonName: "prsHeadButton"
+          onClicked: view.linearOn ? view.otok.setList("prs") : view.changeView("prs")
+        }
+        LinearTab {
+          x: Style.space(32)
+          on: view.linearOn
+          tipText: "Linear \u00B7 " + view.linearAtText() + (view.linearOn ? " \u00B7 klik mijenja prikaz" : "")
+          onClicked: view.linearOn ? view.changeView("prs") : view.otok.setList("linear")
+        }
       }
       Item { width: 1; height: Style.space(5) }
       // The open PRs as cards (1.75.0): the big one and the small ones beside it, or small ones only. The area is as high as its
       // cards, the big one as the small ones are (at least 126 beside them), up to 162 under a row of cards and 216 without it.
+      Component {
+        id: prRow
+        PrCard {
+          width: parent ? parent.width : 0
+          wide: view.prsRows
+          height: view.prCardH
+        }
+      }
+      Component {
+        id: linearRow
+        TaskCard {
+          required property string rid  // the role of KeyedModel (the list of Linear's)
+          modelData: keyedLinear.row(rid) || ({})
+          width: parent ? parent.width : 0
+          wide: view.listRows
+          height: view.prCardH
+        }
+      }
       Item {
         id: prsArea
         objectName: "prsArea"
         width: parent.width
-        height: prsList.height
+        height: Math.max(prsList.height, view.linearEmpty || view.prsEmpty ? Style.space(32) : 0)
         NumberAnimation { id: prsFade; target: prsArea; property: "opacity"; from: 0; to: 1; duration: Style.duration(120) }
+        // A list with nothing in it while the other one has something: a quiet sign, not a hole. What it means is said by the bubble.
+        EmptyMark {
+          objectName: "linearEmpty"
+          shown: view.linearEmpty
+          name: tipText
+          tipText: view.linearAt0 > 0 ? "Nema zadataka u Linearu \u00B7 od " + Qt.formatTime(new Date(view.linearAt0), "HH:mm") : "Linear još nije pročitan"
+          logo: true
+        }
+        EmptyMark {
+          objectName: "prsEmpty"
+          shown: view.prsEmpty
+          name: "Nema otvorenih PR-ova"
+          tipText: "Nema otvorenih PR-ova"
+          glyph: "\u{F04C2}"
+        }
         // Kept by its address: the card stays while its readings change, and goes only when another PR becomes the big one.
         Repeater {
-          model: view.prsRows || !view.bigUrl ? [] : [view.bigUrl]
+          model: view.linearOn || view.prsRows || !view.bigUrl ? [] : [view.bigUrl]
           Item {
             id: slot
             required property string modelData
@@ -1402,8 +1700,26 @@ Item {
             }
           }
         }
+        Repeater {  // the big card of Linear's list: kept by the identifier of its task
+          model: view.linearBigId ? [view.linearBigId] : []
+          Item {
+            id: lslot
+            required property string modelData
+            readonly property var found: view.linearById(modelData)
+            property var kept: ({})
+            onFoundChanged: if (found) kept = found
+            Component.onCompleted: if (found) kept = found
+            width: view.prListN > 0 ? Style.space(202) : prsArea.width
+            height: prsArea.height
+            TaskCard {
+              big: true
+              anchors.fill: parent
+              modelData: lslot.found || lslot.kept
+            }
+          }
+        }
         Item {
-          x: view.prsRows ? 0 : Style.space(210)
+          x: view.listRows ? 0 : Style.space(210)
           width: parent.width - x
           height: parent.height
           ScrollList {
@@ -1413,13 +1729,9 @@ Item {
             keep: Math.min(view.prShown, view.prListN)  // never an empty row
             gap: Style.space(6)
             fadeOnCut: true
-            minHeight: view.prsRows ? 0 : Style.space(126)
-            model: view.prsModel
-            row: PrCard {
-              width: parent ? parent.width : 0
-              wide: view.prsRows
-              height: view.prCardH
-            }
+            minHeight: view.listRows ? 0 : Style.space(126)
+            model: !view.listGate ? [] : view.listLinear ? keyedLinear : view.prsModel
+            row: view.listLinear ? linearRow : prRow
           }
         }
       }
@@ -1653,7 +1965,7 @@ Item {
     if (settled || typingNote) return
     settled = count(false)
     if (settled) { prCap = prShown; tlCap = tlExtra }
-    if (settled && otok.openPrs.length > 0) prsCounted = true
+    if (settled && listHas) prsCounted = true
   }
   function settleLater() { if (!settled) Qt.callLater(settle) }
   // After it settled, a change of the top parts (the music above the PRs, an agent, the limits gone) takes rows away only
@@ -1664,7 +1976,7 @@ Item {
   Connections {
     target: view.otok
     function onOpenPrsChanged() {
-      if (view.settled && !view.prsCounted && !view.typingNote && view.otok.openPrs.length > 0) view.settled = false
+      if (view.settled && !view.prsCounted && !view.typingNote && view.listHas) view.settled = false
       view.settleLater()
     }
   }
@@ -1680,7 +1992,7 @@ Item {
     prsFrozen = typingNote ? (prsPart.visible ? prsPart.height : 0) : -1
     tlFrozen = typingNote ? (tlPart.visible ? tlPart.height : 0) : -1
     if (typingNote) return
-    if (settled && !prsCounted && otok.openPrs.length > 0) settled = false  // the PRs came while typing
+    if (settled && !prsCounted && listHas) settled = false  // the PRs came while typing
     settleLater()
     trimLater()  // what came while typing: the gaps follow now
   }

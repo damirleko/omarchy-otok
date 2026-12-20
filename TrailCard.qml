@@ -1,6 +1,7 @@
 import QtQuick
 import qs.Commons
 import qs.Commons as Commons
+import "LinearInk.js" as LI
 
 // The card of the trail (1.79.0): what the cards said and nobody looked at, opened by a click on the picture by the clock.
 // A head (Karlo's picture and "Karlo: N događaja" when all are his, else the sign of GitHub and "GitHub: N događaja" with whose they are),
@@ -14,11 +15,14 @@ Item {
   readonly property int most: 8
   readonly property real rowHeight: Style.space(36)
   readonly property int karlos: rows.filter(function(r) { return String(r.kind).indexOf("karlo") === 0 }).length
+  readonly property int linears: rows.filter(function(r) { return String(r.kind).indexOf("linear") === 0 }).length  // Linear's (1.80.0) are in the same trail
+  readonly property bool allLinear: rows.length > 0 && linears === rows.length
   readonly property bool allKarlo: rows.length > 0 && karlos === rows.length
   readonly property var face: allKarlo ? (rows.find(function(r) { return !!r.avatar }) || rows[0]) : ({})
-  // 1 Karlov, 2 Karlova, 5 Karlovih; 1 tvoj, 2 tvoja, 5 tvojih.
+  // 1 Karlov, 2 Karlova, 5 Karlovih; 1 tvoj, 2 tvoja, 5 tvojih; with Linear's: "3 GitHub, 2 Linear".
   readonly property string whose: {
-    if (allKarlo || !otok) return ""
+    if (allKarlo || allLinear || !otok) return ""
+    if (linears > 0) return (rows.length - linears) + " GitHub, " + linears + " Linear"
     var own = rows.length - karlos, out = []
     if (karlos > 0) out.push(karlos + " " + otok.plural(karlos, "Karlov", "Karlova", "Karlovih"))
     if (own > 0) out.push(own + " " + otok.plural(own, "tvoj", "tvoja", "tvojih"))
@@ -31,14 +35,15 @@ Item {
     id: head
     x: card.inset; y: Style.space(14)
     width: parent.width - 2 * card.inset; height: Style.space(48)
-    KarloFace { objectName: "trailFace"; job: card.face; badge: false }
+    KarloFace { objectName: "trailFace"; visible: !card.allLinear; job: card.face; badge: false }
+    LinearSign { objectName: "trailLinearFace"; visible: card.allLinear; tone: LI.ink.card; size: Style.space(40); x: Style.space(4); y: Style.space(4); kind: "logo" }
     Column {
       x: Style.space(48) + Style.space(13); width: parent.width - x
       anchors.verticalCenter: parent.verticalCenter
       spacing: Style.space(2)
       Plain {
         objectName: "trailTitle"; width: parent.width; font.pixelSize: Style.font.body; font.bold: true
-        text: (card.allKarlo ? "Karlo: " : "GitHub: ") + card.rows.length + " " + (card.otok ? card.otok.plural(card.rows.length, "događaj", "događaja", "događaja") : "")
+        text: (card.allKarlo ? "Karlo: " : card.allLinear ? "Linear: " : card.linears > 0 ? "Nepogledano: " : "GitHub: ") + card.rows.length + " " + (card.otok ? card.otok.plural(card.rows.length, "događaj", "događaja", "događaja") : "")
       }
       Plain { objectName: "trailSub"; visible: card.whose !== ""; width: parent.width; font.pixelSize: Style.font.bodySmall; color: card.otok ? card.otok.dim(0.8) : Commons.Color.popups.text; text: card.whose }
     }
@@ -99,7 +104,7 @@ Item {
           Row {
             anchors { left: dot.right; leftMargin: Style.space(11); right: when.left; rightMargin: Style.space(8); verticalCenter: parent.verticalCenter }
             spacing: Style.space(7)
-            Plain { id: num; objectName: "trailNumber"; elide: Text.ElideNone; font.pixelSize: Style.font.bodySmall; font.bold: true; text: "#" + line.modelData.number }
+            Plain { id: num; objectName: "trailNumber"; elide: Text.ElideNone; font.pixelSize: Style.font.bodySmall; font.bold: true; text: line.modelData.ident ? line.modelData.ident : "#" + line.modelData.number }
             Plain {
               objectName: "trailText"
               width: parent.width - num.width - parent.spacing

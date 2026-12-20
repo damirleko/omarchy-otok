@@ -1,6 +1,7 @@
 import QtQuick
 import qs.Commons
 import qs.Commons as Commons
+import "LinearInk.js" as LI
 
 // Right of the clock: the rhythm of the job in the color of its state, and who else works or asks (R3, Damir, 14.12.2026.).
 // `face` comes from Service.qml. While the music plays and nobody works (1.77.0, `music`) it is five dashes that follow the sound (Wave.qml).
@@ -16,11 +17,13 @@ Item {
   // the picture is there, else the sign of GitHub. It is there while nobody works, and with the music and the dot.
   property int trailCount: 0
   property string trailAvatar: ""  // Karlo's picture, when every event of the trail is his
+  property bool trailLinear: false  // every event of the trail is Linear's: its logo
   property color trailTone: "transparent"
   property color trailInk: "#0F1215"
   readonly property bool trailed: trailCount > 0
   readonly property real trailFrom: row.x + trailPic.x - Style.space(3)  // the place that a click on it takes, in this item
   readonly property bool shown: !!face && !face.idle
+  readonly property bool linear: !!face && !!face.linear
   readonly property bool dashes: music && !shown
   readonly property real dotX: row.x + dot.x  // for the place that says what it is (BarWidget.qml)
   implicitWidth: shown || dashes || blind || trailed ? row.width + Style.space(15) : 0
@@ -34,12 +37,14 @@ Item {
     height: parent.height
     spacing: Style.space(6)
     Rhythm {
-      visible: root.shown
+      visible: root.shown && !root.linear
       anchors.verticalCenter: parent.verticalCenter
       kind: root.face ? root.face.rhythm : ""
       tint: root.face ? root.face.rhythmTone : "transparent"
       live: root.live
     }
+    // While a card of Linear's is open: a plus (a new task) or a bubble (a comment), in its lilac.
+    Glyph { objectName: "pillLinearSign"; visible: root.shown && root.linear; text: root.face && root.face.linear === "linearcomment" ? "\u{F017A}" : "\u{F0415}"; color: LI.ink.card; font.pixelSize: Style.space(15) }
     Wave {
       objectName: "pillWave"
       visible: root.dashes
@@ -60,7 +65,8 @@ Item {
       visible: root.trailed
       anchors.verticalCenter: parent.verticalCenter
       width: Style.space(14) + Style.space(4); height: parent.height
-      KarloFace { x: 0; y: Math.round((parent.height - size) / 2) + Style.space(1); size: Style.space(14); badge: false; bare: true; job: ({ avatar: root.trailAvatar }) }
+      KarloFace { x: 0; y: Math.round((parent.height - size) / 2) + Style.space(1); size: Style.space(14); badge: false; bare: true; visible: !root.trailLinear; job: ({ avatar: root.trailAvatar }) }
+      LinearSign { objectName: "trailLinearLogo"; visible: root.trailLinear; x: 0; y: Math.round((parent.height - size) / 2) + Style.space(1); size: Style.space(14); kind: "logo"; tone: LI.ink.card }
       Rectangle {
         objectName: "trailBadge"
         x: parent.width - width; y: 0

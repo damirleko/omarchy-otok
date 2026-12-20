@@ -2,6 +2,7 @@ import QtQuick
 import Quickshell.Widgets
 import qs.Commons
 import qs.Commons as Commons
+import "LinearInk.js" as LI
 
 // Who works, left of the clock: only the face, no name and no words about the job (R3, Damir, 14.12.2026.;
 // the name went on 14.12.2026.); those are in the card, the drop and the overview. A PR keeps its short
@@ -53,6 +54,7 @@ Item {
       Glyph { visible: one.icon === "pr"; text: "\u{F04C2}"; font.pixelSize: Style.space(14) }
       Checks { visible: one.icon === "checks"; live: root.live; width: Style.space(14); anchors.verticalCenter: parent.verticalCenter }
       Glyph { visible: one.icon === "failed"; text: "\u{F05D6}"; color: Commons.Color.urgent; font.pixelSize: Style.space(14) }
+      LinearSign { objectName: "pillLinear"; visible: one.icon === "linear"; kind: "logo"; tone: LI.ink.card; size: Style.space(15); anchors.verticalCenter: parent.verticalCenter }
     }
     Small {
       id: name
