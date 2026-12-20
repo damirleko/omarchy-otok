@@ -148,6 +148,19 @@ function messages(n) { return n + " " + plural(n, "poruka", "poruke", "poruka") 
 function notices(n) { return n + " " + plural(n, "obavijest", "obavijesti", "obavijesti") }
 function waiting(n) { return notices(n) + " " + plural(n, "čeka", "čekaju", "čeka") }
 
+// 1.80.1: Claude's "Claude is waiting for you ..." names the conversation in quotes; that title, or "" for any other summary
+// or one without a title in quotes.
+function askedTitle(summary) {
+  var s = String(summary || "")
+  if (!/^Claude is waiting for you/i.test(s)) return ""
+  // The closing quote must match the opening one, so that a quote inside curly ones (“Fix "x" bug”) stays in the title.
+  var pairs = { '"': '"', "\u201C": "\u201D", "\u201E": "\u201C", "\u00BB": "\u00AB" }
+  var at = s.search(/["\u201C\u201E\u00BB]/)
+  if (at < 0) return ""
+  var end = s.lastIndexOf(pairs[s.charAt(at)])
+  return end > at ? s.slice(at + 1, end).trim() : ""
+}
+
 // Which apps sent what was missed: "Signal 2 · Chromium 1".
 function tally(list) {
   var names = [], count = {}

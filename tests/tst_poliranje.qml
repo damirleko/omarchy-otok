@@ -1177,8 +1177,8 @@ Item {
       compare(cards.length, 3)
       var big = cards.filter(function(c) { return c.big })[0]
       var small = cards.filter(function(c) { return !c.big }).sort(function(a, b) { return a.mapToItem(view, 0, 0).y - b.mapToItem(view, 0, 0).y })
-      compare(findByName(big, "cardName").text, "Claude Max")
-      compare(small.map(function(c) { return findByName(c, "miniName").text }), ["Claude Pro", "Gemini"])
+      compare(findByName(big, "cardName").text, "Max", "uz znak Claudea")
+      compare(small.map(function(c) { return findByName(c, "miniName").text }), ["Pro", ""], "Pro uz znak, Gemini samo znak")
       verify(!findByName(view, "moreLimitsRow").visible)
       verify(findByName(big, "cardPause") && !findByName(big, "cardPause").visible, "Max nije pauziran")
       verify(small[0].muted && !small[1].muted, "samo Pro je pauziran")

@@ -300,7 +300,7 @@ Item {
       s.otok.setFilm(Date.now() - 343000, [reminder(0, "Podsjetnik")])
       wait(30)
       compare(s.view.acts.map(function(a) { return a.id }), ["rec", "music", "agent:a0", "agent:a1", "rem:t0"])
-      compare(titles(s.view), ["05:43", "Noćna vožnja, uživo iz studija", "Agent 0"])
+      compare(titles(s.view), ["05:43", "Noćna vožnja, uživo iz studija", "Posao 0"])
       compare(findByName(findByName(s.view, "strip"), "actMore").visible, true)
       gone(s)
     }
@@ -315,11 +315,21 @@ Item {
       compare(c[0].width, c[1].width)
       gone(s)
     }
+    function test_an_agent_card_says_the_title_of_the_conversation_and_the_name_only_without_one() {
+      var rows = work(2)
+      rows[1].jobs[0].text = ""
+      var s = setup({}, rows)
+      wait(30)
+      compare(titles(s.view), ["Posao 0", "Agent 1"], "bez naslova ostaje ime agenta")
+      var c = cards(s.view)
+      verify(!findByName(c[0], "cardDatum").visible && !findByName(c[1], "cardDatum").visible, "nema drugog retka")
+      gone(s)
+    }
     function test_an_agent_with_a_card_is_not_in_the_line_of_the_day_and_ampts_agent_has_no_card() {
       var amp = { id: "amp1", kind: "work", jobs: [{ key: "amp1", name: "Amp nit", text: "x", app: "amp", since: Date.now() }] }
       var s = setup({ doneToday: [done("gotovo", 1)] }, work(1).concat([amp]))
       wait(30)
-      compare(titles(s.view), ["Agent 0"])
+      compare(titles(s.view), ["Posao 0"])
       var rows = findAllByName(findByName(s.view, "timelineList"), "workRow")
       compare(rows.length, 1, "u crti dana samo Ampov")
       compare(rows[0].agent.id, "amp1")
@@ -328,7 +338,7 @@ Item {
     function test_an_agent_behind_the_plus_stays_in_the_line() {
       var s = setup({}, work(5))
       wait(30)
-      compare(titles(s.view), ["Agent 0", "Agent 1", "Agent 2"])
+      compare(titles(s.view), ["Posao 0", "Posao 1", "Posao 2"])
       var rows = findAllByName(findByName(s.view, "timelineList"), "workRow").map(function(r) { return r.agent.id }).sort()
       compare(rows, ["a3", "a4"])
       gone(s)
@@ -459,7 +469,7 @@ Item {
       wait(30)
       var c = cards(s.view)
       compare(c[0].tipText, "Noćna vožnja, uživo iz studija\nIzvođač · Chrome\n1:20 / 3:30")
-      compare(c[1].tipText, "1 min · Zadnja riječ 0")
+      compare(c[1].tipText, "Agent 0 · 1 min · Zadnja riječ 0", "ime agenta nije na kartici: u oblačiću")
       mouseMove(c[0], 40, 20)
       mouseMove(c[0], 42, 21)
       wait(450)
@@ -697,7 +707,7 @@ Item {
       compare(cards(s.view).length, 2)
       s.otok.music = null
       wait(30)
-      compare(titles(s.view), ["Agent 0"])
+      compare(titles(s.view), ["Posao 0"])
       compare(findByName(s.view, "strip").height, 74)
       s.view.rows = []
       wait(30)
@@ -770,7 +780,7 @@ Item {
       verify(after[0] === c[0] && after[1] === c[1] && after[2] === c[2])
       compare(findByName(after[0], "cardTitle").text, "06:01")
       compare(findByName(after[1], "cardTitle").text, "Druga pjesma")
-      compare(findByName(after[2], "cardDatum").text, "Novi posao")
+      compare(findByName(after[2], "cardTitle").text, "Novi posao", "naslov razgovora je glavni redak")
       verify(!findByName(after[0], "cardStop").visible, "snimanje je završeno: nema gumba")
       verify(!findByName(after[1], "cardPlay").visible && !findByName(after[1], "cardPrev").visible && !findByName(after[1], "cardNext").visible)
       verify(!findByName(after[2], "cardLight").visible, "agent više ne radi: nema svjetla")

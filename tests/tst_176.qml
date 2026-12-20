@@ -219,7 +219,7 @@ Item {
       cards.forEach(function(c, i) {
         compare(c.mark, marks[i], "PR " + (i + 1)); compare(c.sign, want[i], "PR " + (i + 1))
       })
-      compare(cards[0].word, ""); compare(cards[1].word, "2 / 5"); compare(cards[2].word, "sukob"); compare(cards[3].word, "2 komentara"); compare(cards[4].word, "")
+      compare(cards[0].word, ""); compare(cards[1].word, "2 / 5"); compare(cards[2].word, "", "sukob: samo znak"); compare(cards[3].word, "2 komentara"); compare(cards[4].word, "")
       compare(cards[5].word, "", "nacrt: znak nacrta, bez riječi")
       verify(!sign(cards[1]).visible && ringOf(cards[1]).visible, "provjere traju: prsten umjesto znaka")
       verify(sign(cards[0]).visible && !ringOf(cards[0]).visible)
@@ -290,15 +290,16 @@ Item {
     function test_08_the_word_stands_where_the_view_has_a_place_for_it() {
       var list = [pr(1, { kind: "prdone", conflict: true }), pr(2, { kind: "prdone", comments: 2 }), pr(3, { kind: "prdone", conflict: true })]
       var s = open(list, { prsView: "cards" })
-      var b = big(s); compare(b.word, "sukob")
-      verify(findByName(b, "prWord").visible); compare(findByName(b, "prWord").text, "sukob")
+      var b = big(s); compare(b.word, "", "sukob nema riječi, znak ostaje")
+      verify(!findByName(b, "prWord").visible); compare(b.sign, "\u{F0026}")
+      verify(b.moreText.indexOf("sukob s mainom") >= 0, "riječ je u oblačiću")
       compare(findByName(b, "prTagBox").children[0].text, "horvind-admin", "velika: oznaka ostaje")
       var small = smalls(s)
       compare(findByName(small[0], "prWordSmall").text, "2 komentara"); verify(findByName(small[0], "prWordSmall").visible)
       s.otok.prsView = "rows"; wait(120)
       var wide = smalls(s)
       compare(wide.length, 3)
-      compare(findByName(wide[0], "prTagBox").children[0].text, "sukob", "široka: riječ umjesto oznake")
+      compare(findByName(wide[0], "prTagBox").children[0].text, "horvind-admin", "široka: sukob nema riječi, oznaka ostaje")
       compare(findByName(wide[1], "prTagBox").children[0].text, "2 komentara")
       verify(!findByName(wide[0], "prWordSmall").visible)
       gone(s)
@@ -328,14 +329,14 @@ Item {
       s.otok.openPrs = [pr(1, { conflict: true }), pr(2), pr(3)]
       wait(500)
       c = big(s)
-      verify(c.heat > 0.8, "zacrvenila " + c.heat); compare(c.word, "sukob")
+      verify(c.heat > 0.8, "zacrvenila " + c.heat); compare(c.mark, "conf")
       verify(!Qt.colorEqual(c.ink, s.view.signInk.prs), "boja ide prema crvenoj")
       var area = findByName(s.view, "prsArea"), h = area.height, y = big(s).y
       wait(800)
       compare(area.height, h, "visina ista dok traje"); compare(big(s).y, y)
       wait(1700)
       compare(big(s).heat, 0, "smirila se"); verify(Qt.colorEqual(big(s).ink, s.view.signInk.prs), "boja se vratila")
-      compare(big(s).word, "sukob", "riječ ostaje"); compare(sign(big(s)).scale, 1)
+      compare(big(s).mark, "conf", "znak ostaje"); compare(sign(big(s)).scale, 1)
       gone(s)
     }
     function test_12_the_triangle_shakes_while_the_card_is_red_and_stands_still_after() {
@@ -352,7 +353,7 @@ Item {
       var s = open([pr(1), pr(2)], {}, true); warm(s)
       s.otok.openPrs = [pr(1, { conflict: true }), pr(2)]; wait(120)
       var c = big(s)
-      compare(c.word, "sukob"); compare(c.sign, "\u{F0026}"); compare(c.heat, 0); compare(s.view.fxHot, 0); compare(sign(c).scale, 1); compare(c.opacity, 1)
+      compare(c.mark, "conf"); compare(c.sign, "\u{F0026}"); compare(c.heat, 0); compare(s.view.fxHot, 0); compare(sign(c).scale, 1); compare(c.opacity, 1)
       s.otok.openPrs = [pr(1, { kind: "prwait", done: 1, total: 3 }), pr(2)]; wait(120)
       verify(!findByName(big(s), "prLine").visible, "bez crte")
       gone(s)

@@ -17,7 +17,8 @@ function merge(jobs, groups) {
   return out.map(function(e, i) { return [e, i] }).sort(function(a, b) { return b[0].at - a[0].at || a[1] - b[1] }).map(function(p) { return p[0] })
 }
 
-function hoursText(ms) { return Math.round(ms / 3600000) + " h mirno" }
+// 1.80.1: "5h"; the moon before it is drawn by the row (Overview.qml).
+function hoursText(ms) { return Math.round(ms / 3600000) + "h" }
 
 // A row of quiet between two events that are 3 h or more apart: measured from one event to the next, not to now.
 function withPauses(events) {

@@ -515,7 +515,7 @@ Item {
       var s = setup({}, [claude(0, { doing: "test", steps: { n: 3, of: 6, text: "Pokrenuti testove" } })])
       wait(60)
       var c = cards(s.view)[0]
-      verify(c.tipText.indexOf("Korak 3 od 6: Pokrenuti testove") === 0, c.tipText)
+      verify(c.tipText.indexOf("Claude \u00B7 Korak 3 od 6: Pokrenuti testove") === 0, c.tipText)  // the name is not on the card: it leads the bubble
       verify(c.tipText.indexOf("Zadnja riječ") > 0, "ono što je već pisalo ostaje")
       gone(s)
     }

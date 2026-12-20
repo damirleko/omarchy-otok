@@ -236,7 +236,7 @@ Item {
       put(s, 0, { doing: "test", testing: null })
       wait(60)
       verify(!vis(c, "cardTestMark") && !vis(c, "cardTest"))
-      compare(findByName(c, "cardDatum").text, "Pokrećem testove", "kao prije")
+      compare(findByName(c, "cardTitle").text, "Pokrećem testove", "kao prije: naslov razgovora")
       verify(vis(c, "cardSign"), "znak se vraća")
       gone(s)
     }
@@ -280,7 +280,7 @@ Item {
       verify(vis(c, "cardResultLine"), "još stoji")
       at(s, 6100)
       verify(!vis(c, "cardResultLine") && !vis(c, "cardResultMark") && !vis(c, "cardResultWash"), "nakon 6 s nestaje")
-      compare(findByName(c, "cardDatum").text, "Pokrećem testove")
+      compare(findByName(c, "cardTitle").text, "Pokrećem testove")
       verify(vis(c, "cardLight") && vis(c, "cardSign"), "opet ono što agent radi")
       gone(s)
     }
@@ -431,7 +431,7 @@ Item {
       var c = cards(s.view)[0]
       verify(vis(c, "cardStepsText") && vis(c, "cardSign") && vis(c, "cardSteps"))
       verify(!vis(c, "cardAgentsText") && !vis(c, "cardAgentRing") && !vis(c, "cardParts"))
-      compare(findByName(c, "cardDatum").text, "otok 1.78.0 testovi 0")
+      compare(findByName(c, "cardTitle").text, "otok 1.78.0 testovi 0")
       gone(s)
     }
     function test_3_helpers_that_have_all_ended_are_gone_from_the_card() {
