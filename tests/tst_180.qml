@@ -58,17 +58,15 @@ Item {
       property var openPrs: []
       property string prsView: "cards"
       property string todayView: "cards"
-      function togglePrsView() { prsView = prsView === "rows" ? "cards" : "rows"; return prsView }
+      property string linearView: "cards"
+      function setView(list, name) { var v = name === "rows" ? "rows" : "cards"; if (list === "linear") linearView = v; else prsView = v; return v }
       function toggleTodayView() { todayView = todayView === "rows" ? "cards" : "rows"; return todayView }
       property string listKind: "prs"
       property var linearTasks: []
       property double linearAt: 0
       property var linearOpened: []
-      property var linearStarted: []
       function setList(k) { listKind = k === "linear" ? "linear" : "prs"; return listKind }
-      function linearGoable(t) { return !!t && (t.team === "H" || t.team === "MUL") }
       function linearOpen(t) { linearOpened = linearOpened.concat([t.id]) }
-      function linearGo(t) { linearStarted = linearStarted.concat([t.id]) }
       property var openedPrs: []
       property var openedNotes: []
       function noteOpen(g) { openedNotes = openedNotes.concat([g.key]) }
@@ -224,13 +222,17 @@ Item {
       verify(big(s) && !prBig(s), "velika kartica je zadatak")
       compare(prSmalls(s).length, 0)
       compare(smalls(s).length, 3, "ostali su male")
-      var view = s.otok.prsView
       click(tab)
       compare(s.otok.listKind, "linear", "klik na aktivan znak ne mijenja popis")
-      verify(s.otok.prsView !== view, "nego mijenja prikaz")
-      verify(smalls(s).length === 4 && !big(s), "sve male kartice")
-      click(tab)
-      compare(s.otok.prsView, view)
+      compare(s.otok.linearView, "cards", "nego otvara izbor prikaza")
+      verify(findByName(s.view, "listCapsule").width > 40, "kapsula je otvorena")
+      click(findByName(s.view, "viewRowsMouse"))
+      compare(s.otok.linearView, "rows", "izbor mijenja prikaz Lineara")
+      compare(s.otok.prsView, "cards", "PR-ovi imaju svoj prikaz")
+      compare(findAllByName(s.view, "linearRow").length, 4, "sve su redci")
+      verify(!big(s), "nema velike kartice")
+      click(findByName(s.view, "viewCardsMouse"))
+      compare(s.otok.linearView, "cards")
       verify(big(s))
       click(head)
       compare(s.otok.listKind, "prs", "klik na znak PR-ova vraća popis")
@@ -270,17 +272,14 @@ Item {
       gone(s)
     }
 
-    function test_06_Kreni_is_only_for_the_teams_H_and_MUL() {
+    function test_06_the_big_card_has_a_round_button_that_opens_the_task_for_every_team() {
       var s = open({ listKind: "linear" }, [task(1), task(2)])
-      var go = findByName(big(s), "linearGo")
-      verify(go.visible, "H ima Kreni")
-      mouseClick(findByName(big(s), "linearGoMouse"), 5, 5); wait(80)
-      compare(s.otok.linearStarted, ["H-1"])
-      compare(s.otok.linearOpened, [], "Kreni ne otvara zadatak")
-      s.otok.linearTasks = [task(5, { id: "MUL-5", team: "MUL" })]; wait(150)
-      verify(findByName(big(s), "linearGo").visible, "MUL ima Kreni")
+      var b = findByName(big(s), "linearOpenButton")
+      verify(b.visible, "H ima tipku")
+      mouseClick(findByName(big(s), "linearOpenButtonMouse"), 5, 5); wait(80)
+      compare(s.otok.linearOpened, ["H-1"], "tipka otvara zadatak")
       s.otok.linearTasks = [task(6, { id: "DES-6", team: "DES" })]; wait(150)
-      verify(!findByName(big(s), "linearGo").visible, "drugi timovi nemaju")
+      verify(findByName(big(s), "linearOpenButton").visible, "i drugi timovi imaju tipku")
       gone(s)
     }
 
@@ -396,7 +395,7 @@ Item {
       }
       ;["cards", "rows"].forEach(function(mode) {
         ;[1, 4, 30].forEach(function(n) {
-          compare(frame({ prsView: mode, listKind: "linear" }, n), frame({ prsView: mode, openPrs: prs(n) }, n), mode + ": " + n + " zadataka kao PR-ova")
+          compare(frame({ linearView: mode, listKind: "linear" }, n), frame({ prsView: mode, openPrs: prs(n) }, n), mode + ": " + n + " zadataka kao PR-ova")
         })
       })
     }

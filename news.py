@@ -11,11 +11,13 @@ for the limits display mode; "poke" when the overview opened; "sleep" / "wake" w
 Otok 1.79.0: what Karlo (karlocicko) does in karlocicko/horvind-admin is news (KarloWatch), and the news not looked at stays as a trail
 (Trail, the file trail.json). Lines on stdin for the trail: "trail add <job as JSON>", "trail seen <id> [<kind> <made>]", "trail all", "trail read";
 every line of output carries "trail": [rows], newest first.
-Otok 1.80.0: Damir's Linear tasks (Linear, read through Orca's CLI, never written to); every line of output carries "linear": {"issues": [...], "at": ms}. "poke" (the overview opened) asks them sooner.
+Otok 1.80.0: Damir's Linear tasks (Linear, never written to); every line of output carries "linear": {"issues": [...], "at": ms, "why": ""}. "poke" (the overview opened) asks them sooner.
+Otok 1.81.0: Linear is read straight from its API (api.linear.app/graphql, the key from the keyring), no longer through Orca. "why" says why the last reading failed
+("" when it did not): "nokey" (no key in the keyring), "refused" (Linear does not take the key), "limited" (Linear says to wait), "network" (no answer, or not a whole one).
 A new task of somebody else's and a comment of somebody else's on his open task are events {"k": "linear", "job": ...} (LinearWatch) and rows of the trail ("linear:<identifier>");
 "trail seen linear:H-1 <kind> <made>" takes one row (the one the island showed); "trail all" leaves them alone.
 """
-import fcntl, json, os, re, select, shutil, subprocess, sys, tempfile, time, unicodedata
+import fcntl, json, os, re, select, shutil, subprocess, sys, tempfile, threading, time, unicodedata
 import urllib.error, urllib.request
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime
@@ -564,37 +566,145 @@ def fetch_news():
     return fetch_news_heads()[:2]
 
 
-# Otok 1.80.0: Damir's Linear tasks, read through Orca's CLI (read only: nothing is ever written to Linear). Asked every LINEAR_EVERY s and when the
-# overview opens, but never twice within LINEAR_MIN s. Orca closed, missing, late or answering with something else is no failure: the last list
-# stays, with the time it was read, and Orca is never started for it.
+# Otok 1.80.0: Damir's Linear tasks (read only: nothing is ever written to Linear). Asked every LINEAR_EVERY s and when the overview opens, but never
+# twice within LINEAR_MIN s. Otok 1.81.0: straight from Linear's API. A reading that fails (no key, key refused, limit, no network, answer not whole) is no
+# empty list: the last list stays, with the time it was read, and the reason is told ("why").
 LINEAR_EVERY, LINEAR_MIN, LINEAR_WAIT, LINEAR_MAX = 120, 60, 15, 100
-ORCA_RUNTIME = HOME + "/.config/orca/orca-runtime.json"
+LINEAR_SLOW = 600  # s between two questions while there is no key or Linear refuses it (the overview opening asks anyway)
+LINEAR_API = "https://api.linear.app/graphql"
+LINEAR_BYTES, LINEAR_PAGE, LINEAR_PAGES, SECRET_WAIT = 8 << 20, 50, 6, 10  # bytes of an answer; comments and history entries per page; pages at most; s for the keyring
+LINEAR_WHY = ("nokey", "refused", "limited", "network")
 LINEAR_ID = r"[A-Z][A-Z0-9]{0,9}-[0-9]{1,6}"
-LINEAR_DONE = ("completed", "canceled", "cancelled")  # a finished task is nothing to start
+LINEAR_DONE = ("completed", "canceled", "cancelled", "duplicate")  # a finished task is nothing to start
 HEAD_MAX = 200
 LINEAR_KINDS = ("linearnew", "linearcomment")  # what a Linear card says: a new task, a comment of somebody else
 LINEAR_DETAILS, LINEAR_DETAIL_WAIT, LINEAR_RETRY, LINEAR_KEEP, LINEAR_FLOOD = 4, 20, 60, 500, 50  # tasks asked about at once; s to wait for one; s before a task that failed is asked again; event ids remembered; events told at once
 TRAIL_LINEAR_MAX = 10  # rows of the trail that are Linear's: they never push a pull request out of the twenty of TRAIL_MAX, nor the other way round
+LINEAR_LIST = """query($n:Int!){issues(first:$n,orderBy:updatedAt,filter:{assignee:{isMe:{eq:true}},state:{type:{nin:["completed","canceled","duplicate"]}}}){
+nodes{identifier title url priority updatedAt state{name type} team{key} assignee{id}}}}"""
+# The details of one task. Comments and history come newest first, a page at a time (LINEAR_PAGE); the two switches ask for one of them alone on a later page.
+LINEAR_ISSUE = """query($id:String!,$c:Boolean!,$h:Boolean!,$ca:String,$ha:String,$n:Int!){issue(id:$id){
+identifier title url priority createdAt updatedAt state{name type} team{key} creator{id name displayName} assignee{id name displayName}
+comments(first:$n,after:$ca,orderBy:createdAt) @include(if:$c){nodes{id body createdAt user{id name displayName}} pageInfo{hasNextPage endCursor}}
+history(first:$n,after:$ha,orderBy:createdAt) @include(if:$h){nodes{id createdAt actor{id name displayName} fromAssignee{id displayName} toAssignee{id displayName}} pageInfo{hasNextPage endCursor}}}}"""
 
 
-def orca_cli():
-    """Orca's CLI (orca-ide): on the PATH first, then where Orca puts it; None when there is none."""
-    for p in (shutil.which("orca-ide"), HOME + "/.local/bin/orca-ide"):
-        if p and os.path.isfile(p) and os.access(p, os.X_OK):
-            return p
-    return None
+class LinearError(Exception):
+    """A reading of Linear that did not work: why (one of LINEAR_WHY) and how many seconds Linear wants to be left alone. It carries nothing else, never the key."""
+
+    def __init__(self, why, wait=0):
+        super().__init__(why)
+        self.why, self.wait = why, wait
 
 
-def orca_runs():
-    """Whether Orca runs: its runtime file names a living process. Costs no CLI call, and the CLI is not asked when it does not."""
+class LinearGate:
+    """What the readings of Linear share: the key (in memory only, asked of the keyring when there is none) and the time before which Linear is not asked again."""
+
+    def __init__(self):
+        self.lock, self.key, self.until = threading.Lock(), None, 0.0
+
+
+GATE = LinearGate()
+
+
+class NoRedirect(urllib.request.HTTPRedirectHandler):
+    """Linear never sends the key anywhere else: a redirect is no answer."""
+
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        return None
+
+
+def linear_opener():
+    return urllib.request.build_opener(NoRedirect)
+
+
+def linear_key():
+    """The key of Linear from the keyring (`secret-tool lookup service otok account linear`), kept in memory only. LinearError("nokey") when there is none
+    or the keyring does not give it (locked, no answer in SECRET_WAIT s, no secret-tool): it is asked again the next time, never remembered as "none"."""
+    with GATE.lock:
+        if GATE.key:
+            return GATE.key
     try:
-        with open(ORCA_RUNTIME) as f:
-            os.kill(int(json.load(f)["pid"]), 0)
-        return True
-    except PermissionError:
-        return True
+        p = subprocess.run(["secret-tool", "lookup", "service", "otok", "account", "linear"], capture_output=True, text=True, timeout=SECRET_WAIT, cwd="/tmp",
+                           stdin=subprocess.DEVNULL)
+        key = p.stdout.strip() if p.returncode == 0 else ""
     except Exception:
-        return False
+        key = ""
+    if not re.fullmatch(r"[\x21-\x7e]{8,512}", key):  # a header value that cannot break the header
+        raise LinearError("nokey")
+    with GATE.lock:
+        GATE.key = key
+    return key
+
+
+def linear_errors(errors):
+    """"refused", "limited" or "" for the errors of an answer, by what Linear says in `extensions`."""
+    out = ""
+    for e in errors if isinstance(errors, list) else []:
+        ext = e.get("extensions") if isinstance(e, dict) and isinstance(e.get("extensions"), dict) else {}
+        what = ("%s %s" % (ext.get("code"), ext.get("type"))).lower()
+        if "ratelimit" in what.replace("_", "").replace(" ", ""):
+            return "limited"
+        if "auth" in what or "forbidden" in what:
+            out = "refused"
+    return out
+
+
+def linear_wait(headers):
+    """Seconds Linear wants to be left alone, from Retry-After (seconds) or when the limit renews; at least 1, at most an hour, LINEAR_EVERY when it does not say."""
+    try:
+        v = headers.get("Retry-After")
+        if v is not None and re.fullmatch(r"[0-9]{1,6}", str(v).strip()):
+            return min(max(int(v), 1), 3600)
+        for k in ("X-RateLimit-Requests-Reset", "X-RateLimit-Complexity-Reset"):
+            r = headers.get(k)
+            if r is not None and re.fullmatch(r"[0-9]{10,16}", str(r).strip()):
+                return min(max(int(r) / 1000 - time.time(), 1), 3600)
+    except Exception:
+        pass
+    return LINEAR_EVERY
+
+
+def linear_call(query, variables, wait=None):
+    """The `data` of Linear's answer to a query (read only: there is no mutation anywhere in this file). The key goes into the header Authorization and
+    nowhere else, to LINEAR_API only. LinearError otherwise; an answer with `errors` is a failure, whatever else is in it."""
+    left = GATE.until - time.monotonic()
+    if left > 0:
+        raise LinearError("limited", left)
+    key = linear_key()
+    req = urllib.request.Request(LINEAR_API, data=json.dumps({"query": query, "variables": variables}).encode(), method="POST",
+                                 headers={"Authorization": key, "Content-Type": "application/json", "Accept": "application/json", "User-Agent": "otok"})
+    del key
+    try:
+        with linear_opener().open(req, timeout=wait or LINEAR_WAIT) as r:
+            status, raw, headers = r.status, r.read(LINEAR_BYTES + 1), r.headers
+    except urllib.error.HTTPError as e:  # also a redirect, which NoRedirect leaves as it is
+        try:
+            status, raw, headers = e.code, e.read(LINEAR_BYTES + 1), e.headers
+        except Exception:
+            status, raw, headers = e.code, b"", e.headers
+        finally:
+            e.close()
+    except Exception:
+        raise LinearError("network") from None
+    del req
+    try:
+        d = json.loads(raw) if 0 < len(raw) <= LINEAR_BYTES else None
+    except ValueError:
+        d = None
+    errors = d.get("errors") if isinstance(d, dict) else None
+    why = linear_errors(errors)
+    if status in (401, 403) or why == "refused":
+        with GATE.lock:
+            GATE.key = None  # the next try asks the keyring again: the key may have been changed
+        raise LinearError("refused")
+    if status == 429 or why == "limited":
+        w = linear_wait(headers)
+        GATE.until = time.monotonic() + w
+        raise LinearError("limited", w)
+    if status != 200 or not isinstance(d, dict) or errors or not isinstance(d.get("data"), dict):
+        raise LinearError("network")
+    return d["data"]
 
 
 def linear_ref(v):
@@ -630,7 +740,7 @@ def linear_space(url):
 
 
 def parse_linear(d):
-    """Orca's answer to `linear list` -> [{"id", "number", "title", "url", "team", "state" (type), "stateName", "priority" (0 to 4), "updated" (s), "assignee" (id, "" when not told)}], most urgent
+    """The answer to the list of tasks, in the shape of Orca's `linear list` (fetch_linear puts Linear's own into it) -> [{"id", "number", "title", "url", "team", "state" (type), "stateName", "priority" (0 to 4), "updated" (s), "assignee" (id, "" when not told)}], most urgent
     first, then the newer number; None when the answer is not whole (not ok, no list). The title is somebody else's text: it is only cleaned here
     (control characters and runs of blanks), and every later use takes it as plain text. A task that is not valid is left out, not the list."""
     try:
@@ -669,16 +779,13 @@ def parse_linear(d):
 
 
 def fetch_linear():
-    """parse_linear of Orca's answer, or None: no CLI, Orca closed, no answer in LINEAR_WAIT s, not JSON, not whole. Never starts Orca."""
-    cli = orca_cli()
-    if cli is None or not orca_runs():
-        return None
-    try:
-        p = subprocess.run(["timeout", str(LINEAR_WAIT), cli, "linear", "list", "--filter", "assigned", "--workspace", "all", "--json"],
-                           capture_output=True, text=True, timeout=LINEAR_WAIT + 5, cwd="/tmp", stdin=subprocess.DEVNULL)
-        return parse_linear(json.loads(p.stdout))
-    except Exception:
-        return None
+    """parse_linear of Linear's answer: the open tasks assigned to the owner of the key. LinearError when there is no key, it is refused, Linear says wait,
+    there is no answer or it is not whole. `issues` is asked for LINEAR_MAX; a longer list is cut as it always was."""
+    nodes = (linear_call(LINEAR_LIST, {"n": LINEAR_MAX}).get("issues") or {}).get("nodes")
+    got = parse_linear({"ok": True, "result": {"issues": nodes}}) if isinstance(nodes, list) else None
+    if got is None:
+        raise LinearError("network")
+    return got
 
 
 def parse_heads(d):
@@ -708,7 +815,8 @@ def task_pr(ident, heads):
 
 
 class Linear:
-    """The Linear tasks: asked in a thread of their own (`ask` starts the question and gives its future), never behind anything else."""
+    """The Linear tasks: asked in a thread of their own (`ask` starts the question and gives its future), never behind anything else.
+    A future that ends with LinearError (or anything else, or None) is a failed reading: the list and its time stay, `why` says why (LINEAR_WHY; "" after a good one)."""
 
     def __init__(self, ask, saved=None):
         saved = saved if isinstance(saved, dict) else {}
@@ -716,6 +824,7 @@ class Linear:
         self.issues = [t for t in (saved.get("issues") or []) if isinstance(t, dict) and re.fullmatch(LINEAR_ID, str(t.get("id")))][:LINEAR_MAX]
         self.at = float(saved["at"]) if isinstance(saved.get("at"), (int, float)) and not isinstance(saved.get("at"), bool) else 0.0  # s since 1970 of the last good reading
         self.heads = None
+        self.why = ""
         self.reads = 0  # how many good readings this process has had: LinearWatch looks at a reading once
 
     def poke(self, mono):
@@ -727,15 +836,25 @@ class Linear:
         """Takes the answer that came, asks when it is time. True when what is held changed."""
         changed = False
         if self.future is not None and self.future.done():
+            wait = 0
             try:
                 got = self.future.result()
+                why = "" if got is not None else "network"
+            except LinearError as e:
+                got, why, wait = None, e.why if e.why in LINEAR_WHY else "network", e.wait
             except Exception:
-                got = None
+                got, why = None, "network"
             self.future = None
+            changed = why != self.why
+            self.why = why
             if got is not None:
-                changed = got != self.issues
+                changed = changed or got != self.issues
                 self.issues, self.at = got, now
                 self.reads += 1
+            elif why in ("nokey", "refused"):
+                self.next_at = mono + LINEAR_SLOW  # no use asking every two minutes; the overview opening asks anyway (poke)
+            elif why == "limited":
+                self.next_at = mono + max(wait, LINEAR_EVERY)
         if self.future is None and mono >= self.next_at:
             self.future, self.asked_at, self.next_at = self.ask(), mono, mono + LINEAR_EVERY
         return changed
@@ -748,8 +867,8 @@ class Linear:
         return {"issues": self.issues, "at": self.at}
 
     def view(self):
-        """What the overview gets: the tasks with the pull request each has, and when they were read (ms; 0: never)."""
-        return {"issues": [dict(t, pr=task_pr(t["id"], self.heads)) for t in self.issues], "at": int(self.at * 1000)}
+        """What the overview gets: the tasks with the pull request each has, when they were read (ms; 0: never), and why the last reading failed ("" when it did not)."""
+        return {"issues": [dict(t, pr=task_pr(t["id"], self.heads)) for t in self.issues], "at": int(self.at * 1000), "why": self.why}
 
 
 def plain_text(v, n=140):
@@ -783,7 +902,7 @@ def linear_person(p):
 
 def assignment(ch):
     """(whether the change of the activity is an assignment, to whom: the lower case words that name the new assignee, id or name).
-    Orca's change: {"field", "from": {"id", "name"}, "to": {"id", "name"}}; other spellings are read too."""
+    The change: {"field": "assignee", "from": {"id", "name"}, "to": {"id", "name"}} (Linear's history, as Orca told it too); other spellings are read too."""
     is_assign, to = False, set()
     if not isinstance(ch, dict):
         return False, to
@@ -803,10 +922,11 @@ def assignment(ch):
 
 
 def parse_linear_issue(d, ident):
-    """Orca's answer to `linear issue <ident> --comments --activity --json` -> {"title", "url", "state", "stateName", "priority", "team", "created", "updated" (s),
+    """The answer about one task, in the shape of Orca's `linear issue --comments --activity` (fetch_linear_issue puts Linear's own into it) -> {"title", "url", "state", "stateName", "priority", "team", "created", "updated" (s),
     "creator", "assignee" (person|None), "comments": [{"id", "by": person|None, "at", "body"}], "assigns": [{"id", "by": person|None, "at", "to": {words}}]},
     or None when the answer is not whole: not ok, another task, no list of comments, or meta says partial or has errors (a partial answer is never taken as whole).
-    Everything that is somebody's text is only cleaned here. The shape was confirmed live on 20.12.2026.; an assignment in the activity was NOT seen in a real answer."""
+    Everything that is somebody's text is only cleaned here. Comment and activity ids are the same in Orca's answer and in Linear's, and so are the ids of the people
+    (checked live on 20.12.2026., also a real assignment: {"field": "assignee", "from": {...}, "to": {...}})."""
     try:
         if not isinstance(d, dict) or d.get("ok") is False:
             return None
@@ -839,15 +959,45 @@ def parse_linear_issue(d, ident):
         return None
 
 
-def fetch_linear_issue(ident):
-    """parse_linear_issue of Orca's answer (read only), or None: the same reasons as fetch_linear. Never starts Orca."""
-    cli = orca_cli()
-    if cli is None or not re.fullmatch(LINEAR_ID, str(ident)) or not orca_runs():
+def fetch_linear_issue(ident, since=None):
+    """parse_linear_issue of Linear's answer for one task, or None: not a whole answer, for whatever reason (never starts anything, writes nothing).
+    Comments and history are asked newest first, a page of LINEAR_PAGE at a time, as far back as `since` (s since 1970; nothing is judged that is older)
+    or to the end, at most LINEAR_PAGES pages: a task that would need more is no whole answer, so that a new comment is never missed behind a full page."""
+    if not re.fullmatch(LINEAR_ID, str(ident)):
         return None
     try:
-        p = subprocess.run(["timeout", str(LINEAR_DETAIL_WAIT), cli, "linear", "issue", ident, "--comments", "--activity", "--json"],
-                           capture_output=True, text=True, timeout=LINEAR_DETAIL_WAIT + 5, cwd="/tmp", stdin=subprocess.DEVNULL)
-        return parse_linear_issue(json.loads(p.stdout), ident)
+        got, want, after, head = {"comments": [], "history": []}, {"comments": True, "history": True}, {"comments": None, "history": None}, None
+        for _ in range(LINEAR_PAGES):
+            if not any(want.values()):
+                break
+            iss = linear_call(LINEAR_ISSUE, {"id": ident, "c": want["comments"], "h": want["history"], "ca": after["comments"], "ha": after["history"], "n": LINEAR_PAGE},
+                              wait=LINEAR_DETAIL_WAIT).get("issue")
+            if not isinstance(iss, dict):
+                return None
+            head = head or iss
+            for k in ("comments", "history"):
+                if not want[k]:
+                    continue
+                conn = iss.get(k)
+                nodes, info = (conn or {}).get("nodes"), (conn or {}).get("pageInfo")
+                if not isinstance(nodes, list) or not isinstance(info, dict):
+                    return None
+                got[k] += nodes
+                times = [epoch(x.get("createdAt")) for x in nodes if isinstance(x, dict)]
+                # stops when there is no more, or when the page is newest first and its oldest is not newer than `since`: older ones are nothing new
+                done = since is not None and len(times) > 1 and times[0] >= times[-1] and times[-1] <= since
+                want[k] = bool(info.get("hasNextPage")) and not done
+                after[k] = info.get("endCursor")
+                if want[k] and not isinstance(after[k], str):
+                    return None
+        if any(want.values()):
+            return None  # more than LINEAR_PAGES pages and still not as far back as it needs to be
+        hist = []
+        for h in got["history"]:
+            if isinstance(h, dict) and (h.get("fromAssignee") or h.get("toAssignee")):  # the shape of Orca's activity, so that one reading serves both
+                hist.append({"id": h.get("id"), "createdAt": h.get("createdAt"), "actor": h.get("actor"),
+                             "changes": [{"field": "assignee", "from": h.get("fromAssignee"), "to": h.get("toAssignee")}]})
+        return parse_linear_issue({"issue": head, "comments": [c for c in got["comments"] if isinstance(c, dict)], "activity": hist}, ident)
     except Exception:
         return None
 
@@ -856,7 +1006,7 @@ class LinearWatch:
     """Otok 1.80.0: what happens to Damir's Linear tasks, told as news: a new task (somebody else made it on him or gave it to him) and a comment of
     somebody else on a task of his that is open. Never what Damir did himself, never at the first reading (that only remembers: since), never twice (told, by the
     id of the thing itself, kept over a restart), and whatever happened after the first reading is told however long ago the last one was.
-    Who Damir is: the assignee of the tasks of his own list (the list is Orca's filter "assigned"): by id, not by name; learned from the list, and from the
+    Who Damir is: the assignee of the tasks of his own list (the list is the tasks assigned to him): by id, not by name; learned from the list, and from the
     task itself when the list does not tell. Nobody is told while that is not known.
     The details of a task (its comments and activity) are asked only when it is new on the list or its updatedAt is not the one that was last judged, a few at
     a time in threads of their own; one that fails is asked again after LINEAR_RETRY s and meanwhile tells nothing, so nothing is lost and nothing is told wrongly.
@@ -928,7 +1078,7 @@ class LinearWatch:
         """The events of one task from its details, or None when they cannot be judged yet (asked again later)."""
         space = linear_space(t["url"] or d["url"])
         if not self.me_of(space) and d["assignee"] and d["assignee"]["id"]:
-            self.me[space] = d["assignee"]["id"]  # a task of his own list is his by Orca's filter
+            self.me[space] = d["assignee"]["id"]  # a task of his own list is his
         if d["assignee"] and d["assignee"]["id"] == self.me_of(space) and d["assignee"]["name"]:
             self.me_name[space] = d["assignee"]["name"]
         if not self.me_of(space):
@@ -1785,10 +1935,10 @@ def main():
     settle = Settle(lambda u: pool_state.submit(fetch_state, u))  # a conflict row whose pull request is on no list that was read
     pool_main = ThreadPoolExecutor(max_workers=2)  # the checks on main after a merge (1.78.0): its own, never behind the list
     watch = MainWatch(lambda u: pool_main.submit(fetch_merge, u), load_main())
-    pool_lin = ThreadPoolExecutor(max_workers=1)  # Linear's tasks through Orca (1.80.0): its own thread, behind nothing
+    pool_lin = ThreadPoolExecutor(max_workers=1)  # Linear's tasks (1.80.0, straight from Linear since 1.81.0): its own thread, behind nothing
     linear = Linear(lambda: pool_lin.submit(fetch_linear), load_linear())
     pool_det = ThreadPoolExecutor(max_workers=LINEAR_DETAILS)  # the details of the tasks (comments, activity): a thread of their own, never behind the list
-    linwatch, lin_reads = LinearWatch(lambda i: pool_det.submit(fetch_linear_issue, i), load_linwatch()), 0
+    linwatch, lin_reads = LinearWatch(lambda i: pool_det.submit(fetch_linear_issue, i, linwatch.since), load_linwatch()), 0
     pool_pic = ThreadPoolExecutor(max_workers=1)  # Karlo's picture (1.79.0): not behind the list either
     karlo, trail, trail_rows, open_now, open_now_read, karlo_ended = KarloWatch(load_karlo()), Trail(), [], [], False, set()  # karlo_ended: Damir's pull requests there that GitHub says are merged or closed
     pic_ask, pic_at, pic_url = None, 0, ""  # the picture being fetched, when it was last asked (monotonic), the address of the picture

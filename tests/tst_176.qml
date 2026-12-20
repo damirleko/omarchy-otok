@@ -58,7 +58,8 @@ Item {
       property var openPrs: []
       property string prsView: "cards"
       property string todayView: "cards"
-      function togglePrsView() { prsView = prsView === "rows" ? "cards" : "rows"; return prsView }
+      property string linearView: "cards"
+      function setView(list, name) { var v = name === "rows" ? "rows" : "cards"; if (list === "linear") linearView = v; else prsView = v; return v }
       function toggleTodayView() { todayView = todayView === "rows" ? "cards" : "rows"; return todayView }
       property var openedPrs: []
       property var openedNotes: []
@@ -190,7 +191,7 @@ Item {
     function cleanup() { Style.reduceMotion = false }
 
     function big(s) { return findByName(s.view, "prBig") }
-    function smalls(s) { return findAllByName(s.view, "prCard") }
+    function smalls(s) { return findAllByName(s.view, "prCard").concat(findAllByName(s.view, "prRow")) }
     function sign(c) { return findByName(c, "prSign") }
     function ringOf(c) { return findByName(c, "prRing") }
     function open(list, extra, live) {
@@ -221,8 +222,10 @@ Item {
       })
       compare(cards[0].word, ""); compare(cards[1].word, "2 / 5"); compare(cards[2].word, "", "sukob: samo znak"); compare(cards[3].word, "2 komentara"); compare(cards[4].word, "")
       compare(cards[5].word, "", "nacrt: znak nacrta, bez riječi")
-      verify(!sign(cards[1]).visible && ringOf(cards[1]).visible, "provjere traju: prsten umjesto znaka")
-      verify(sign(cards[0]).visible && !ringOf(cards[0]).visible)
+      verify(ringOf(cards[1]).visible && !findByName(cards[1], "prChecks").visible, "provjere traju: prsten umjesto znaka")
+      verify(findByName(cards[0], "prChecks").visible && !ringOf(cards[0]).visible)
+      compare(sign(cards[0]).text, "\u{F04C2}", "u retku znak lijevo kaže što je PR, ne što je s njim")
+      compare(sign(cards[5]).text, "\u{F4DD}", "nacrt")
       gone(s)
     }
     function test_02_Karlos_conflict_is_a_gray_triangle_without_a_word_and_his_comments_do_not_show() {
@@ -274,8 +277,8 @@ Item {
     function test_06_the_bubble_says_more_than_the_card() {
       var s = open([pr(1, { kind: "prwait", done: 5, total: 7, conflict: true, comments: 2 }), pr(2)], { prsView: "rows" })
       var c = smalls(s)
-      compare(c[0].tipWords, "Provjere traju\nsukob s mainom\n2 neriješena komentara\n5 od 7 provjera gotovo")
-      compare(c[1].tipWords, "Provjere su prošle", "bez novih polja kao u 1.75.0")
+      compare(c[0].tipWords, "horvind-admin\nProvjere traju\nsukob s mainom\n2 neriješena komentara\n5 od 7 provjera gotovo")
+      compare(c[1].tipWords, "horvind-admin\nProvjere su prošle", "redak nema repozitorij: prvi je redak oblačića")
       gone(s)
     }
     function test_07_the_big_one_is_Damirs_failing_then_Damirs_whose_checks_run_then_as_before() {
@@ -299,9 +302,10 @@ Item {
       s.otok.prsView = "rows"; wait(120)
       var wide = smalls(s)
       compare(wide.length, 3)
-      compare(findByName(wide[0], "prTagBox").children[0].text, "horvind-admin", "široka: sukob nema riječi, oznaka ostaje")
-      compare(findByName(wide[1], "prTagBox").children[0].text, "2 komentara")
-      verify(!findByName(wide[0], "prWordSmall").visible)
+      verify(findByName(wide[0], "prConflict").visible && !findByName(wide[0], "prComments").visible, "redak: sukob je znak bez riječi")
+      verify(findByName(wide[1], "prComments").visible && !findByName(wide[1], "prConflict").visible)
+      compare(findByName(wide[1], "prCommentCount").text, "2", "komentari s brojem")
+      verify(!findByName(wide[0], "prTagBox").visible, "repozitorij nije u retku, nego u oblačiću")
       gone(s)
     }
     function test_09_a_wide_card_of_Karlo_keeps_its_tag() {
@@ -450,6 +454,7 @@ Item {
       var c = smalls(s)
       compare(c.map(function(x) { return x.word }), ["", "", ""])
       compare(c.map(function(x) { return x.sign }), ["\u{F05E1}", "\u{F015A}", "\u{F0150}"])
+      compare(c.map(function(x) { return findByName(x, "prChecks").visible || findByName(x, "prRing").visible }), [true, true, true], "svaki redak ima znak provjera")
       gone(s)
     }
   }

@@ -192,12 +192,14 @@ Item {
     }
     return limitsMode
   }
-  // The two upper lists of the overview (1.75.0): "cards" is the big card with small ones, "rows" is small ones only. Each side has
-  // its own choice; anything else that is read is "cards". A click before prefs.json is read waits (`savePending`), so the file
+  // The upper lists of the overview: "cards" is the big card with small ones, "rows" is one line for each (since 1.81.0: "Redci"). The pull requests, Linear's
+  // tasks and the day each have their own choice; anything else that is read is "cards". A click before prefs.json is read waits (`savePending`), so the file
   // is never written with the defaults over what was saved.
   property string prsView: "cards"
+  property string linearView: "cards"
   property string todayView: "cards"
   property bool prsViewTouched: false
+  property bool linearViewTouched: false
   // Otok 1.80.0: which of the two lists the upper left part shows (the pull requests or Linear's tasks); anything else that is read is "prs".
   property string listKind: "prs"
   property bool listKindTouched: false
@@ -212,11 +214,13 @@ Item {
   property bool todayViewTouched: false
   property bool savePending: false
   function viewName(v) { return v === "rows" ? "rows" : "cards" }
-  function togglePrsView() {
-    prsViewTouched = true
-    prsView = prsView === "rows" ? "cards" : "rows"
+  // Otok 1.81.0: the view of one list, chosen in the icon of the list ("prs" or "linear"); the other list keeps its own.
+  function setView(list, name) {
+    var v = viewName(name)
+    if (list === "linear") { linearViewTouched = true; linearView = v }
+    else { prsViewTouched = true; prsView = v }
     savePrefs()
-    return prsView
+    return list === "linear" ? linearView : prsView
   }
   function toggleTodayView() {
     todayViewTouched = true
@@ -227,7 +231,7 @@ Item {
   function savePrefs() {
     if (demo) return
     if (!prefsReady) { savePending = true; return }
-    prefsFile.setText(JSON.stringify(Object.assign({ limitsMode: limitsMode, quiet: hushed, prsView: prsView, todayView: todayView }, listKind === "linear" ? { listKind: listKind } : {})))
+    prefsFile.setText(JSON.stringify(Object.assign({ limitsMode: limitsMode, quiet: hushed, prsView: prsView, linearView: linearView, todayView: todayView }, listKind === "linear" ? { listKind: listKind } : {})))
   }
   function sendLimitsMode() {
     if (news.running && (prefsReady || limitsModeTouched)) news.write("mode " + limitsMode + "\n")
@@ -249,6 +253,8 @@ Item {
           root.sendLimitsMode()
         }
         if (d && !root.prsViewTouched) root.prsView = root.viewName(d.prsView)
+        // Linear's list had no choice of its own before 1.81.0: it shared the one of the PRs, which stays its starting point.
+        if (d && !root.linearViewTouched) root.linearView = root.viewName(d.linearView !== undefined ? d.linearView : d.prsView)
         if (d && !root.todayViewTouched) root.todayView = root.viewName(d.todayView)
         if (d && !root.listKindTouched) root.listKind = d.listKind === "linear" ? "linear" : "prs"
       } catch (e) {}
@@ -514,6 +520,9 @@ Item {
   property var lastNews: ({})
   property var linearTasks: []  // Linear's tasks (1.80.0), as news.py reads them: [{ id, number, title, url, team, state, stateName, priority, updated, pr: { url, kind } | null }]
   property real linearAt: 0  // ms since 1970 of the last good reading (0: never)
+  // Why the last reading of Linear did not work (news.py): "" (it did), "nokey" (no key stored, or the keyring is locked), "refused" (Linear refused the key), "limited" (too many
+  // questions) or "network" (no connection). Anything else that is read is "network".
+  property string linearWhy: ""
   property bool openKnown: false  // the last news came with the list of open pull requests
   function takeNews(n) {
     // The list first: queue may show a card at once, and it is judged by the list its own news came with.
@@ -531,6 +540,8 @@ Item {
       var tasks = Array.isArray(n.linear.issues) ? n.linear.issues.filter(linearShaped).slice(0, 100) : []
       if (JSON.stringify(tasks) !== JSON.stringify(linearTasks)) linearTasks = tasks
       linearAt = isFinite(n.linear.at) ? Number(n.linear.at) : 0
+      var why = n.linear.why
+      linearWhy = !why ? "" : ["nokey", "refused", "limited", "network"].indexOf(why) >= 0 ? why : "network"
     }
     closeEmpty()
   }
@@ -547,16 +558,6 @@ Item {
   }
   function linearOpen(task) {
     linearOpenUrl(task)
-    close()
-  }
-  // "Kreni": a draft of a session of Claude in the folder of the task's team (H: horvind-admin, MUL: multiforge), with the identifier, the title and the
-  // address. The title is somebody else's text: it only travels as an argument of the script (never as code), and nothing is sent by itself.
-  function linearGoable(task) { return !!task && (task.team === "H" || task.team === "MUL") && linearShaped(task) }
-  function linearGo(task) {
-    if (!demo && linearGoable(task)) {
-      var text = task.id + " " + String(task.title).replace(/[\u0000-\u001f\u007f\u00ad\u061c\u180e\u200b-\u200f\u2028-\u202e\u2060-\u206f\ufeff]+/g, " ").trim() + (linearUrlOk(task.url) ? "\n" + task.url : "")
-      Quickshell.execDetached(["bash", script("claude-window.sh"), "draft", task.team, text])
-    }
     close()
   }
   function limitTint(left) { return left <= 5 ? Commons.Color.urgent : left <= 20 ? Commons.Color.warning : Commons.Color.accent }

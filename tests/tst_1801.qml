@@ -31,7 +31,8 @@ Item {
       property var trail: []
       property string prsView: "cards"
       property string todayView: "cards"
-      function togglePrsView() { prsView = prsView === "rows" ? "cards" : "rows"; return prsView }
+      property string linearView: "cards"
+      function setView(list, name) { var v = name === "rows" ? "rows" : "cards"; if (list === "linear") linearView = v; else prsView = v; return v }
       function toggleTodayView() { todayView = todayView === "rows" ? "cards" : "rows"; return todayView }
       property var openedPrs: []
       property var openedNotes: []
