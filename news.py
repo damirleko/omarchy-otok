@@ -8,8 +8,12 @@ while checks run, and when the overview opens.
 Lines on stdin: "seen <pull request URL>" for a failed one looked at; "mode left" / "mode used"
 for the limits display mode; "poke" when the overview opened; "sleep" / "wake" when the screen locks and opens
 (while it sleeps systemd is not asked). Ends when stdin closes.
+Otok 1.79.0: what Karlo (karlocicko) does in karlocicko/horvind-admin is news (KarloWatch), and the news not looked at stays as a trail
+(Trail, the file trail.json). Lines on stdin for the trail: "trail add <job as JSON>", "trail seen <id> [<kind> <made>]", "trail all", "trail read";
+every line of output carries "trail": [rows], newest first.
 """
-import json, os, re, select, shutil, subprocess, sys, time
+import fcntl, json, os, re, select, shutil, subprocess, sys, tempfile, time
+import urllib.error, urllib.request
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime
 
@@ -17,6 +21,8 @@ HOME = os.path.expanduser("~")
 USAGE = HOME + "/.local/state/omarchy/agents/usage/"
 STATE = HOME + "/.cache/otok/news.json"
 PREFS = HOME + "/.cache/otok/prefs.json"
+TRAIL = HOME + "/.cache/otok/trail.json"
+CACHE = HOME + "/.cache/otok"
 # Warning from 20 % left (80 % used), urgent from 5 % left (95 % used). The level told
 # is kept as percent used (80, 95), so what news.json already holds still means the same.
 WARN_LEFT, CRITICAL_LEFT = 20, 5
@@ -61,6 +67,32 @@ FAILED = ("FAILURE", "TIMED_OUT", "ACTION_REQUIRED", "STARTUP_FAILURE")  # a che
 CUT = ("CANCELLED", "STALE")  # ended without a result: no failure, but no pass either
 MERGE = """query($o:String!,$r:String!,$p:Int!){repository(owner:$o,name:$r){defaultBranchRef{name} pullRequest(number:$p){state baseRefName mergedAt mergeCommit{oid
 statusCheckRollup{contexts(first:100){totalCount nodes{__typename ... on CheckRun{name status conclusion detailsUrl} ... on StatusContext{context state targetUrl}}}}}}}}"""
+
+# Otok 1.79.0: Karlo's doings in the repository the two share. Only what karlocicko himself does; asked in the same question as the list
+# of the pull requests (COMBINED), but its failure never holds the list back.
+KARLO, KARLO_REPO = "karlocicko", "karlocicko/horvind-admin"
+KARLO_ALIASES = ("karlo", "mine", "user")  # the fields of KARLO_FIELDS: an error there is Karlo's part only
+KARLO_KEEP = 500  # event ids remembered
+KARLO_FIELDS = """karlo:search(query:"is:pr author:%(who)s repo:%(repo)s sort:updated-desc",type:ISSUE,first:15){...kprs}
+mine:search(query:"is:pr author:@me repo:%(repo)s sort:updated-desc",type:ISSUE,first:15){...kprs}
+user(login:"%(who)s"){avatarUrl(size:96)}""" % {"who": KARLO, "repo": KARLO_REPO}
+KARLO_FRAGMENT = """fragment kprs on SearchResultItemConnection{nodes{... on PullRequest{
+number title url state isDraft createdAt updatedAt mergedAt additions deletions changedFiles mergeable author{login} mergedBy{login}
+latestOpinionatedReviews(first:5){nodes{id state submittedAt author{login}}}
+timelineItems(last:3,itemTypes:[CLOSED_EVENT]){nodes{... on ClosedEvent{id createdAt actor{login}}}}
+ready:timelineItems(last:1,itemTypes:[READY_FOR_REVIEW_EVENT]){nodes{... on ReadyForReviewEvent{createdAt}}}
+commits(last:1){nodes{commit{oid statusCheckRollup{state contexts(first:1){totalCount checkRunCountsByState{state count} statusContextCountsByState{state count}}}}}}}}}"""
+# The list of the pull requests and what Karlo did in ONE question (one request of the GitHub limit), so that the number of questions does not change.
+COMBINED = QUERY.replace("{...prs}}\nfragment prs", "{...prs}\n" + KARLO_FIELDS + "}\nfragment prs", 1) + "\n" + KARLO_FRAGMENT
+assert COMBINED != QUERY + "\n" + KARLO_FRAGMENT
+# What Karlo does -> the kind of the card and the words of its title.
+KARLO_KINDS = {"open": ("karloopen", "otvoren"), "merged": ("karlomerged", "spojen"), "approved": ("karloapproved", "odobren"),
+               "changes": ("karlochanges", "traži izmjene"), "closed": ("karloclosed", "zatvoren")}
+AVATAR_HOST, AVATAR_MAX, AVATAR_TTL, AVATAR_RETRY = "avatars.githubusercontent.com", 1 << 20, 7 * 86400, 600  # only this host; bytes; s before it is fetched anew; s before it is tried again
+SETTLE_RETRY = 300  # s before a pull request whose state GitHub did not tell is asked about again
+SETTLE_OPEN = 3600  # s before a pull request that GitHub said is still open (and is on no list) is asked about again: it may be merged by now
+TRAIL_MAX = 20  # rows of the trail: the last twenty pull requests
+TRAIL_KINDS = tuple(k for k, _ in KARLO_KINDS.values()) + ("prconf", "mainok", "mainfail")
 
 
 def clip(v, n=90):
@@ -468,17 +500,31 @@ def fetch_state(url):
         return None
 
 
-def fetch_prs():
-    """[pull requests], the last changed first, or None when GitHub did not answer or gh is not installed.
-    "author" is empty for Damir's own."""
+def graphql(query, own=()):
+    """GitHub's answer to one question as it came (a dict), or None when it did not answer or gh is not installed. An answer with errors is
+    believed only when every error points (its "path") at one of the fields in `own`: those the caller has to cope with itself. gh ends with
+    a code that is not 0 whenever there are errors, and the answer is still on stdout."""
     if shutil.which("gh") is None:
         return None
     try:
-        p = subprocess.run(["timeout", "20", "gh", "api", "graphql", "-f", "query=" + QUERY], capture_output=True, text=True, timeout=25, cwd="/tmp",
+        p = subprocess.run(["timeout", "20", "gh", "api", "graphql", "-f", "query=" + query], capture_output=True, text=True, timeout=25, cwd="/tmp",
                            stdin=subprocess.DEVNULL)  # stdin is the island's
         d = json.loads(p.stdout)
-        if p.returncode or d.get("errors"):
+        if not isinstance(d, dict):
             return None
+        errors = d.get("errors")
+        if errors:
+            only = lambda e: isinstance(e, dict) and isinstance(e.get("path"), list) and e["path"] and e["path"][0] in own
+            return d if own and isinstance(errors, list) and all(only(e) for e in errors) and isinstance(d.get("data"), dict) else None
+        return None if p.returncode else d
+    except Exception:
+        return None
+
+
+def parse_prs(d):
+    """[pull requests], the last changed first, or None when the answer is not there or not whole.
+    "author" is empty for Damir's own."""
+    try:
         mine, others = d["data"]["search"]["nodes"], (d["data"].get("others") or {}).get("nodes") or []
         out = []
         for n, own in [(n, True) for n in mine] + [(n, False) for n in others]:
@@ -496,6 +542,18 @@ def fetch_prs():
         return sorted(out, key=lambda p: -p["updated"])
     except Exception:
         return None
+
+
+def fetch_prs():
+    """parse_prs of the open pull requests of Damir (and Karlo's in the shared repository), or None when GitHub did not answer."""
+    return parse_prs(graphql(QUERY))
+
+
+def fetch_news():
+    """(the open pull requests, what Karlo did) from ONE question to GitHub: (None, None) when it did not answer; the second is None when that part
+    of the answer is not whole. The list of the pull requests is never held back by Karlo's part."""
+    d = graphql(COMBINED, KARLO_ALIASES)
+    return parse_prs(d), parse_karlo(d)
 
 
 def parse_merge(pr, default=""):
@@ -535,6 +593,316 @@ def fetch_merge(url):
         return None if p.returncode or d.get("errors") or not isinstance(pr, dict) else parse_merge(pr, ((repo.get("defaultBranchRef") or {}).get("name")))
     except Exception:
         return None
+
+
+def parse_karlo(d):
+    """GitHub's answer about the pull requests of Karlo and of Damir in their repository -> {"prs": [...], "avatar_url"}, or None when the answer is
+    not whole. A pull request: {"url", "number", "text", "mine" (Damir's), "state", "draft", "created", "updated", "merged" (s), "merged_by", "adds", "dels",
+    "files", "check", "done", "total", "conflict" (None: not known), "ready" (s: the last time a draft became ready, 0 if never), "reviews": [{"id", "state", "by", "at"}], "closed": [{"id", "by", "at"}]}."""
+    try:
+        if not isinstance(d, dict) or d.get("errors"):
+            return None
+        data, lists = d["data"], []
+        for key, mine in (("karlo", False), ("mine", True)):
+            nodes = data[key]["nodes"]
+            if not isinstance(nodes, list):
+                return None
+            lists += [(x, mine) for x in nodes]
+        avatar = (data.get("user") or {}).get("avatarUrl")
+    except (KeyError, TypeError, AttributeError):
+        return None
+    login = lambda x: str(((x or {}).get("login")) or "") if isinstance(x, dict) else ""
+    count = lambda x: x if isinstance(x, int) and not isinstance(x, bool) and x >= 0 else 0
+    out = []
+    for n, mine in lists:
+        try:
+            if not isinstance(n, dict) or not re.fullmatch(URL, str(n.get("url"))) or repo_slug(n["url"]) != KARLO_REPO:
+                continue
+            commit = ((n.get("commits") or {}).get("nodes") or [{}])[0].get("commit") or {}
+            rollup = commit.get("statusCheckRollup") or {}
+            done, total = check_counts(rollup)
+            reviews = [{"id": str(r.get("id")), "state": str(r.get("state")), "by": login(r.get("author")), "at": epoch(r.get("submittedAt"))}
+                       for r in ((n.get("latestOpinionatedReviews") or {}).get("nodes") or []) if isinstance(r, dict) and r.get("id")]
+            closed = [{"id": str(c.get("id")), "by": login(c.get("actor")), "at": epoch(c.get("createdAt"))}
+                      for c in ((n.get("timelineItems") or {}).get("nodes") or []) if isinstance(c, dict) and c.get("id")]
+            ready = max((epoch(r.get("createdAt")) for r in ((n.get("ready") or {}).get("nodes") or []) if isinstance(r, dict)), default=0)
+            out.append({"url": n["url"], "number": int(n["number"]), "text": clip(n.get("title")), "mine": mine, "state": str(n.get("state")), "draft": n.get("isDraft") is True,
+                        "created": epoch(n.get("createdAt")), "updated": epoch(n.get("updatedAt")), "merged": epoch(n.get("mergedAt")), "merged_by": login(n.get("mergedBy")),
+                        "adds": count(n.get("additions")), "dels": count(n.get("deletions")), "files": count(n.get("changedFiles")),
+                        "check": KINDS.get(rollup.get("state"), ""), "done": done, "total": total,
+                        "conflict": {"CONFLICTING": True, "MERGEABLE": False}.get(n.get("mergeable")), "ready": ready, "reviews": reviews, "closed": closed})
+        except (KeyError, TypeError, ValueError, IndexError):
+            continue
+    return {"prs": out, "avatar_url": avatar if isinstance(avatar, str) else ""}
+
+
+def avatar_url_ok(u):
+    """Only https, only from the host of GitHub's pictures: no other host, port, user or scheme."""
+    return isinstance(u, str) and len(u) <= 500 and re.fullmatch(r"https://" + re.escape(AVATAR_HOST) + r"/[A-Za-z0-9._~%/-]+(\?[A-Za-z0-9._~%&=-]*)?", u) is not None
+
+
+class AvatarRedirect(urllib.request.HTTPRedirectHandler):
+    """A redirect leads only to the same kind of address."""
+
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        if not avatar_url_ok(newurl):
+            raise urllib.error.URLError("preusmjeravanje na tuđu adresu")
+        return super().redirect_request(req, fp, code, msg, headers, newurl)
+
+
+def avatar_opener():
+    return urllib.request.build_opener(AvatarRedirect)
+
+
+def is_picture(b):
+    return b.startswith((b"\x89PNG\r\n\x1a\n", b"\xff\xd8\xff", b"GIF8")) or (b[:4] == b"RIFF" and b[8:12] == b"WEBP")
+
+
+def avatar_path():
+    return os.path.join(CACHE, "avatar-%s.png" % KARLO)
+
+
+def cached_avatar():
+    """Karlo's picture as it lies in the cache, however old, or ""."""
+    return avatar_path() if os.path.isfile(avatar_path()) else ""
+
+
+def avatar_stale():
+    try:
+        return time.time() - os.stat(avatar_path()).st_mtime >= AVATAR_TTL
+    except OSError:
+        return True
+
+
+def fetch_avatar(url):
+    """The path of Karlo's picture in the cache ("" when there is none). Fetched again after a week; a failure keeps the old one.
+    Only from AVATAR_HOST, at most AVATAR_MAX bytes, a picture and nothing else, written whole or not at all."""
+    path = avatar_path()
+    try:
+        age = time.time() - os.stat(path).st_mtime
+    except OSError:
+        age = None
+    if age is not None and age < AVATAR_TTL:
+        return path
+    tmp = ""
+    try:
+        if not avatar_url_ok(url):
+            raise ValueError("adresa slike")
+        with avatar_opener().open(url, timeout=10) as r:
+            if not avatar_url_ok(getattr(r, "url", "")):
+                raise ValueError("odredište slike")
+            body = r.read(AVATAR_MAX + 1)
+        if not 0 < len(body) <= AVATAR_MAX or not is_picture(body):
+            raise ValueError("slika")
+        os.makedirs(CACHE, mode=0o700, exist_ok=True)
+        fd, tmp = tempfile.mkstemp(prefix=".avatar-", dir=CACHE)
+        with os.fdopen(fd, "wb") as f:
+            f.write(body)
+        os.replace(tmp, path)
+        return path
+    except Exception:
+        if tmp:
+            try:
+                os.unlink(tmp)
+            except OSError:
+                pass
+        return path if age is not None else ""
+
+
+class KarloWatch:
+    """Otok 1.79.0: what karlocicko does in karlocicko/horvind-admin, and nothing else. Five things:
+    opened (his own pull request that is ready, not a draft; the time is when it was made, or when the draft became ready), merged (by him: his own,
+    or Damir's), approved and changes requested (his review on Damir's pull request; each review is told once by its id, a new one is told again),
+    closed (Damir's pull request that he closed without merging).
+    The first reading only remembers, and it keeps its time (since): whatever happened after it is told, however long ago the last reading was
+    (the island may have been off from Friday to Monday); whatever happened before it is only remembered, also when its pull request enters the
+    list later. A reading that did not come changes nothing; the next one makes up. What was told is kept (state) by the id of the thing itself,
+    so nothing is told twice, even after a restart. A state that has what was told but no since is a first reading again."""
+
+    def __init__(self, saved=None):
+        saved = saved if isinstance(saved, dict) else {}
+        told, since = saved.get("told"), saved.get("since")
+        self.told = [t for t in told if isinstance(t, str)][-KARLO_KEEP:] if isinstance(told, list) else []
+        self.since = float(since) if isinstance(since, (int, float)) and not isinstance(since, bool) and since > 0 else None
+
+    def state(self):
+        return {"told": self.told[-KARLO_KEEP:], "since": self.since}
+
+    @staticmethod
+    def doings(p):
+        """[(id, what, when it happened)] of one pull request."""
+        out, url = [], p["url"]
+        if not p["mine"] and p["state"] == "OPEN" and not p["draft"]:
+            out.append(("open:" + url, "open", p.get("ready") or p["created"]))
+        if p["state"] == "MERGED" and p["merged_by"] == KARLO:
+            out.append(("merged:" + url, "merged", p["merged"]))
+        if p["mine"]:
+            for r in p["reviews"]:
+                if r["by"] == KARLO and r["state"] in ("APPROVED", "CHANGES_REQUESTED"):
+                    what = "approved" if r["state"] == "APPROVED" else "changes"
+                    out.append(("%s:%s" % (what, r["id"]), what, r["at"]))
+            last = max(p["closed"], key=lambda c: c["at"], default=None)
+            if p["state"] == "CLOSED" and last and last["by"] == KARLO:
+                out.append(("closed:" + last["id"], "closed", last["at"]))
+        return out
+
+    def update(self, reading, now):
+        if not isinstance(reading, dict) or not isinstance(reading.get("prs"), list):
+            return []
+        first = self.since is None
+        if first:
+            self.since = now
+        found, events = [], []
+        for p in reading["prs"]:
+            for ident, what, made in self.doings(p):
+                found.append(ident)
+                if not first and ident not in self.told and made > self.since:
+                    events.append((made, ident, p, what))
+        self.told = ([t for t in self.told if t not in set(found)] + found)[-KARLO_KEEP:]
+        return [{"k": "pr", "job": self.job(p, what, made, reading.get("avatar"))} for made, _, p, what in sorted(events, key=lambda e: e[0])]
+
+    @staticmethod
+    def job(p, what, made, avatar):
+        kind, word = KARLO_KINDS[what]
+        return {"key": "karlo:%s:%s" % (kind, p["url"]), "app": "news", "kind": kind, "url": p["url"], "title": "Karlo: %s #%d" % (word, p["number"]), "text": p["text"],
+                "critical": False, "number": p["number"], "repo": repo_of(p["url"]), "adds": p["adds"], "dels": p["dels"], "files": p["files"], "author": KARLO,
+                "avatar": avatar if isinstance(avatar, str) else "", "made": int(made * 1000), "since": 0, "check": p["check"], "done": p["done"], "total": p["total"],
+                "conflict": p["conflict"] if p["state"] == "OPEN" else None}
+
+
+class Trail:
+    """Otok 1.79.0: the news that the card showed and nobody looked at. One row per pull request, its last state, newest first, the last TRAIL_MAX;
+    never cleared by time. Kept in its own file, one change at a time under a lock (a command and a reading, or two islands for a moment, may write at once)."""
+
+    def __init__(self, path=None):
+        self.path = path or TRAIL
+
+    def read(self):
+        try:
+            with open(self.path) as f:
+                rows = json.load(f)["rows"]
+            return [r for r in rows if isinstance(r, dict) and isinstance(r.get("id"), str) and r.get("kind") in TRAIL_KINDS][:TRAIL_MAX]
+        except (OSError, ValueError, KeyError, TypeError):
+            return []
+
+    def change(self, fn):
+        """fn(rows) -> the new rows, or None for no change; under the lock."""
+        try:
+            os.makedirs(os.path.dirname(self.path), mode=0o700, exist_ok=True)
+            with open(self.path + ".lock", "a") as lock:
+                fcntl.flock(lock, fcntl.LOCK_EX)
+                rows = self.read()
+                new = fn(list(rows))
+                if new is not None and new != rows:
+                    write_json(self.path, {"rows": new[:TRAIL_MAX]})
+                return new is not None and new != rows
+        except OSError as e:
+            print("otok: trag se ne da spremiti: %s" % e, flush=True, file=sys.stderr)
+            return False
+
+    @staticmethod
+    def row(job):
+        """The row for a job that the island sends, or None when it is no news for the trail."""
+        if not isinstance(job, dict) or job.get("kind") not in TRAIL_KINDS:
+            return None
+        number, repo, url = job.get("number"), str(job.get("repo") or ""), str(job.get("url") or "")
+        owner = job_slug(job).split("/")[0]
+        m = re.fullmatch(URL, url)
+        if m and not (isinstance(number, int) and not isinstance(number, bool) and number > 0):
+            number = int(url.rsplit("/", 1)[1])
+        if m and not repo:
+            repo = repo_of(url)
+        if not (isinstance(number, int) and not isinstance(number, bool) and number > 0) or not re.fullmatch(r"[A-Za-z0-9._-]{1,60}", repo):
+            return None
+        if not owner:
+            return None
+        count = lambda x: x if isinstance(x, int) and not isinstance(x, bool) and x >= 0 else 0
+        avatar = str(job.get("avatar") or "")
+        if not (avatar.startswith(CACHE + "/avatar-") and re.fullmatch(r"[A-Za-z0-9._/-]+", avatar) and ".." not in avatar):
+            avatar = ""
+        made = job.get("made")
+        return {"id": "%s/%s#%d" % (owner, repo, number), "kind": job["kind"], "number": number, "repo": repo, "url": m.group(0) if m else github_url(url),
+                "title": clip(job.get("title"), 120), "text": clip(job.get("text")), "adds": count(job.get("adds")), "dels": count(job.get("dels")),
+                "files": count(job.get("files")), "author": clip(job.get("author"), 40), "avatar": avatar,
+                "made": int(made) if isinstance(made, (int, float)) and not isinstance(made, bool) and made > 0 else 0,
+                "check": job.get("check") if job.get("check") in ("ok", "fail", "wait") else "", "done": count(job.get("done")), "total": count(job.get("total")),
+                "conflict": job.get("conflict") if isinstance(job.get("conflict"), bool) else None, "critical": job.get("critical") is True,
+                "at": int(time.time() * 1000)}
+
+    @staticmethod
+    def when(row):
+        """When it happened, for the order of two rows: "made" (the time of the event), but no time is as good as now, and so is a conflict, whose
+        "made" is when the pull request was made, not when the conflict arose."""
+        return row["at"] if row["kind"] == "prconf" or not row.get("made") else row["made"]
+
+    @staticmethod
+    def slug(row):
+        """"owner/repo" of a row: its id without the number."""
+        return row["id"].rsplit("#", 1)[0]
+
+    def add(self, job):
+        """Cards wait in a queue, so what is added need not be the newest: an older event never replaces a newer row of the same pull request; a main
+        that is green removes the older red one of its repository (owner and name), and a red one older than a green one is not added.
+        A conflict row keeps one row before it ("prev"), the last Karlo event of that pull request that it replaced or that came late: it is what comes
+        back when the conflict mends itself (resolve), so that a conflict does not swallow an event nobody looked at."""
+        row = self.row(job)
+        if row is None:
+            return False
+        when, slug = self.when(row), self.slug(row)
+
+        def put(rows):
+            same = next((r for r in rows if r["id"] == row["id"]), None)
+            if same and self.when(same) > when:
+                late = same.get("prev")
+                if same["kind"] == "prconf" and row["kind"].startswith("karlo") and (not late or self.when(row) > self.when(late)):
+                    return [dict(same, prev=row) if r is same else r for r in rows]
+                return None
+            if row["kind"] == "mainfail" and any(r["kind"] == "mainok" and self.slug(r) == slug and self.when(r) > when for r in rows):
+                return None
+            if row["kind"] == "prconf" and same:
+                before = same.get("prev") if same["kind"] == "prconf" else same if same["kind"].startswith("karlo") else None
+                if before:
+                    row["prev"] = {k: v for k, v in before.items() if k != "prev"}
+            rows = [r for r in rows if r["id"] != row["id"] and not (row["kind"] == "mainok" and r["kind"] == "mainfail" and self.slug(r) == slug and self.when(r) < when)]
+            return [row] + rows
+        self.change(put)
+        return True
+
+    def seen(self, ident, kind=None, made=None):
+        """The row of a pull request goes. With the event (kind, made) only if the row is that event: a newer row of the same pull request, added
+        while the older event was on a card, is not what he looked at. The event that waits behind a conflict goes too, if it is that one."""
+        def go(rows):
+            out = []
+            for r in rows:
+                if r["id"] == ident and kind is None:
+                    continue
+                if r["id"] == ident:
+                    if (r["kind"], r.get("made") or 0) == (kind, made):
+                        continue
+                    prev = r.get("prev")
+                    if prev and (prev.get("kind"), prev.get("made") or 0) == (kind, made):
+                        r = {k: v for k, v in r.items() if k != "prev"}
+                out.append(r)
+            return out
+        self.change(go)
+
+    def seen_all(self):
+        self.change(lambda rows: [])
+
+    def resolve(self, events, prs, ended=()):
+        """What mends itself: a conflict that GitHub now says is gone (the row of what came before it is back, if there is one), or whose pull request
+        is known to be merged or closed (ended: their addresses; that it is not on the list is no proof; then only a "prev" that says so, karlomerged or
+        karloclosed, comes back: a late list may have put the conflict after the merge itself); a red main once
+        main is green again in the same repository (owner and name)."""
+        clean = {p.get("url") for p in prs or [] if p.get("conflict") is False}
+        ended = set(ended)
+        green = {self.slug(r) for r in (self.row((e or {}).get("job")) for e in events or []) if r and r["kind"] == "mainok"}
+        gone = lambda r: (r["kind"] == "prconf" and (r.get("url") in clean or r.get("url") in ended)) or (r["kind"] == "mainfail" and self.slug(r) in green)
+
+        def mend(rows):
+            return [(r.get("prev") if r["kind"] == "prconf" and r.get("prev") and (r.get("url") not in ended or r["prev"]["kind"] in ("karlomerged", "karloclosed")) else None) if gone(r) else r for r in rows]
+        if any(gone(r) for r in self.read()):
+            self.change(lambda rows: [r for r in mend(rows) if r])
 
 
 def github_url(u):
@@ -645,6 +1013,18 @@ def repo_slug(url):
     return "%s/%s" % (parts[3], parts[4]) if len(parts) > 4 else ""
 
 
+def job_slug(job):
+    """"owner/repo" of the job's address (a pull request or a page of checks on github.com), or ""."""
+    m = re.match(r"https://github\.com/([A-Za-z0-9-]+)/((?!\.\.?(?:/|$))[A-Za-z0-9._-]{1,60})(?:/|$)", github_url((job or {}).get("url")))
+    return "%s/%s" % m.groups() if m else ""
+
+
+def not_listed(ended, prs):
+    """ended: addresses that GitHub (Karlo's part of a reading) said are merged or closed, as of an earlier reading; prs: the open list just read, or
+    None. What is on that list is open now (closed and opened again), whatever was said before."""
+    return set(ended) if prs is None else set(ended) - {p.get("url") for p in prs}
+
+
 class Checks:
     """Turns readings of pull requests into rows for the list and events."""
 
@@ -740,12 +1120,14 @@ class Gone:
         self.ask = ask  # ask(url) -> a future of "MERGED", "CLOSED", "OPEN" or None
         self.prev, self.out = [], []  # the rows of the last list as GitHub gave them; as they were shown, held ones too
         self.asking, self.until, self.asked = {}, {}, set()  # url -> (future, row); url -> (when it goes, row); asked once already
+        self.ended = {}  # url -> "MERGED" or "CLOSED": what GitHub said of a pull request that left the list (kept, the last 100)
 
     def update(self, rows, now):
         """The rows to show: the new ones, each held one in the place where it was."""
         live = {r["url"] for r in rows}
         self.asked &= {r["url"] for r in self.prev} | set(self.asking) | set(self.until)
         self.asked -= live  # back on the list: if it leaves again it is asked again
+        self.ended = {u: v for u, v in self.ended.items() if u not in live}
         for r in self.prev:
             if r["url"] not in live and r["url"] not in self.asked:
                 self.asked.add(r["url"])
@@ -756,9 +1138,12 @@ class Gone:
             elif f.done():
                 del self.asking[u]
                 try:
-                    merged = f.result() == "MERGED"
+                    verdict = f.result()
                 except Exception:
-                    merged = False
+                    verdict = None
+                merged = verdict == "MERGED"
+                if verdict in ("MERGED", "CLOSED"):
+                    self.ended = dict(list(self.ended.items())[-99:], **{u: verdict})
                 if merged:
                     self.until[u] = (now + MERGE_HOLD, dict(row, kind="prmerged"))
         for u in [u for u, (t, _) in self.until.items() if t <= now or u in live]:
@@ -772,6 +1157,46 @@ class Gone:
 
     def holding(self):
         return bool(self.until or self.asking)
+
+
+class Settle:
+    """The state of the pull request of a conflict row of the trail that is not on a list that was read (it was merged or closed while the bar was
+    not running, or it is in a repository that nothing else follows). Asked until it is MERGED or CLOSED (fetch_state): again after SETTLE_RETRY when
+    GitHub did not answer, and after SETTLE_OPEN when it said "OPEN" (it may be merged since)."""
+
+    def __init__(self, ask):
+        self.ask = ask  # ask(url) -> a future of "MERGED", "CLOSED", "OPEN" or None
+        self.asking, self.next, self.answered, self.ended = {}, {}, set(), {}  # url -> future; url -> when it may be asked again; urls; url -> "MERGED" or "CLOSED"
+
+    def update(self, rows, listed, now, skip=()):
+        """rows: the rows of the trail; listed: the addresses on the list that was just read, or None when no list was read now; skip: addresses
+        whose state is known or asked already. Returns url -> "MERGED" or "CLOSED" for the rows that are still there."""
+        urls = {r["url"] for r in rows if r.get("kind") == "prconf" and re.fullmatch(URL, str(r.get("url")))}
+        for u, f in list(self.asking.items()):
+            if f.done():
+                del self.asking[u]
+                try:
+                    verdict = f.result()
+                except Exception:
+                    verdict = None
+                if verdict in ("MERGED", "CLOSED"):
+                    self.ended[u] = verdict
+                    self.answered.add(u)
+                elif verdict == "OPEN":
+                    self.next[u] = now + SETTLE_OPEN
+                else:
+                    self.next[u] = now + SETTLE_RETRY
+        if listed is not None:
+            self.answered -= set(listed)  # back on the list: if it leaves again it is asked again
+            for u in listed:
+                self.next.pop(u, None)
+            for u in sorted(urls - set(listed) - set(skip)):
+                if u not in self.asking and u not in self.answered and now >= self.next.get(u, 0):
+                    self.asking[u] = self.ask(u)
+        keep = lambda d: {u: v for u, v in d.items() if u in urls}
+        self.ended, self.next, self.asking = keep(self.ended), keep(self.next), keep(self.asking)
+        self.answered &= urls
+        return dict(self.ended)
 
 
 def chase_step(left):
@@ -803,6 +1228,15 @@ def load_main():
         return d if isinstance(d, dict) else {}
     except Exception:
         return {}
+
+
+def load_karlo():
+    try:
+        with open(STATE) as f:
+            d = json.load(f)["karlo"]
+        return d if isinstance(d, dict) else None
+    except Exception:
+        return None
 
 
 def load_forecast():
@@ -837,8 +1271,8 @@ def save_mode(mode):
     write_json(PREFS, {"limitsMode": mode})
 
 
-def save(limits, prs, forecast=None, main=None):
-    write_json(STATE, {"limits": limits, "prs": prs, "forecast": forecast or {}, "main": main or {}})
+def save(limits, prs, forecast=None, main=None, karlo=None):
+    write_json(STATE, {"limits": limits, "prs": prs, "forecast": forecast or {}, "main": main or {}, "karlo": karlo or {}})
 
 
 def scan_usage(files, stamps):
@@ -873,12 +1307,16 @@ def main():
     has_gh = shutil.which("gh") is not None
     checks, files, stamps = Checks(prs_told), {}, {}
     rows, opened, shown, saved, buf = [], [], None, None, b""
-    pool, asked, asked_at, next_at, offline = ThreadPoolExecutor(max_workers=1), None, 0, 0, 0
+    pool, asked, asked_at, next_at, offline = ThreadPoolExecutor(max_workers=1), None, 0, 0, 0  # asked: the future of fetch_news
     chase, fresh = (), None  # fresh: the reading of the pull requests that the checks on main have not seen yet
     pool_state = ThreadPoolExecutor(max_workers=2)  # the question about a pull request that left the list; not behind the list
     gone, listed_rows = Gone(lambda u: pool_state.submit(fetch_state, u)), []
+    settle = Settle(lambda u: pool_state.submit(fetch_state, u))  # a conflict row whose pull request is on no list that was read
     pool_main = ThreadPoolExecutor(max_workers=2)  # the checks on main after a merge (1.78.0): its own, never behind the list
     watch = MainWatch(lambda u: pool_main.submit(fetch_merge, u), load_main())
+    pool_pic = ThreadPoolExecutor(max_workers=1)  # Karlo's picture (1.79.0): not behind the list either
+    karlo, trail, trail_rows, open_now, open_now_read, karlo_ended = KarloWatch(load_karlo()), Trail(), [], [], False, set()  # karlo_ended: Damir's pull requests there that GitHub says are merged or closed
+    pic_ask, pic_at, pic_url = None, 0, ""  # the picture being fetched, when it was last asked (monotonic), the address of the picture
     asleep, again = False, False  # the screen is locked: systemd is not asked; a pull request was made while GitHub was asked
     gh_since, renew, renew_at = 0, None, 0  # when GitHub began not to answer (s); what the renewal said, and when it was asked (monotonic)
     while True:
@@ -892,6 +1330,23 @@ def main():
                 if cmd == "seen" and checks.told and arg in checks.told:
                     checks.told[arg]["seen"] = True
                     rows = [r for r in rows if r["url"] != arg or r["kind"] != "prfail"]
+                elif cmd == "trail":
+                    what, _, rest = arg.partition(" ")
+                    if what == "add":
+                        try:
+                            trail.add(json.loads(rest))
+                        except ValueError:
+                            pass
+                    elif what == "seen" and len(rest.split()) in (1, 3):
+                        ident, *event = rest.split()
+                        if not event:
+                            trail.seen(ident)
+                        elif re.fullmatch(r"[0-9]{1,16}", event[1]):
+                            trail.seen(ident, event[0], int(event[1]))
+                    elif what == "all":
+                        trail.seen_all()
+                    elif what == "read":
+                        shown = None  # said again whether or not it changed
                 elif cmd == "sleep":
                     asleep = True
                 elif cmd == "wake" and asleep:
@@ -915,12 +1370,19 @@ def main():
         events += limit_events(limits, told, mode)
         events += forecast.update(limits, now, told, mode)
         if has_gh and asked is None and time.monotonic() >= next_at:
-            asked, asked_at = pool.submit(fetch_prs), time.monotonic()
+            asked, asked_at = pool.submit(fetch_news), time.monotonic()
         if asked is not None and asked.done():
-            prs, asked = asked.result(), None
+            (prs, karlo_got), asked = asked.result(), None
             gh_since = 0 if prs is not None else gh_since or now
             fresh = prs
+            if karlo_got is not None:
+                pic_url = karlo_got["avatar_url"]
+                karlo_got["avatar"] = cached_avatar()
+                karlo_ended = {p["url"] for p in karlo_got["prs"] if p["mine"] and p["state"] in ("MERGED", "CLOSED")}
+                events += karlo.update(karlo_got, now)  # Karlo's part has its own failure: it never holds back the list
             if prs is not None:
+                karlo_ended = not_listed(karlo_ended, prs)  # what is on the list just read is open, whatever the last reading of Karlo's part said
+                open_now, open_now_read = prs, True
                 rows, new = checks.update(prs, now)
                 listed_rows = open_rows(prs)
                 events += new
@@ -942,19 +1404,28 @@ def main():
         opened = gone.update(listed_rows, time.monotonic())
         events += watch.update(fresh, now)
         fresh = None
-        state = json.dumps([told, checks.told, forecast.state(), watch.state()])
+        if pic_ask is not None and pic_ask.done():
+            pic_ask = None
+        if pic_url and pic_ask is None and avatar_stale() and time.monotonic() - pic_at >= AVATAR_RETRY:
+            pic_ask, pic_at = pool_pic.submit(fetch_avatar, pic_url), time.monotonic()
+        known = karlo_ended | set(gone.ended)
+        listed = {p["url"] for p in open_now} if open_now_read else None
+        trail.resolve(events, open_now, known | set(settle.update(trail.read(), listed, time.monotonic(), known | set(gone.asking) | set(gone.until))))
+        open_now, open_now_read = [], False
+        trail_rows = trail.read()
+        state = json.dumps([told, checks.told, forecast.state(), watch.state(), karlo.state()])
         if state != saved:
-            save(told, checks.told, forecast.state(), watch.state())
+            save(told, checks.told, forecast.state(), watch.state(), karlo.state())
             saved = state
         if not asleep and time.monotonic() - renew_at >= RENEW_EVERY:
             renew, renew_at = renew_blind(now), time.monotonic()
         health = {k: v for k, v in (("prs", {"since": int(gh_since * 1000), "after": GH_BLIND} if gh_since else None),
                                     ("limits", limits_blind(files, now)), ("renew", renew)) if v}
         main_rows = watch.rows(now)
-        picture = json.dumps([limits, rows, opened, health, main_rows])
-        if events or picture != shown:
-            print(json.dumps({"limits": limits, "prs": rows, "open": opened, "events": events, "health": health, "main": main_rows}), flush=True)
-            shown = picture
+        view = json.dumps([limits, rows, opened, health, main_rows, trail_rows])
+        if events or view != shown:
+            print(json.dumps({"limits": limits, "prs": rows, "open": opened, "events": events, "health": health, "main": main_rows, "trail": trail_rows}), flush=True)
+            shown = view
 
 
 if __name__ == "__main__":

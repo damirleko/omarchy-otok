@@ -25,6 +25,7 @@ PanelWindow {
   property bool limited: false  // and the music comes after them
   property bool all: false  // the overview
   property bool before: false  // the recording and reminders
+  property bool trailing: false  // the trail by the clock (TrailCard.qml)
   property bool noting: false  // a notification of the system (NoteCard.qml)
   property var noteGroup: null  // kept while closing, as the rows are
   property var mini: null  // the clock's capsule on this screen
@@ -98,6 +99,19 @@ PanelWindow {
       return n + (r.group ? fresh.length : r.jobs.length === 1 && fresh.length === 0 ? 0 : 1)
     }, 0)
   }
+  // The rows of a card of pull-request news. Damir's keep a row each (a new pull request, or one that got a conflict, has its button).
+  // Karlo's (1.79.0): one pull request is one event, the last state of it; one event is a card of its own, more of them are one list.
+  function prRows(jobs) {
+    var isKarlo = function(j) { return String(j.kind).indexOf("karlo") === 0 }
+    var latest = {}
+    jobs.filter(isKarlo).forEach(function(j) { var o = latest[j.url]; if (!o || !(o.made > j.made)) latest[j.url] = j })
+    var karlos = Object.keys(latest).map(function(u) { return latest[u] }).sort(function(a, b) { return (b.made || 0) - (a.made || 0) })
+    var own = jobs.filter(function(j) { return !isKarlo(j) }).map(function(j) { return { kind: j.kind, jobs: [j], big: j.kind === "prnew" || j.kind === "prconf" } })
+    if (!karlos.length) return own
+    var card = { kind: karlos.length > 1 ? "karlolist" : karlos[0].kind, jobs: karlos }
+    var fails = own.filter(function(r) { return r.kind === "prfail" || r.kind === "mainfail" })
+    return fails.concat([card], own.filter(function(r) { return fails.indexOf(r) < 0 }))
+  }
   function fill() {
     var s = otok.shown
     if (!s) return
@@ -106,6 +120,7 @@ PanelWindow {
     listed = s.k === "list"
     before = s.k === "live"
     noting = s.k === "note" || s.k === "urgent"
+    trailing = s.k === "trail"
     if (noting) noteGroup = s.jobs[0]
     limited = listed && !otok.looking
     if (all !== (s.k === "all")) { rows = []; all = !all; rowsShown = 0 }  // the new words come in as it changes its width
@@ -120,10 +135,10 @@ PanelWindow {
       more = leftOver(every, l)
     } else {
       if (listed) l = otok.listRows()
-      else if (before || noting) l = []
+      else if (before || noting || trailing) l = []
       else if (s.k === "alert") l = otok.askRows({ big: true })
       else if (s.k === "limit" || s.k === "pr") {
-        l = s.jobs.map(function(j) { return { kind: j.kind, jobs: [j], big: j.kind === "prnew" || j.kind === "prconf" } })  // a new pull request, or one that got a conflict, has its button
+        l = prRows(s.jobs)
         l = l.filter(failed).concat(l.filter(function(r) { return !failed(r) }))  // a failure leads, and the card is red
       }
       else l = [{ kind: s.k, jobs: s.jobs }]
@@ -429,6 +444,7 @@ PanelWindow {
         width: parent.width
         sourceComponent: NoteCard { otok: win.otok; group: win.noteGroup }
       }
+      Loader { active: win.trailing && win.up; visible: active; width: parent.width; sourceComponent: TrailCard { otok: win.otok } }
       Loader { active: win.limited && win.up && !!win.otok.music && win.otok.musicHeld; visible: active; width: parent.width; sourceComponent: Music { otok: win.otok } }
       // Rows that stay slide to their new place; only a new one fades in (Pomocnik 9.12.2026., Apple's HIG).
       move: Transition { enabled: !Style.reduceMotion; NumberAnimation { properties: "y"; duration: keyedRows.moving ? Style.duration(220) : 0; easing.type: Easing.OutCubic }

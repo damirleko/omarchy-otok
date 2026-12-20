@@ -27,13 +27,41 @@ Item {
   readonly property bool group: older && kind === "need" && many
   function toggleOlder() { otok.olderOpen = !otok.olderOpen }
   property bool alone: false  // the only row of the card
-  readonly property bool result: alone && (kind === "mainok" || kind === "mainfail")  // the card is all green or all red (1.78.0)
-  readonly property color resultTone: otok.ink(kind === "mainok" ? Qt.color("#3FB950") : Commons.Color.urgent)  // as the result of tests on ActivityCard
-  readonly property bool pr: kind.indexOf("pr") === 0 || kind.indexOf("main") === 0  // also the result of the checks on main (1.78.0)
-  readonly property bool clickable: alert || pr || kind === "work" || kind === "sum" || (!many && (kind === "start" || kind === "done"))
+  // Karlo's events (1.79.0): karloopen, karlomerged, karloapproved, karlochanges, karloclosed are one card each, `karlolist` is one card
+  // with a line for each of several (Island.prRows). The picture and the sign are his; the line along the edge is the color of the kind.
+  readonly property bool karlo: kind.indexOf("karlo") === 0 && kind !== "karlolist"
+  readonly property bool karlos: kind === "karlolist"
+  readonly property bool karloAny: karlo || karlos
+  function karloWord(k, n) {
+    var w = { karloopen: ["otvoren", "otvorena", "otvorenih"], karlomerged: ["spojen", "spojena", "spojenih"], karloapproved: ["odobren", "odobrena", "odobrenih"],
+      karlochanges: ["traži izmjene", "traže izmjene", "traži izmjene"], karloclosed: ["zatvoren", "zatvorena", "zatvorenih"] }[k]
+    return otok.plural(n, w[0], w[1], w[2])
+  }
+  // The kinds in a list, in the order they first come: [{ kind, n }].
+  readonly property var karloKinds: {
+    var out = []
+    if (!karlos) return out
+    jobs.forEach(function(j) { var e = out.find(function(o) { return o.kind === j.kind }); if (e) e.n++; else out.push({ kind: j.kind, n: 1 }) })
+    return out
+  }
+  // What is known of the checks and of a conflict of an approved pull request; what is not known is not said.
+  readonly property var karloChecks: {
+    if (kind !== "karloapproved") return []
+    var j = job, out = [], good = otok.ink(Qt.color("#3FB950"))
+    if (j.check === "ok") out.push({ glyph: "\u{F012C}", text: "provjere", tone: good })
+    else if (j.check === "wait") out.push({ glyph: "\u{F0150}", text: "provjere" + (j.total > 0 ? " " + j.done + "/" + j.total : ""), tone: otok.ink(Commons.Color.warning) })
+    else if (j.check === "fail") out.push({ glyph: "\u{F0156}", text: "provjere pale", tone: otok.ink(Commons.Color.urgent) })
+    if (j.conflict === false) out.push({ glyph: "\u{F012C}", text: "bez sukoba", tone: good })
+    else if (j.conflict === true) out.push({ glyph: "\u{F0026}", text: "sukob", tone: otok.ink(Commons.Color.urgent) })
+    return out
+  }
+  readonly property bool result: alone && (kind === "mainok" || kind === "mainfail" || karloAny)  // the card is all green or all red (1.78.0), or the color of Karlo's event
+  readonly property color resultTone: karloAny ? otok.kindTone(job.kind) : otok.ink(kind === "mainok" ? Qt.color("#3FB950") : Commons.Color.urgent)  // as the result of tests on ActivityCard
+  readonly property bool pr: kind.indexOf("pr") === 0 || kind.indexOf("main") === 0 || karloAny  // also the result of the checks on main (1.78.0)
+  readonly property bool clickable: !karlos && (alert || pr || kind === "work" || kind === "sum" || (!many && (kind === "start" || kind === "done")))
   readonly property bool alert: kind === "need" || kind === "error"
   readonly property bool asksToo: kind === "sum" && job.ms === undefined  // those who ask are first
-  readonly property color prInk: otok.light ? "#6D4AC8" : "#A78BFA"  // the sign of a pull request that was just made
+  readonly property color prInk: otok.prInk  // the sign of a pull request that was just made
   readonly property color tint: kind === "need" || asksToo ? otok.attention : kind === "error" || kind === "prfail" || kind === "prconf" || job.critical ? Commons.Color.urgent
       : kind === "limit" ? Commons.Color.warning : kind === "prnew" ? prInk : Commons.Color.accent
   readonly property string said: many ? "" : String(job.said || "")
@@ -80,7 +108,7 @@ Item {
   readonly property real wanted: Math.max(
       inset + faces.width + Style.space(11) + Math.max(title.implicitWidth, line.visible && !big ? line.implicitWidth : 0) + Style.space(10) + end.width + Style.space(overview ? 5 : 12),
       buttons.visible || decision.visible ? extra.anchors.leftMargin + (decision.visible ? decision : buttons).implicitWidth + extra.anchors.rightMargin : 0)
-  height: top.height + (showExtra ? extra.implicitHeight + Style.space(overview ? 8 : replying ? 9 : 12) : 0)
+  height: karlo ? kcard.height : karlos ? klist.height : top.height + (showExtra ? extra.implicitHeight + Style.space(overview ? 8 : replying ? 9 : 12) : 0)
   Behavior on height { NumberAnimation { duration: Style.duration(220); easing.type: Easing.OutCubic } }
 
   HoverHandler { id: hover }
@@ -103,8 +131,20 @@ Item {
     }
     Rectangle {
       objectName: "rowResultLine"
+      visible: !row.karlos
       anchors { left: parent.left; right: parent.right; bottom: parent.bottom }
       height: Style.space(3); color: row.resultTone
+    }
+    // A list of Karlo's events: the line is cut by how many of each kind there are.
+    Row {
+      objectName: "karloLine"
+      visible: row.karlos
+      anchors { left: parent.left; right: parent.right; bottom: parent.bottom }
+      height: Style.space(3)
+      Repeater {
+        model: row.karloKinds
+        Rectangle { required property var modelData; width: parent.width * modelData.n / row.jobs.length; height: parent.height; color: row.otok.kindTone(modelData.kind) }
+      }
     }
   }
 
@@ -120,6 +160,7 @@ Item {
 
   Item {
     id: top
+    visible: !row.karloAny
     width: parent.width
     height: Math.max(Style.space(row.replying ? 40 : 48), texts.implicitHeight + Style.space(row.replying ? 10 : 18))
 
@@ -144,7 +185,7 @@ Item {
       spacing: -Style.space(12)
       Repeater {
         id: rowFaces
-        model: row.group ? row.otok.toolFaces(row.jobs) : row.jobs.slice(0, 3)
+        model: row.karloAny ? [] : row.group ? row.otok.toolFaces(row.jobs) : row.jobs.slice(0, 3)
         // Claude in T3 Code: the face of Claude, and a small T3 in its corner (of the last face, the others lie under the next).
         Item {
           id: slot
@@ -216,7 +257,7 @@ Item {
         color: row.otok.dim(0.8)
         wrapMode: Text.Wrap
         maximumLineCount: row.group ? 1 : row.big && !row.overview ? 3 : 2
-        text: row.group ? row.otok.olderLine(row.jobs) : row.many || row.kind === "sum" ? row.otok.names(row.jobs) : row.kind === "done" && row.big ? row.otok.doneAbout(row.job) : row.big || row.askShown ? row.job.where || row.job.text
+        text: row.karloAny ? "" : row.group ? row.otok.olderLine(row.jobs) : row.many || row.kind === "sum" ? row.otok.names(row.jobs) : row.kind === "done" && row.big ? row.otok.doneAbout(row.job) : row.big || row.askShown ? row.job.where || row.job.text
             : row.kind === "start" ? row.otok.startText(row.job, 40) : row.job.text
       }
     }
@@ -319,6 +360,127 @@ Item {
           onClicked: if (row.alert) row.otok.snooze(row.job); else row.otok.pin(row.job)
         }
       }
+    }
+  }
+
+  // One event of Karlo (1.79.0): who and what, the title of the pull request, how big, and for an approved one the checks and a conflict.
+  Item {
+    id: kcard
+    objectName: "karloCard"
+    visible: row.karlo
+    width: parent.width
+    height: Math.max(Style.space(48), ktext.implicitHeight) + Style.space(28)
+    MouseArea {
+      anchors.fill: parent
+      cursorShape: Qt.PointingHandCursor
+      onClicked: row.otok.openJob(row.job)
+    }
+    KarloFace { x: row.inset; y: Style.space(14); otok: row.otok; job: row.karlo ? row.job : ({}) }
+    Column {
+      id: ktext
+      x: row.inset + Style.space(48) + Style.space(13); y: Style.space(14)
+      width: parent.width - x - row.inset
+      spacing: Style.space(2)
+      Plain { objectName: "karloTitle"; width: parent.width; font.pixelSize: Style.font.body; font.bold: true; text: row.karlo ? String(row.job.title || "") : "" }
+      Plain { objectName: "karloLine"; width: parent.width; font.pixelSize: Style.font.bodySmall; color: row.otok.dim(0.8); text: row.karlo ? String(row.job.text || "") : "" }
+      Row {
+        objectName: "karloStats"
+        visible: row.karlo && (row.job.adds > 0 || row.job.dels > 0 || row.job.files > 0)
+        topPadding: Style.space(8)
+        spacing: Style.space(10)
+        Plain { objectName: "karloAdds"; visible: row.karlo && (row.job.adds > 0 || row.job.dels > 0); elide: Text.ElideNone; font.pixelSize: Style.font.bodySmall; color: row.otok.light ? "#2F8A3C" : "#86D993"; text: "+" + (row.karlo ? row.job.adds : 0) }
+        Plain { objectName: "karloDels"; visible: row.karlo && (row.job.adds > 0 || row.job.dels > 0); elide: Text.ElideNone; font.pixelSize: Style.font.bodySmall; color: row.otok.light ? "#B3363F" : "#F08A92"; text: "\u2212" + (row.karlo ? row.job.dels : 0) }
+        Plain {
+          objectName: "karloFiles"
+          visible: row.karlo && row.job.files > 0
+          elide: Text.ElideNone; font.pixelSize: Style.font.bodySmall; color: row.otok.dim(0.7)
+          text: row.karlo ? row.job.files + " " + row.otok.plural(row.job.files, "datoteka", "datoteke", "datoteka") : ""
+        }
+      }
+      Row {
+        objectName: "karloChecks"
+        visible: row.karloChecks.length > 0
+        topPadding: Style.space(6)
+        spacing: Style.space(14)
+        Repeater {
+          model: row.karloChecks
+          Row {
+            required property var modelData
+            spacing: Style.space(5)
+            Plain { anchors.verticalCenter: parent.verticalCenter; elide: Text.ElideNone; font.pixelSize: Style.font.bodySmall; color: modelData.tone; text: modelData.glyph }
+            Plain { objectName: "karloCheck"; anchors.verticalCenter: parent.verticalCenter; elide: Text.ElideNone; font.pixelSize: Style.font.bodySmall; color: modelData.tone; text: modelData.text }
+          }
+        }
+      }
+    }
+  }
+
+  // Several of Karlo's events at once: how many and of which kind, then up to three, each a line that opens its own pull request.
+  Item {
+    id: klist
+    objectName: "karloList"
+    visible: row.karlos
+    width: parent.width
+    readonly property int shownMost: 3
+    height: klines.y + klines.height + (row.jobs.length > shownMost ? Style.space(22) : 0) + Style.space(12)
+    KarloFace { x: row.inset; y: Style.space(14); otok: row.otok; job: row.karlos ? row.job : ({}) }
+    Column {
+      x: row.inset + Style.space(48) + Style.space(13); y: Style.space(14) + (Style.space(48) - height) / 2
+      width: parent.width - x - row.inset
+      spacing: Style.space(2)
+      Plain { objectName: "karloTitle"; width: parent.width; font.pixelSize: Style.font.body; font.bold: true; text: row.karlos ? "Karlo: " + row.jobs.length + " " + row.otok.plural(row.jobs.length, "događaj", "događaja", "događaja") : "" }
+      Plain {
+        objectName: "karloSub"
+        width: parent.width
+        font.pixelSize: Style.font.bodySmall
+        color: row.otok.dim(0.8)
+        // The first three kinds; more of them would not fit the line.
+        text: row.karloKinds.slice(0, 3).map(function(e) { return e.n + " " + row.karloWord(e.kind, e.n) }).join(", ") + (row.karloKinds.length > 3 ? ", \u2026" : "")
+      }
+    }
+    Column {
+      id: klines
+      x: row.inset; y: Style.space(14) + Style.space(48) + Style.space(8)
+      width: parent.width - 2 * row.inset
+      Repeater {
+        model: row.karlos ? row.jobs.slice(0, klist.shownMost) : []
+        Item {
+          id: pick
+          required property var modelData
+          objectName: "karloPick"
+          width: parent.width; height: Style.space(38)
+          Rectangle {
+            anchors { fill: parent; topMargin: Style.space(1); bottomMargin: Style.space(1) }
+            radius: Style.space(12)
+            color: Util.alpha(Commons.Color.popups.text, 0.07)
+            opacity: pickMouse.containsMouse ? 1 : 0
+            Behavior on opacity { NumberAnimation { duration: Style.duration(160); easing.type: Easing.OutCubic } }
+          }
+          KindDot { id: dot; x: Style.space(4); anchors.verticalCenter: parent.verticalCenter; otok: row.otok; kind: pick.modelData.kind }
+          Row {
+            anchors { left: dot.right; leftMargin: Style.space(11); right: parent.right; rightMargin: Style.space(4); verticalCenter: parent.verticalCenter }
+            spacing: Style.space(7)
+            Plain { id: num; objectName: "karloNumber"; elide: Text.ElideNone; font.pixelSize: Style.font.bodySmall; font.bold: true; text: "#" + pick.modelData.number }
+            Plain { width: parent.width - num.width - parent.spacing; font.pixelSize: Style.font.bodySmall; color: row.otok.dim(0.8); text: String(pick.modelData.text || "") }
+          }
+          MouseArea {
+            id: pickMouse
+            anchors.fill: parent
+            hoverEnabled: true
+            cursorShape: Qt.PointingHandCursor
+            onClicked: row.otok.openJob(pick.modelData)
+          }
+        }
+      }
+    }
+    Plain {
+      objectName: "karloMore"
+      visible: row.karlos && row.jobs.length > klist.shownMost
+      x: 0; y: klines.y + klines.height; width: parent.width; height: Style.space(22)
+      horizontalAlignment: Text.AlignHCenter; verticalAlignment: Text.AlignVCenter
+      font.pixelSize: Style.font.bodySmall
+      color: row.otok.dim(0.6)
+      text: "još " + (row.jobs.length - klist.shownMost)
     }
   }
 
