@@ -12,10 +12,18 @@ Item {
   property var sound: null
   property bool music: false  // it plays and nothing else is to be told
   property bool blind: false  // a source of the island's data does not answer (otok 1.67.0): a small red dot at the end, also when nobody works
+  // The trail (1.79.0): a round picture with how many events nobody looked at, in the color of the newest. Karlo's when all are his and
+  // the picture is there, else the sign of GitHub. It is there while nobody works, and with the music and the dot.
+  property int trailCount: 0
+  property string trailAvatar: ""  // Karlo's picture, when every event of the trail is his
+  property color trailTone: "transparent"
+  property color trailInk: "#0F1215"
+  readonly property bool trailed: trailCount > 0
+  readonly property real trailFrom: row.x + trailPic.x - Style.space(3)  // the place that a click on it takes, in this item
   readonly property bool shown: !!face && !face.idle
   readonly property bool dashes: music && !shown
   readonly property real dotX: row.x + dot.x  // for the place that says what it is (BarWidget.qml)
-  implicitWidth: shown || dashes || blind ? row.width + Style.space(15) : 0
+  implicitWidth: shown || dashes || blind || trailed ? row.width + Style.space(15) : 0
   implicitHeight: Style.space(20)
   clip: true
 
@@ -45,6 +53,22 @@ Item {
     // Who else works or asks: a circle of its own.
     MiniFace { cut: root.cut; compact: true; visible: root.shown && !!root.face.second; d: root.face ? root.face.second : null; anchors.verticalCenter: parent.verticalCenter }
     Glyph { visible: root.shown && text !== ""; font.pixelSize: Style.font.bodySmall; text: root.face && root.face.more > 0 ? "+" + root.face.more : "" }
+    // The trail: the picture, and its number over its upper right corner (sketch 1.79.0/trag.png, as small as the capsule).
+    Item {
+      id: trailPic
+      objectName: "trailPic"
+      visible: root.trailed
+      anchors.verticalCenter: parent.verticalCenter
+      width: Style.space(14) + Style.space(4); height: parent.height
+      KarloFace { x: 0; y: Math.round((parent.height - size) / 2) + Style.space(1); size: Style.space(14); badge: false; bare: true; job: ({ avatar: root.trailAvatar }) }
+      Rectangle {
+        objectName: "trailBadge"
+        x: parent.width - width; y: 0
+        width: Math.max(Style.space(10), count.implicitWidth + Style.space(5)); height: Style.space(10); radius: height / 2
+        color: root.trailTone
+        Plain { id: count; objectName: "trailCount"; anchors.centerIn: parent; elide: Text.ElideNone; font { pixelSize: Style.space(7); bold: true } color: root.trailInk; text: String(Math.min(20, root.trailCount)) }
+      }
+    }
     // With a soft glow (sketch widgeti/slijep.png).
     Item {
       id: dot

@@ -6,6 +6,8 @@ import sys
 import tempfile
 import time
 import unittest
+import urllib.error
+import urllib.request
 from unittest import mock
 from datetime import datetime, timedelta, timezone
 from otok import load
@@ -1509,6 +1511,859 @@ class Blind(unittest.TestCase):
         lines = self.run_news('echo \'{"data":{"search":{"nodes":[]}}}\'\n')
         self.assertTrue(lines)
         self.assertEqual(lines[-1]["health"], {})
+
+
+KURL = "https://github.com/karlocicko/horvind-admin/pull/%d"
+LATER = NOW + 600
+
+
+def knode(number, state="OPEN", draft=False, merged_by=None, reviews=(), closed=(), created=NOW - 3600, updated=NOW - 60, merged=None,
+          adds=10, dels=4, files=2, mergeable="MERGEABLE", rollup="SUCCESS", counts=((("SUCCESS", 4),)), title="Naslov", ready=()):
+    """One pull request as GitHub's answer holds it (the reviews as (id, state, login, time), the close events as (id, login, time), the times the draft became ready)."""
+    by = [{"state": s, "count": c} for s, c in counts]
+    return {"number": number, "title": title, "url": KURL % number, "state": state, "isDraft": draft, "createdAt": iso(created), "updatedAt": iso(updated),
+            "mergedAt": iso(merged) if merged else None, "additions": adds, "deletions": dels, "changedFiles": files, "mergeable": mergeable,
+            "author": {"login": "karlocicko"}, "mergedBy": {"login": merged_by} if merged_by else None,
+            "latestOpinionatedReviews": {"nodes": [{"id": i, "state": s, "author": {"login": a}, "submittedAt": iso(t)} for i, s, a, t in reviews]},
+            "timelineItems": {"nodes": [{"id": i, "actor": {"login": a}, "createdAt": iso(t)} for i, a, t in closed]},
+            "ready": {"nodes": [{"createdAt": iso(t)} for t in ready]},
+            "commits": {"nodes": [{"commit": {"oid": "a", "statusCheckRollup": {"state": rollup, "contexts": {"totalCount": sum(c for _, c in counts),
+                                                                                                                 "checkRunCountsByState": by, "statusContextCountsByState": []}}}}]}}
+
+
+def kanswer(karlo=(), mine=(), avatar="https://avatars.githubusercontent.com/u/1?s=96&v=4"):
+    return {"data": {"karlo": {"nodes": list(karlo)}, "mine": {"nodes": list(mine)}, "user": {"avatarUrl": avatar}}}
+
+
+def kreading(karlo=(), mine=()):
+    """What fetch_karlo hands over: the parsed pull requests, and the picture of the author."""
+    got = n.parse_karlo(kanswer(karlo, mine))
+    got["avatar"] = "/home/x/.cache/otok/avatar-karlocicko.png"
+    return got
+
+
+class KarloParse(unittest.TestCase):
+    def test_both_lists_and_who_made_them(self):
+        got = n.parse_karlo(kanswer([knode(5)], [knode(6)]))
+        self.assertEqual([(p["number"], p["mine"], p["url"], p["state"]) for p in got["prs"]], [(5, False, KURL % 5, "OPEN"), (6, True, KURL % 6, "OPEN")])
+        self.assertEqual(got["avatar_url"], "https://avatars.githubusercontent.com/u/1?s=96&v=4")
+
+    def test_counts_and_unknowns_stay_unknown(self):
+        p = n.parse_karlo(kanswer([knode(5, adds=81710, dels=83049, files=1485, mergeable="UNKNOWN", counts=(("SUCCESS", 4), ("IN_PROGRESS", 2)), rollup="PENDING")]))["prs"][0]
+        self.assertEqual((p["adds"], p["dels"], p["files"], p["conflict"], p["check"], p["done"], p["total"]), (81710, 83049, 1485, None, "wait", 4, 6))
+        q = n.parse_karlo(kanswer([knode(6, mergeable="CONFLICTING", rollup="FAILURE")]))["prs"][0]
+        self.assertEqual((q["conflict"], q["check"]), (True, "fail"))
+        r = knode(7, mergeable="MERGEABLE")
+        r["commits"] = {"nodes": []}
+        r = n.parse_karlo(kanswer([r]))["prs"][0]
+        self.assertEqual((r["conflict"], r["check"], r["done"], r["total"]), (False, "", 0, 0))
+
+    def test_a_wrong_answer_is_no_answer(self):
+        self.assertIsNone(n.parse_karlo({}))
+        self.assertIsNone(n.parse_karlo({"data": {"karlo": {"nodes": []}}}), "one list missing: not a reading")
+        self.assertIsNone(n.parse_karlo({"data": {"karlo": {"nodes": None}, "mine": {"nodes": []}}}))
+        self.assertIsNone(n.parse_karlo(dict(kanswer(), errors=[{"message": "x"}])), "errors: nothing is believed")
+
+    def test_other_things_are_skipped(self):
+        other = knode(9)
+        other["url"] = "https://github.com/evil/repo/pull/9"
+        got = n.parse_karlo(kanswer([{}, None, other, knode(5)]))["prs"]
+        self.assertEqual([p["number"] for p in got], [5])
+
+    def test_the_query_asks_what_the_plan_says(self):
+        for word in ("latestOpinionatedReviews", "ClosedEvent", "mergedBy", "changedFiles", "additions", "deletions", "author:@me", "author:karlocicko",
+                     "repo:karlocicko/horvind-admin", "avatarUrl"):
+            self.assertIn(word, (n.KARLO_FIELDS + n.KARLO_FRAGMENT))
+
+    def test_one_question_gives_both_and_a_missing_part_holds_nothing_back(self):
+        self.assertIn("karlo:search", n.COMBINED)
+        self.assertIn("others:search", n.COMBINED)
+        self.assertEqual(n.COMBINED.count("fragment "), 2)
+        node = {"number": 3, "title": "x", "url": URL, "updatedAt": iso(NOW), "isDraft": False,
+                "commits": {"nodes": [{"commit": {"oid": "a", "statusCheckRollup": None}}]}}
+        both = kanswer([knode(5)], [knode(6)])
+        both["data"]["search"] = {"nodes": [node]}
+        with mock.patch.object(n.shutil, "which", return_value="/usr/bin/gh"), \
+             mock.patch.object(n.subprocess, "run", return_value=mock.Mock(stdout=json.dumps(both), returncode=0)) as run:
+            prs, karlo = n.fetch_news()
+        run.assert_called_once()
+        self.assertEqual(([p["number"] for p in prs], [p["number"] for p in karlo["prs"]]), ([3], [5, 6]))
+        only = json.dumps({"data": {"search": {"nodes": [node]}}})  # as the old answers look: no Karlo part
+        with mock.patch.object(n.shutil, "which", return_value="/usr/bin/gh"), \
+             mock.patch.object(n.subprocess, "run", return_value=mock.Mock(stdout=only, returncode=0)):
+            prs, karlo = n.fetch_news()
+        self.assertEqual(([p["number"] for p in prs], karlo), ([3], None))
+
+    def test_an_error_only_in_karlos_part_leaves_the_list_of_damir_alone(self):
+        node = {"number": 3, "title": "x", "url": URL, "updatedAt": iso(NOW), "isDraft": False,
+                "commits": {"nodes": [{"commit": {"oid": "a", "statusCheckRollup": None}}]}}
+        ok = {"search": {"nodes": [node]}, "others": {"nodes": []}, "karlo": {"nodes": []}, "mine": {"nodes": []}, "user": None}
+
+        def asked(errors, code=1):  # gh api graphql ends with a code that is not 0 whenever there are errors, and the answer is on stdout
+            run = mock.Mock(stdout=json.dumps({"data": ok, "errors": errors}), returncode=code)
+            with mock.patch.object(n.shutil, "which", return_value="/usr/bin/gh"), mock.patch.object(n.subprocess, "run", return_value=run):
+                return n.fetch_news()
+        prs, karlo = asked([{"type": "NOT_FOUND", "path": ["user"], "message": "Could not resolve to a User"}])
+        self.assertEqual(([p["number"] for p in prs], karlo), ([3], None))
+        prs, karlo = asked([{"path": ["karlo", "nodes", 0, "commits"]}, {"path": ["mine"]}])
+        self.assertEqual(([p["number"] for p in prs], karlo), ([3], None))
+        for bad in ([{"path": ["search"]}], [{"path": ["user"]}, {"path": ["others", "nodes"]}], [{"message": "no path"}], [{"path": []}], [{"path": "user"}], ["user"]):
+            self.assertEqual(asked(bad), (None, None), repr(bad))
+        self.assertEqual(asked([{"path": ["user"]}], code=0)[1], None, "the code does not matter when the errors are only Karlo's")
+
+    def test_nothing_when_github_does_not_answer(self):
+        for run in (mock.Mock(stdout="", returncode=1), mock.Mock(stdout="{", returncode=0), mock.Mock(stdout="[]", returncode=0),
+                    mock.Mock(stdout=json.dumps({"errors": [{"message": "x"}], "data": {}}), returncode=0)):
+            with mock.patch.object(n.shutil, "which", return_value="/usr/bin/gh"), mock.patch.object(n.subprocess, "run", return_value=run):
+                self.assertEqual(n.fetch_news(), (None, None))
+        with mock.patch.object(n.shutil, "which", return_value=None), mock.patch.object(n.subprocess, "run") as run_mock:
+            self.assertEqual(n.fetch_news(), (None, None))
+            run_mock.assert_not_called()
+
+
+class KarloEvents(unittest.TestCase):
+    """Otok 1.79.0: only what karlocicko does; the first reading only remembers."""
+
+    def setUp(self):
+        self.w = n.KarloWatch(None)
+        self.w.update(kreading(), NOW - 7200)  # the first reading: nothing there, so what comes is news
+
+    def kinds(self, karlo=(), mine=(), at=NOW):
+        return [(e["job"]["kind"], e["job"]["number"]) for e in self.w.update(kreading(karlo, mine), at)]
+
+    def test_the_first_reading_only_remembers_and_nothing_comes_twice(self):
+        w = n.KarloWatch(None)
+        full = kreading([knode(5), knode(6, state="MERGED", merged_by="karlocicko", merged=NOW - 60)],
+                        [knode(7, reviews=[("R1", "APPROVED", "karlocicko", NOW - 30)])])
+        self.assertEqual(w.update(full, NOW), [])
+        self.assertEqual(w.update(full, NOW + 30), [])
+        self.assertEqual([e["job"]["number"] for e in n.KarloWatch(json.loads(json.dumps(w.state()))).update(full, NOW + 60)], [], "ni nakon restarta")
+
+    def test_a_reading_that_did_not_come_changes_nothing(self):
+        w = n.KarloWatch(None)
+        self.assertEqual(w.update(None, NOW), [])
+        # still the first one: what is there now is only remembered, not told
+        self.assertEqual(w.update(kreading([knode(5)]), NOW + 30), [])
+        self.assertEqual(w.update(kreading([knode(5)]), NOW + 60), [])
+
+    def test_opened_comes_when_it_is_ready_not_as_a_draft(self):
+        self.assertEqual(self.kinds([knode(5, draft=True)]), [])
+        self.assertEqual(self.kinds([knode(5, draft=True)]), [])
+        self.assertEqual(self.kinds([knode(5)]), [("karloopen", 5)], "tek kad je spreman")
+        self.assertEqual(self.kinds([knode(5)]), [])
+
+    def test_the_data_for_the_card(self):
+        (e,) = self.w.update(kreading([knode(612, title="Povijest   potrošnje", adds=68, dels=13, files=2, created=NOW - 100)]), NOW)
+        j = e["job"]
+        self.assertEqual(e["k"], "pr")
+        self.assertEqual((j["kind"], j["number"], j["title"], j["text"], j["url"], j["repo"]),
+                         ("karloopen", 612, "Karlo: otvoren #612", "Povijest potrošnje", KURL % 612, "horvind-admin"))
+        self.assertEqual((j["adds"], j["dels"], j["files"], j["author"], j["app"], j["critical"]), (68, 13, 2, "karlocicko", "news", False))
+        self.assertEqual((j["avatar"], j["key"], j["made"]), ("/home/x/.cache/otok/avatar-karlocicko.png", "karlo:karloopen:" + KURL % 612, int((NOW - 100) * 1000)))
+
+    def test_merged_is_his_own_or_damirs_pull_request_merged_by_him(self):
+        merged = lambda nr, by: knode(nr, state="MERGED", merged_by=by, merged=NOW - 10)
+        self.assertEqual(self.kinds([merged(5, "karlocicko"), merged(6, "damirleko")], [merged(7, "karlocicko"), merged(8, "damirleko")]),
+                         [("karlomerged", 5), ("karlomerged", 7)], "Damir spoji Karlov: nema kartice; Damir spoji svoj: nema")
+        self.assertEqual(self.kinds([merged(5, "karlocicko")]), [])
+
+    def test_approved_and_changes_on_damirs_pull_request_by_the_review(self):
+        rv = lambda i, s, a="karlocicko", t=NOW - 30: [(i, s, a, t)]
+        self.assertEqual(self.kinds(mine=[knode(7, reviews=rv("R1", "APPROVED"))]), [("karloapproved", 7)])
+        self.assertEqual(self.kinds(mine=[knode(7, reviews=rv("R1", "APPROVED"))]), [], "ista recenzija nikad dvaput")
+        self.assertEqual(self.kinds(mine=[knode(7, reviews=rv("R2", "CHANGES_REQUESTED", t=NOW))]), [("karlochanges", 7)])
+        self.assertEqual(self.kinds(mine=[knode(7, reviews=rv("R3", "APPROVED", t=NOW + 5))]), [("karloapproved", 7)], "ponovni opet javlja")
+        self.assertEqual(self.kinds(mine=[knode(7, reviews=rv("R3", "APPROVED", t=NOW + 5))]), [])
+
+    def test_what_is_not_his_or_not_a_verdict_tells_nothing(self):
+        rv = lambda i, s, a: [(i, s, a, NOW - 30)]
+        self.assertEqual(self.kinds(mine=[knode(7, reviews=rv("R1", "COMMENTED", "karlocicko") + rv("R2", "APPROVED", "damirleko")
+                                                + rv("R3", "CHANGES_REQUESTED", "coderabbitai") + rv("R4", "DISMISSED", "karlocicko"))]), [])
+        self.assertEqual(self.kinds([knode(8, state="MERGED", merged_by="damirleko", merged=NOW - 5, reviews=rv("R5", "APPROVED", "karlocicko"))]), [], "na vlastitom PR-u njegova recenzija nije vijest")
+
+    def test_approved_says_what_checks_and_conflict_are_and_leaves_unknown_alone(self):
+        rv = [("R1", "APPROVED", "karlocicko", NOW - 30)]
+        (e,) = self.w.update(kreading(mine=[knode(7, reviews=rv, counts=(("SUCCESS", 4), ("IN_PROGRESS", 2)), rollup="PENDING", mergeable="UNKNOWN")]), NOW)
+        j = e["job"]
+        self.assertEqual((j["check"], j["done"], j["total"], j["conflict"], j["title"]), ("wait", 4, 6, None, "Karlo: odobren #7"))
+        (e,) = self.w.update(kreading(mine=[knode(8, reviews=[("R2", "APPROVED", "karlocicko", NOW)], rollup="FAILURE", mergeable="CONFLICTING", counts=(("FAILURE", 1), ("SUCCESS", 5)))]), NOW)
+        self.assertEqual((e["job"]["check"], e["job"]["conflict"], e["job"]["done"], e["job"]["total"]), ("fail", True, 6, 6))
+
+    def test_closed_is_damirs_pull_request_closed_by_him_without_merging(self):
+        closed = lambda by: [("C1", by, NOW - 20)]
+        self.assertEqual(self.kinds(mine=[knode(7, state="CLOSED", closed=closed("damirleko"))]), [])
+        self.assertEqual(self.kinds([knode(8, state="CLOSED", closed=closed("karlocicko"))]), [], "svoj zatvoren: nije vijest")
+        self.assertEqual(self.kinds(mine=[knode(9, state="MERGED", merged_by="damirleko", merged=NOW - 20, closed=closed("karlocicko"))]), [], "spojen nije zatvoren")
+        self.assertEqual(self.kinds(mine=[knode(10, state="OPEN", closed=closed("karlocicko"))]), [], "ponovno otvoren")
+        self.assertEqual(self.kinds(mine=[knode(11, state="CLOSED", closed=closed("karlocicko"))]), [("karloclosed", 11)])
+        self.assertEqual(self.kinds(mine=[knode(11, state="CLOSED", closed=closed("karlocicko"))]), [])
+        again = [("C1", "karlocicko", NOW - 20), ("C2", "karlocicko", NOW + 5)]
+        self.assertEqual(self.kinds(mine=[knode(11, state="CLOSED", closed=again)]), [("karloclosed", 11)], "zatvoren opet nakon ponovnog otvaranja")
+
+    def test_two_things_on_one_pull_request_between_two_readings_both_come_in_order(self):
+        both = knode(7, state="MERGED", merged_by="karlocicko", merged=NOW, reviews=[("R1", "APPROVED", "karlocicko", NOW - 60)])
+        self.assertEqual(self.kinds(mine=[both]), [("karloapproved", 7), ("karlomerged", 7)])
+        self.assertEqual(self.kinds(mine=[both]), [])
+
+    def test_opened_and_merged_between_readings_is_only_merged(self):
+        self.assertEqual(self.kinds([knode(5, state="MERGED", merged_by="karlocicko", merged=NOW)]), [("karlomerged", 5)])
+
+    def test_github_not_answering_gives_no_card_and_the_next_reading_makes_up(self):
+        before = json.dumps(self.w.state())
+        self.assertEqual(self.w.update(None, NOW), [])
+        self.assertEqual(json.dumps(self.w.state()), before)
+        self.assertEqual(self.kinds([knode(5)]), [("karloopen", 5)])
+
+    def test_never_twice_not_even_after_the_island_starts_again(self):
+        got = kreading([knode(5)], [knode(7, reviews=[("R1", "APPROVED", "karlocicko", NOW - 30)])])
+        self.assertEqual(len(self.w.update(got, NOW)), 2)
+        w2 = n.KarloWatch(json.loads(json.dumps(self.w.state())))
+        self.assertEqual(w2.update(got, NOW + 30), [])
+        self.assertEqual(w2.update(kreading(), NOW + 60), [])
+        self.assertEqual(w2.update(got, NOW + 90), [], "ni kad se vrati na popis")
+
+    def test_what_happened_before_the_first_reading_is_only_remembered_even_when_it_enters_the_list_later(self):
+        old = NOW - 7200 - 60  # the first reading (setUp) was at NOW - 7200
+        pr5, rv = knode(5, updated=NOW, created=old), [knode(7, reviews=[("R1", "APPROVED", "karlocicko", old)]), knode(8, state="MERGED", merged_by="karlocicko", merged=old)]
+        self.assertEqual(self.kinds([pr5], rv), [])
+        self.assertEqual(self.kinds([knode(6, updated=NOW, created=old - 86400 * 30)]), [], "star otvoren PR koji se tek javio na popisu nije vijest")
+        self.assertEqual(self.kinds([pr5], rv), [])
+
+    def test_what_happened_after_the_first_reading_is_told_however_old_the_reading_is(self):
+        w = n.KarloWatch(None)
+        w.update(kreading(), NOW - 5 * 86400)  # the island was on, then off from Friday to Monday
+        saturday = NOW - 4 * 86400
+        got = w.update(kreading([knode(5, created=saturday, updated=saturday)], [knode(7, reviews=[("R1", "APPROVED", "karlocicko", saturday)])]), NOW)
+        self.assertEqual(sorted((e["job"]["kind"], e["job"]["number"]) for e in got), [("karloapproved", 7), ("karloopen", 5)])
+        self.assertEqual(w.update(kreading([knode(5, created=saturday)]), NOW + 30), [])
+
+    def test_the_time_of_the_first_reading_is_kept_over_a_restart(self):
+        w = n.KarloWatch(None)
+        w.update(kreading(), NOW - 5 * 86400)
+        w2 = n.KarloWatch(json.loads(json.dumps(w.state())))
+        self.assertEqual([e["job"]["number"] for e in w2.update(kreading([knode(5, created=NOW - 4 * 86400)]), NOW)], [5])
+        self.assertEqual(n.KarloWatch(json.loads(json.dumps(w.state()))).state()["since"], NOW - 5 * 86400)
+
+    def test_a_state_that_has_told_but_no_since_does_not_tell_the_old_ones(self):
+        w = n.KarloWatch({"told": ["open:" + KURL % 1]})
+        self.assertEqual(w.update(kreading([knode(5, created=NOW - 3600, updated=NOW - 60)], [knode(7, reviews=[("R1", "APPROVED", "karlocicko", NOW - 30)])]), NOW), [])
+        self.assertEqual(w.state()["since"], NOW)
+        self.assertEqual(self.kinds_of(w, [knode(6, created=NOW + 10)], NOW + 20), [("karloopen", 6)], "što se dogodi poslije se javlja")
+
+    def kinds_of(self, w, karlo, at):
+        return [(e["job"]["kind"], e["job"]["number"]) for e in w.update(kreading(karlo), at)]
+
+    def test_an_old_open_pull_request_that_enters_the_list_by_a_comment_is_not_new(self):
+        self.assertEqual(self.kinds([knode(5, created=NOW - 20 * 86400, updated=NOW - 5)]), [])
+
+    def test_a_draft_made_ready_is_told_at_the_time_it_became_ready(self):
+        made = NOW - 3 * 86400  # long before the first reading
+        self.assertEqual(self.kinds([knode(5, draft=True, created=made, updated=NOW - 100)]), [])
+        (e,) = self.w.update(kreading([knode(5, created=made, updated=NOW - 20, ready=[NOW - 20])]), NOW)
+        self.assertEqual((e["job"]["kind"], e["job"]["made"]), ("karloopen", int((NOW - 20) * 1000)), "made je kad je postao spreman, ne kad je napravljen")
+
+    def test_a_draft_ready_draft_ready_again_is_told_once(self):
+        self.assertEqual(self.kinds([knode(5, ready=[NOW - 100])]), [("karloopen", 5)])
+        self.assertEqual(self.kinds([knode(5, draft=True, ready=[NOW - 100])]), [])
+        self.assertEqual(self.kinds([knode(5, ready=[NOW - 100, NOW - 10])]), [])
+
+    def test_the_last_ready_event_is_what_the_query_asks_and_the_parser_reads(self):
+        self.assertIn("READY_FOR_REVIEW_EVENT", (n.KARLO_FIELDS + n.KARLO_FRAGMENT))
+        self.assertIn("CLOSED_EVENT", (n.KARLO_FIELDS + n.KARLO_FRAGMENT))
+        self.assertEqual((n.KARLO_FIELDS + n.KARLO_FRAGMENT).count("timelineItems"), 2)
+        self.assertEqual(n.parse_karlo(kanswer([knode(5, ready=[NOW - 7])]))["prs"][0]["ready"], int(NOW - 7))
+        self.assertEqual(n.parse_karlo(kanswer([knode(5)]))["prs"][0]["ready"], 0)
+        no = knode(6)
+        del no["ready"]
+        self.assertEqual(n.parse_karlo(kanswer([no]))["prs"][0]["ready"], 0)
+
+    def test_a_restart_that_finds_no_state_is_a_first_reading(self):
+        for saved in (None, {}, [], "x", {"told": "x"}):
+            w = n.KarloWatch(saved)
+            self.assertEqual(w.update(kreading([knode(5)]), NOW), [], repr(saved))
+
+    def test_a_long_list_of_what_is_told_stays_short(self):
+        w = n.KarloWatch({"told": ["open:u%d" % i for i in range(n.KARLO_KEEP + 50)]})
+        self.assertEqual(len(w.state()["told"]), n.KARLO_KEEP)
+
+    def test_the_old_events_of_damir_are_not_changed_by_it(self):
+        # news.py asks Karlo's list on its own: the checks, new, conflict and main of Damir's pull requests are the same as before.
+        c = n.Checks(None)
+        c.update([], NOW)
+        p = {"url": URL, "number": 7, "text": "Gumb", "oid": "a", "check": "fail", "updated": NOW, "created": NOW - 7200, "conflict": False}
+        _, ev = c.update([p], NOW)
+        self.assertEqual([e["job"]["kind"] for e in ev], ["prfail"])
+        _, ev = c.update([dict(p, conflict=True)], NOW + 30)
+        self.assertEqual([e["job"]["kind"] for e in ev], ["prconf"])
+
+
+class Avatar(unittest.TestCase):
+    def test_only_https_from_the_avatar_host(self):
+        ok = "https://avatars.githubusercontent.com/u/1?s=96&v=4"
+        self.assertTrue(n.avatar_url_ok(ok))
+        for bad in ("http://avatars.githubusercontent.com/u/1", "https://avatars.githubusercontent.com.evil.com/u/1", "https://evil.com/avatars.githubusercontent.com",
+                    "https://user@avatars.githubusercontent.com/u/1", "https://avatars.githubusercontent.com:8443/u/1", "file:///etc/passwd", "", None,
+                    "https://githubusercontent.com/u/1", "https://avatars.githubusercontent.com/u/1\n", "ftp://avatars.githubusercontent.com/a"):
+            self.assertFalse(n.avatar_url_ok(bad), repr(bad))
+
+    def test_a_redirect_elsewhere_is_refused(self):
+        h = n.AvatarRedirect()
+        req = urllib.request.Request("https://avatars.githubusercontent.com/u/1")
+        fp = mock.Mock()
+        good = h.redirect_request(req, fp, 302, "Found", {}, "https://avatars.githubusercontent.com/u/2")
+        self.assertEqual(good.full_url, "https://avatars.githubusercontent.com/u/2")
+        for bad in ("https://evil.com/x.png", "http://avatars.githubusercontent.com/u/2", "file:///etc/passwd"):
+            with self.assertRaises(urllib.error.URLError):
+                h.redirect_request(req, fp, 302, "Found", {}, bad)
+
+    def fetch(self, d, body, url="https://avatars.githubusercontent.com/u/1?s=96&v=4", **kw):
+        class Resp:
+            def __init__(s, data): s.data, s.url = data, kw.get("final", url)
+            def read(s, k=-1): return s.data[:k] if k >= 0 else s.data
+            def __enter__(s): return s
+            def __exit__(s, *a): return False
+        opener = mock.Mock()
+        opener.open.return_value = Resp(body)
+        with mock.patch.object(n, "CACHE", d), mock.patch.object(n, "avatar_opener", return_value=opener):
+            return n.fetch_avatar(url), opener
+
+    PNG = b"\x89PNG\r\n\x1a\n" + b"0" * 200
+
+    def test_the_picture_is_kept_in_the_cache_and_is_not_fetched_again(self):
+        with tempfile.TemporaryDirectory() as d:
+            path, opener = self.fetch(d, self.PNG)
+            self.assertEqual(path, os.path.join(d, "avatar-karlocicko.png"))
+            with open(path, "rb") as f:
+                self.assertEqual(f.read(), self.PNG)
+            self.assertEqual(os.listdir(d), ["avatar-karlocicko.png"], "nema ostataka pisanja")
+            again, opener2 = self.fetch(d, b"x")
+            self.assertEqual(again, path)
+            opener2.open.assert_not_called()
+            old = time.time() - n.AVATAR_TTL - 10
+            os.utime(path, (old, old))
+            again, opener3 = self.fetch(d, self.PNG[:-1] + b"1")
+            opener3.open.assert_called_once()
+
+    def test_bad_things_give_no_picture_and_no_file(self):
+        with tempfile.TemporaryDirectory() as d:
+            self.assertEqual(self.fetch(d, self.PNG, url="https://evil.com/a.png")[0], "")
+            self.assertEqual(self.fetch(d, self.PNG, final="https://evil.com/a.png")[0], "", "i nakon preusmjeravanja")
+            self.assertEqual(self.fetch(d, b"<html>not a picture</html>" + b"0" * 100)[0], "")
+            self.assertEqual(self.fetch(d, self.PNG + b"0" * n.AVATAR_MAX)[0], "", "preko granice veličine")
+            self.assertEqual(self.fetch(d, b"")[0], "")
+            self.assertEqual(os.listdir(d), [])
+
+    def test_a_failure_keeps_the_old_picture(self):
+        with tempfile.TemporaryDirectory() as d:
+            path = os.path.join(d, "avatar-karlocicko.png")
+            with open(path, "wb") as f:
+                f.write(self.PNG)
+            old = time.time() - n.AVATAR_TTL - 10
+            os.utime(path, (old, old))
+            opener = mock.Mock()
+            opener.open.side_effect = urllib.error.URLError("down")
+            with mock.patch.object(n, "CACHE", d), mock.patch.object(n, "avatar_opener", return_value=opener):
+                self.assertEqual(n.fetch_avatar("https://avatars.githubusercontent.com/u/1"), path)
+            self.assertTrue(os.path.exists(path))
+
+    def test_without_a_picture_the_event_still_comes(self):
+        w = n.KarloWatch(None)
+        w.update(kreading(), NOW - 7200)
+        got = kreading([knode(5)])
+        got["avatar"] = ""
+        (e,) = w.update(got, NOW)
+        self.assertEqual(e["job"]["avatar"], "")
+
+
+class TrailTests(unittest.TestCase):
+    def setUp(self):
+        self.d = tempfile.TemporaryDirectory()
+        self.path = os.path.join(self.d.name, "otok", "trail.json")
+        self.t = n.Trail(self.path)
+        self.cache = mock.patch.object(n, "CACHE", self.d.name)
+        self.cache.start()
+
+    def tearDown(self):
+        self.cache.stop()
+        self.d.cleanup()
+
+    def job(self, number=612, kind="karloopen", **kw):
+        j = {"key": "karlo:%s:x" % kind, "app": "news", "kind": kind, "url": KURL % number, "title": "Karlo: otvoren #%d" % number, "text": "Naslov",
+             "number": number, "repo": "horvind-admin", "adds": 68, "dels": 13, "files": 2, "author": "karlocicko", "avatar": "", "made": 1000 * NOW, "critical": False}
+        if "repo" in kw and "url" not in kw:
+            j["url"] = "https://github.com/damir/%s/pull/%d" % (kw["repo"], number)  # a repository named: the address is in it
+        j.update(kw)
+        return j
+
+    def test_add_and_read_with_what_the_card_needs(self):
+        self.assertEqual(self.t.read(), [])
+        self.assertTrue(self.t.add(self.job(612, avatar=os.path.join(self.d.name, "avatar-karlocicko.png"))))
+        (r,) = self.t.read()
+        self.assertEqual((r["id"], r["kind"], r["number"], r["repo"], r["url"], r["text"], r["adds"], r["dels"], r["files"], r["author"]),
+                         ("karlocicko/horvind-admin#612", "karloopen", 612, "horvind-admin", KURL % 612, "Naslov", 68, 13, 2, "karlocicko"))
+        self.assertEqual((r["made"], r["avatar"]), (int(1000 * NOW), os.path.join(self.d.name, "avatar-karlocicko.png")))
+        self.assertGreater(r["at"], 0)
+
+    def test_one_row_per_pull_request_with_the_last_state_newest_first(self):
+        self.t.add(self.job(612, "karloopen"))
+        self.t.add(self.job(5, "karlomerged"))
+        self.t.add(self.job(612, "karloapproved", check="ok", done=4, total=6, conflict=False))
+        rows = self.t.read()
+        self.assertEqual([(r["number"], r["kind"]) for r in rows], [(612, "karloapproved"), (5, "karlomerged")])
+        self.assertEqual((rows[0]["check"], rows[0]["done"], rows[0]["total"], rows[0]["conflict"]), ("ok", 4, 6, False))
+
+    def test_the_last_twenty_and_not_cleared_by_time(self):
+        for i in range(1, 26):
+            self.t.add(self.job(i))
+        rows = self.t.read()
+        self.assertEqual([r["number"] for r in rows], list(range(25, 5, -1)))
+        with mock.patch.object(n.time, "time", return_value=time.time() + 90 * 86400):
+            self.assertEqual(len(self.t.read()), 20)
+            self.t.add(self.job(99))
+            self.assertEqual(len(n.Trail(self.path).read()), 20)
+
+    def test_seen_one_and_all_and_they_survive_a_restart(self):
+        self.t.add(self.job(1))
+        self.t.add(self.job(2, "karlomerged"))
+        self.t.add(self.job(3, "prconf", url=URL, repo="horvind-admin", title="PR #3 ima sukob"))
+        again = n.Trail(self.path)
+        self.assertEqual([r["number"] for r in again.read()], [3, 2, 1])
+        again.seen("karlocicko/horvind-admin#2")
+        self.assertEqual([r["number"] for r in n.Trail(self.path).read()], [3, 1])
+        again.seen("nema-toga#9")
+        again.seen_all()
+        self.assertEqual(n.Trail(self.path).read(), [])
+        self.assertEqual(n.Trail(self.path).read(), [])
+
+    def test_seen_with_the_event_takes_only_that_event_and_not_a_newer_row_of_the_same_pull_request(self):
+        self.t.add(self.job(7, "karloapproved", made=1000 * NOW))
+        self.t.add(self.job(8, "karlomerged", made=1000 * NOW))
+        self.t.add(self.job(7, "karlomerged", made=2000 * NOW))  # newer, added while the older one was on a card
+        self.t.seen("karlocicko/horvind-admin#7", "karloapproved", int(1000 * NOW))
+        self.assertEqual([(r["number"], r["kind"]) for r in self.t.read()], [(7, "karlomerged"), (8, "karlomerged")], "the older event is no row any more")
+        self.t.seen("karlocicko/horvind-admin#7", "karlomerged", int(1000 * NOW))
+        self.assertEqual(len(self.t.read()), 2, "same kind, another time: another event")
+        self.t.seen("karlocicko/horvind-admin#7", "karlomerged", int(2000 * NOW))
+        self.assertEqual([r["number"] for r in self.t.read()], [8])
+        self.t.seen("karlocicko/horvind-admin#8")
+        self.assertEqual(self.t.read(), [], "without the event: the row of the pull request, as before")
+
+    def test_prconf_mainok_mainfail_go_in_too_and_other_things_do_not(self):
+        main = dict(url="https://github.com/damir/otok/pull/4", repo="otok")
+        self.assertTrue(self.t.add(self.job(7, "prconf", url=URL, repo="horvind-admin")))
+        self.assertTrue(self.t.add(self.job(4, "mainok", **main)))
+        self.assertTrue(self.t.add(self.job(5, "mainfail", url="https://github.com/damir/otok/actions/runs/1", repo="otok")))
+        for kind in ("prfail", "prnew", "prdone", "limit", "done", "", None, 5):
+            self.assertFalse(self.t.add(self.job(8, kind)), repr(kind))
+        self.assertEqual([r["kind"] for r in self.t.read()], ["mainfail", "mainok", "prconf"])
+
+    def test_a_job_from_outside_is_cleaned(self):
+        self.assertFalse(self.t.add("x"))
+        self.assertFalse(self.t.add({"kind": "karloopen"}), "bez broja i repozitorija nema retka")
+        self.t.add(self.job(1, text="a\nb" + "x" * 500, avatar="/etc/passwd", adds="many", files=-3, author="a" * 90))
+        (r,) = self.t.read()
+        self.assertLessEqual(len(r["text"]), 90)
+        self.assertNotIn("\n", r["text"])
+        self.assertEqual((r["avatar"], r["adds"], r["files"]), ("", 0, 0))
+        self.assertLessEqual(len(r["author"]), 40)
+
+    def test_a_broken_file_is_an_empty_trail(self):
+        os.makedirs(os.path.dirname(self.path))
+        for junk in ("", "{", "[]", '{"rows": 5}', '{"rows": [1, "x", {"id": 3}]}'):
+            with open(self.path, "w") as f:
+                f.write(junk)
+            self.assertEqual(self.t.read(), [], junk)
+        self.assertTrue(self.t.add(self.job(1)))
+        self.assertEqual(len(n.Trail(self.path).read()), 1)
+
+    def test_a_resolved_conflict_and_a_main_green_after_red_go_by_themselves(self):
+        self.t.add(self.job(7, "prconf", url=URL, repo="horvind-admin"))
+        self.t.add(self.job(8, "prconf", url=URL[:-1] + "8", repo="horvind-admin"))
+        self.t.add(self.job(5, "mainfail", url="https://github.com/damir/otok/actions/runs/1", repo="otok"))
+        self.t.add(self.job(6, "mainfail", url="https://github.com/damir/horvind-admin/actions/runs/1", repo="horvind-admin"))
+        self.t.resolve([], [{"url": URL, "conflict": False}, {"url": URL[:-1] + "8", "conflict": None}])
+        self.assertEqual(sorted(r["id"] for r in self.t.read()), ["damir/horvind-admin#6", "damir/horvind-admin#8", "damir/otok#5"], "nepoznat sukob ne miče")
+        self.t.resolve([{"k": "pr", "job": {"kind": "mainok", "repo": "otok", "number": 9, "url": "https://github.com/damir/otok/pull/9"}}], [])
+        self.assertEqual(sorted(r["id"] for r in self.t.read()), ["damir/horvind-admin#6", "damir/horvind-admin#8"])
+        self.t.resolve([{"k": "pr", "job": {"kind": "mainfail", "repo": "horvind-admin", "number": 9}}], [{"url": URL, "conflict": False}])
+        self.assertEqual(len(self.t.read()), 2, "crveni main ne miče crveni")
+        self.t.add(self.job(6, "prconf", url=URL[:-1] + "6", repo="horvind-admin"))
+        self.t.resolve([], [{"url": URL[:-1] + "6", "conflict": False}])
+        self.assertEqual(sorted(r["id"] for r in self.t.read()), ["damir/horvind-admin#8"])
+
+    def test_a_row_that_is_merged_with_conflict_is_replaced_by_main_not_dropped_early(self):
+        self.t.add(self.job(7, "prconf", url=URL, repo="horvind-admin"))
+        self.t.add(self.job(7, "mainok", url=URL, repo="horvind-admin", made=int(time.time() * 1000) + 5000))  # the merge is after the conflict
+        self.assertEqual([(r["id"], r["kind"]) for r in self.t.read()], [("damir/horvind-admin#7", "mainok")])
+        self.t.resolve([], [{"url": URL, "conflict": False}])
+        self.assertEqual(len(self.t.read()), 1, "riješen sukob miče samo redak sukoba")
+
+    def test_a_conflict_row_goes_when_the_pull_request_is_known_to_be_merged_or_closed(self):
+        self.t.add(self.job(7, "prconf", url=URL, repo="horvind-admin"))
+        self.t.add(self.job(8, "prconf", url=URL[:-1] + "8", repo="horvind-admin"))
+        self.t.add(self.job(9, "prconf", url=URL[:-1] + "9", repo="horvind-admin"))
+        self.t.resolve([], [{"url": URL[:-1] + "9", "conflict": None}])  # not on the list, nothing known: no proof
+        self.assertEqual(len(self.t.read()), 3)
+        self.t.resolve([], [], {URL, URL[:-1] + "8"})
+        self.assertEqual([r["id"] for r in self.t.read()], ["damir/horvind-admin#9"])
+
+    def test_gone_knows_merged_and_closed_but_not_open_or_unanswered(self):
+        class Fut:
+            def __init__(self, v): self.v = v
+            def done(self): return True
+            def result(self): return self.v
+        answers = {"u1": "MERGED", "u2": "CLOSED", "u3": "OPEN", "u4": None}
+        g = n.Gone(lambda u: Fut(answers[u]))
+        rows = [{"key": "pr:" + u, "url": u, "kind": "prdone"} for u in answers]
+        g.update(rows, 0)
+        g.update([], 1)
+        self.assertEqual(set(g.ended), {"u1", "u2"})
+        g.update([rows[0]], 2)  # back on the list: open again
+        self.assertEqual(set(g.ended), {"u2"})
+
+    def test_a_conflict_row_whose_pull_request_is_not_on_the_list_is_asked_about_once_until_it_is_answered(self):
+        class Fut:
+            def __init__(self, v): self.v = v
+            def done(self): return self.v != "wait"
+            def result(self): return self.v
+        asked, answer = [], {}
+        s = n.Settle(lambda u: (asked.append(u), Fut(answer.get(u)))[1])
+        row = lambda i, kind="prconf": {"id": "damir/otok#%d" % i, "kind": kind, "url": "https://github.com/damir/otok/pull/%d" % i}
+        u = lambda i: "https://github.com/damir/otok/pull/%d" % i
+        rows = [row(1), row(2), row(3), row(4), row(5, "karlomerged")]
+        answer.update({u(1): "MERGED", u(2): "wait", u(3): None, u(4): "OPEN"})
+        self.assertEqual(s.update(rows, None, 0), {}, "no reading: nothing is asked")
+        self.assertEqual(asked, [])
+        self.assertEqual(s.update(rows, {u(4)}, 1), {}, "a reading: asked those that are not on it, and only conflicts")
+        self.assertEqual(sorted(asked), [u(1), u(2), u(3)])
+        self.assertEqual(s.update(rows, set(), 2), {u(1): "MERGED"}, "answered: the verdict, MERGED or CLOSED")
+        self.assertEqual(sorted(asked), [u(1), u(2), u(3), u(4)], "the one on the list before is asked now that it is not")
+        self.assertEqual(s.update(rows, set(), 3), {u(1): "MERGED"}, "kept while the row is there")
+        n_asked = len(asked)
+        s.update(rows, set(), 4)
+        self.assertEqual(len(asked), n_asked, "not again: waiting for the answer, no answer yet, open")
+        answer[u(3)] = "CLOSED"
+        s.update(rows, set(), 2 + n.SETTLE_RETRY - 1)
+        self.assertEqual(len(asked), n_asked, "no answer: not before a while has passed")
+        s.update(rows, set(), 2 + n.SETTLE_RETRY + 1)
+        self.assertEqual(asked[n_asked:], [u(3)], "then again, and only that one")
+        self.assertEqual(s.update(rows, set(), 2 + n.SETTLE_RETRY + 2).get(u(3)), "CLOSED")
+        self.assertEqual(s.update([row(2)], set(), 9999), {}, "what has no row is forgotten")
+        self.assertEqual(s.update(rows, set(), 10000, skip={u(1)}).get(u(1)), None, "what the others know is not asked")
+
+    def test_an_open_answer_is_asked_again_after_a_long_while_not_forever(self):
+        class Fut:
+            def __init__(self, v): self.v = v
+            def done(self): return True
+            def result(self): return self.v
+        answer, asked = {}, []
+        s = n.Settle(lambda u: (asked.append(u), Fut(answer[u]))[1])
+        u = "https://github.com/damir/otok/pull/4"
+        rows = [{"id": "damir/otok#4", "kind": "prconf", "url": u}]
+        answer[u] = "OPEN"
+        s.update(rows, set(), 0)
+        s.update(rows, set(), 1)
+        s.update(rows, set(), n.SETTLE_RETRY + 1)
+        self.assertEqual(asked, [u], "five minutes later: still not again")
+        answer[u] = "MERGED"
+        s.update(rows, set(), n.SETTLE_OPEN - 1)
+        self.assertEqual(asked, [u])
+        s.update(rows, set(), n.SETTLE_OPEN + 2)
+        self.assertEqual(asked, [u, u], "after the hour it is asked again")
+        self.assertEqual(s.update(rows, set(), n.SETTLE_OPEN + 3), {u: "MERGED"}, "and merged since: the verdict")
+
+    def test_what_is_on_the_list_just_read_is_not_ended_by_an_old_word_of_karlo(self):
+        ended = {"https://github.com/damir/otok/pull/1", "https://github.com/damir/otok/pull/2"}
+        self.assertEqual(n.not_listed(ended, [{"url": "https://github.com/damir/otok/pull/2"}, {"url": "x"}]), {"https://github.com/damir/otok/pull/1"})
+        self.assertEqual(n.not_listed(ended, None), ended, "no reading: as it was")
+
+    def test_a_conflict_row_of_a_pull_request_merged_while_the_bar_was_off_goes_through_the_whole_loop(self):
+        with tempfile.TemporaryDirectory() as d:
+            t = n.Trail(os.path.join(d, ".cache", "otok", "trail.json"))
+            for i in (8, 9):
+                t.add({"kind": "prconf", "url": "https://github.com/damir/otok/pull/%d" % i, "title": "PR #%d" % i, "text": "Sukob"})
+            gh = 'case "$*" in "pr view"*8*) echo MERGED;; "pr view"*) echo OPEN;; *) echo \'{"data":{"search":{"nodes":[]}}}\';; esac\n'
+            with open(os.path.join(d, "gh"), "w") as f:
+                f.write("#!/bin/sh\n" + gh)
+            os.chmod(os.path.join(d, "gh"), 0o755)
+            p = subprocess.Popen([sys.executable, "-B", n.__file__], stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
+                                 env=dict(os.environ, HOME=d, PATH=d + ":" + os.environ["PATH"]))
+            try:
+                end, got = time.monotonic() + 15, None
+                while time.monotonic() < end:
+                    import select
+                    if select.select([p.stdout], [], [], 1)[0]:
+                        got = json.loads(p.stdout.readline())
+                        if [r["id"] for r in got["trail"]] == ["damir/otok#9"]:
+                            break
+                self.assertEqual([r["id"] for r in (got or {}).get("trail", [])], ["damir/otok#9"], "merged: gone; the open one stays")
+            finally:
+                p.stdin.close()
+                p.wait(5)
+                p.stdout.close()
+
+    def test_an_older_event_does_not_replace_a_newer_row_of_the_same_pull_request(self):
+        self.t.add(self.job(7, "karlomerged", made=2000 * NOW))
+        self.t.add(self.job(7, "karloapproved", made=1000 * NOW))  # waited in the queue
+        self.assertEqual([(r["kind"], r["made"]) for r in self.t.read()], [("karlomerged", int(2000 * NOW))])
+        self.t.add(self.job(7, "karlochanges", made=3000 * NOW))
+        self.assertEqual([r["kind"] for r in self.t.read()], ["karlochanges"])
+
+    def test_without_a_time_an_event_counts_as_now(self):
+        self.t.add(self.job(7, "karlomerged", made=int(time.time() * 1000) - 60000))
+        job = self.job(7, "karloapproved")
+        job.pop("made")
+        self.t.add(job)
+        self.assertEqual([r["kind"] for r in self.t.read()], ["karloapproved"])
+        self.t.add(self.job(7, "karlochanges", made=0))
+        self.assertEqual([r["kind"] for r in self.t.read()], ["karlochanges"])
+
+    def test_a_conflict_counts_from_the_moment_it_is_added_not_from_when_the_pull_request_was_made(self):
+        self.t.add(self.job(7, "karloapproved", made=1000 * NOW))
+        self.t.add(self.job(7, "prconf", url=KURL % 7, made=1000 * (NOW - 86400)))  # prconf has the time the pull request was made
+        self.assertEqual([r["kind"] for r in self.t.read()], ["prconf"])
+
+    def test_a_main_ok_removes_an_older_main_fail_of_the_same_repository_only(self):
+        self.t.add(self.job(1, "mainfail", repo="otok", made=1000 * NOW))
+        self.t.add(self.job(2, "mainfail", repo="horvind-admin", made=1000 * NOW))
+        self.t.add(self.job(3, "mainfail", repo="otok", made=3000 * NOW))
+        self.t.add(self.job(4, "mainok", repo="otok", made=2000 * NOW))
+        self.assertEqual(sorted((r["id"], r["kind"]) for r in self.t.read()), [("damir/horvind-admin#2", "mainfail"), ("damir/otok#3", "mainfail"), ("damir/otok#4", "mainok")])
+
+    def test_a_main_fail_older_than_a_main_ok_of_the_same_repository_is_not_added(self):
+        self.t.add(self.job(4, "mainok", repo="otok", made=2000 * NOW))
+        self.t.add(self.job(1, "mainfail", repo="otok", made=1000 * NOW))
+        self.assertEqual([r["id"] for r in self.t.read()], ["damir/otok#4"])
+        self.t.add(self.job(2, "mainfail", repo="horvind-admin", made=1000 * NOW))
+        self.t.add(self.job(5, "mainfail", repo="otok", made=3000 * NOW))
+        self.assertEqual(sorted(r["id"] for r in self.t.read()), ["damir/horvind-admin#2", "damir/otok#4", "damir/otok#5"])
+
+    def test_the_owner_is_part_of_the_id(self):
+        gh = lambda owner, i: "https://github.com/%s/horvind-admin/pull/%d" % (owner, i)
+        self.t.add(self.job(12, "prconf", url=gh("damirleko", 12)))
+        self.t.add(self.job(12, "karloapproved", url=gh("karlocicko", 12)))
+        self.assertEqual(sorted(r["id"] for r in self.t.read()), ["damirleko/horvind-admin#12", "karlocicko/horvind-admin#12"], "two rows, not one")
+        self.t.add(self.job(5, "mainfail", url="https://github.com/damir/otok/actions/runs/1/job/2", repo="otok"))
+        self.assertIn("damir/otok#5", [r["id"] for r in self.t.read()], "the owner of a main row comes from its address")
+        self.assertFalse(self.t.add(self.job(8, "karloopen", url="https://evil.com/x")), "no owner: no row")
+
+    def test_a_main_of_another_owner_is_not_the_same_repository(self):
+        main = lambda i, kind, owner, made: self.job(i, kind, repo="otok", url="https://github.com/%s/otok/pull/%d" % (owner, i), made=made * NOW)
+        self.t.add(main(1, "mainfail", "damir", 1000))
+        self.t.add(main(2, "mainfail", "other", 1000))
+        self.t.add(main(3, "mainok", "other", 2000))
+        self.assertEqual(sorted(r["id"] for r in self.t.read()), ["damir/otok#1", "other/otok#3"], "green on other/otok leaves damir/otok red")
+        self.t.add(main(4, "mainfail", "damir", 500))
+        self.t.add(main(5, "mainok", "damir", 3000))
+        self.t.add(main(6, "mainfail", "third", 100))
+        self.assertEqual(sorted(r["id"] for r in self.t.read()), ["damir/otok#5", "other/otok#3", "third/otok#6"])
+        self.t.resolve([{"k": "pr", "job": {"kind": "mainok", "repo": "otok", "number": 9, "url": "https://github.com/damir/otok/pull/9"}}], [])
+        self.assertEqual(sorted(r["id"] for r in self.t.read()), ["damir/otok#5", "other/otok#3", "third/otok#6"], "resolve: only the red one of that owner")
+        self.t.add(main(7, "mainfail", "third", 5000))
+        self.t.resolve([{"k": "pr", "job": {"kind": "mainok", "repo": "otok", "number": 9, "url": "https://github.com/third/otok/pull/9"}}], [])
+        self.assertEqual(sorted(r["id"] for r in self.t.read()), ["damir/otok#5", "other/otok#3"])
+
+    def test_a_conflict_that_mends_itself_brings_back_the_unseen_event_of_the_same_pull_request(self):
+        self.t.add(self.job(7, "karloapproved", made=1000 * NOW, check="ok", done=6, total=6))
+        self.t.add(self.job(7, "prconf", url=KURL % 7, made=1000 * NOW))
+        self.assertEqual([r["kind"] for r in self.t.read()], ["prconf"], "one row per pull request")
+        self.t.resolve([], [{"url": KURL % 7, "conflict": False}])
+        (r,) = self.t.read()
+        self.assertEqual((r["kind"], r["made"], r["check"], r["done"]), ("karloapproved", int(1000 * NOW), "ok", 6), "the approval is back")
+        self.assertNotIn("prev", r, "the brought back row is a plain row")
+        self.t.resolve([], [{"url": KURL % 7, "conflict": False}])
+        self.assertEqual([r["kind"] for r in self.t.read()], ["karloapproved"], "nothing more to bring back")
+
+    def test_an_event_that_came_after_the_conflict_but_happened_before_it_is_kept_for_then(self):
+        self.t.add(self.job(7, "prconf", url=KURL % 7))
+        self.t.add(self.job(7, "karloapproved", made=int(time.time() * 1000) - 60000))  # waited in the queue
+        self.assertEqual([r["kind"] for r in self.t.read()], ["prconf"], "the conflict is still the last state")
+        self.t.resolve([], [], {KURL % 7})
+        self.assertEqual([r["kind"] for r in self.t.read()], [], "merged or closed: nothing comes back to a pull request that is over")
+        self.t.add(self.job(8, "prconf", url=KURL % 8))
+        self.t.add(self.job(8, "karlochanges", made=int(time.time() * 1000) - 60000))
+        self.t.resolve([], [{"url": KURL % 8, "conflict": False}])
+        self.assertEqual([r["kind"] for r in self.t.read()], ["karlochanges"])
+
+    def test_a_merged_or_closed_pull_request_keeps_the_trace_of_that_in_the_trail(self):
+        late = int(time.time() * 1000) - 60000
+        for kind in ("karlomerged", "karloclosed"):
+            self.t.seen_all()
+            self.t.add(self.job(7, "prconf", url=KURL % 7))  # the list was late: the conflict is added after the merge
+            self.t.add(self.job(7, kind, made=late))  # the merge itself comes in the next reading
+            self.t.resolve([], [], {KURL % 7})
+            self.assertEqual([(r["kind"], r["made"]) for r in self.t.read()], [(kind, late)], kind)
+        for kind in ("karloopen", "karloapproved", "karlochanges"):
+            self.t.seen_all()
+            self.t.add(self.job(7, "prconf", url=KURL % 7))
+            self.t.add(self.job(7, kind, made=late))
+            self.t.resolve([], [], {KURL % 7})
+            self.assertEqual(self.t.read(), [], kind)
+
+    def test_nothing_comes_back_that_he_removed(self):
+        self.t.add(self.job(7, "karloapproved", made=1000 * NOW))
+        self.t.add(self.job(7, "prconf", url=KURL % 7))
+        self.t.seen("karlocicko/horvind-admin#7")  # the x on the row
+        self.t.resolve([], [{"url": KURL % 7, "conflict": False}])
+        self.assertEqual(self.t.read(), [])
+        self.t.add(self.job(8, "karloapproved", made=1000 * NOW))
+        self.t.add(self.job(8, "prconf", url=KURL % 8))
+        self.t.seen("karlocicko/horvind-admin#8", "karloapproved", int(1000 * NOW))  # he looked at the approval itself
+        self.t.resolve([], [{"url": KURL % 8, "conflict": False}])
+        self.assertEqual(self.t.read(), [])
+
+    def test_only_the_last_event_before_the_conflict_is_kept(self):
+        self.t.add(self.job(7, "karloopen", made=1000 * NOW))
+        self.t.add(self.job(7, "karloapproved", made=1000 * NOW + 1000))
+        self.t.add(self.job(7, "prconf", url=KURL % 7))
+        self.t.add(self.job(7, "prconf", url=KURL % 7))  # the same conflict said again
+        self.t.resolve([], [{"url": KURL % 7, "conflict": False}])
+        self.assertEqual([r["kind"] for r in self.t.read()], ["karloapproved"])
+
+    def test_two_writers_at_once_lose_nothing(self):
+        import threading
+        errors = []
+
+        def write(first):
+            try:
+                t = n.Trail(self.path)
+                for i in range(first, first + 3):
+                    t.add(self.job(i))
+                    t.add(self.job(100 + i, "karlomerged"))
+                    t.seen("karlocicko/horvind-admin#%d" % (100 + i))
+            except Exception as e:  # noqa
+                errors.append(e)
+        threads = [threading.Thread(target=write, args=(1 + 3 * k,)) for k in range(5)]
+        [t.start() for t in threads]
+        [t.join() for t in threads]
+        self.assertEqual(errors, [])
+        self.assertEqual(sorted(r["number"] for r in n.Trail(self.path).read()), list(range(1, 16)))
+
+    def test_the_file_is_private_and_atomic(self):
+        self.t.add(self.job(1))
+        self.assertEqual(sorted(os.listdir(os.path.dirname(self.path))), ["trail.json", "trail.json.lock"])
+        with open(self.path) as f:
+            self.assertEqual(list(json.load(f)), ["rows"])
+
+    def test_the_tests_do_not_touch_the_real_cache(self):
+        self.assertFalse(self.path.startswith(os.path.expanduser("~/.cache")))
+
+
+class TrailCommands(unittest.TestCase):
+    """The lines of stdin as news.py gets them, and what its lines of output say."""
+
+    def start(self, d, gh="echo '{\"data\":{\"search\":{\"nodes\":[]}}}'\n"):
+        with open(os.path.join(d, "gh"), "w") as f:
+            f.write("#!/bin/sh\n" + gh)
+        os.chmod(os.path.join(d, "gh"), 0o755)
+        return subprocess.Popen([sys.executable, "-B", n.__file__], stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
+                                env=dict(os.environ, HOME=d, PATH=d + ":" + os.environ["PATH"]))
+
+    def line(self, p, wait=8):
+        import select
+        return json.loads(p.stdout.readline()) if select.select([p.stdout], [], [], wait)[0] else None
+
+    def until(self, p, ok, wait=10):
+        end = time.monotonic() + wait
+        while time.monotonic() < end:
+            got = self.line(p, 1)
+            if got is not None and ok(got):
+                return got
+        self.fail("očekivanog retka nema")
+
+    def say(self, p, text):
+        p.stdin.write(text.encode() + b"\n")
+        p.stdin.flush()
+
+    def stop(self, p):
+        p.stdin.close()
+        p.wait(5)
+        p.stdout.close()
+
+    def test_add_seen_all_read_and_a_restart(self):
+        job = lambda i, kind="karlomerged": json.dumps({"kind": kind, "url": KURL % i, "repo": "horvind-admin", "number": i, "title": "T", "text": "x"})
+        ids = lambda got: [r["id"] for r in got["trail"]]
+        with tempfile.TemporaryDirectory() as d:
+            p = self.start(d)
+            try:
+                self.assertEqual(self.line(p)["trail"], [])
+                self.say(p, "trail add " + job(1))
+                self.say(p, "trail add " + job(2, "karloapproved"))
+                self.say(p, "trail add {nije json")
+                self.say(p, "trail kvar")
+                got = self.until(p, lambda g: len(g["trail"]) == 2)
+                self.assertEqual([(r["id"], r["kind"]) for r in got["trail"]], [("karlocicko/horvind-admin#2", "karloapproved"), ("karlocicko/horvind-admin#1", "karlomerged")])
+                self.say(p, "trail seen karlocicko/horvind-admin#2")
+                self.assertEqual(ids(self.until(p, lambda g: len(g["trail"]) == 1)), ["karlocicko/horvind-admin#1"])
+            finally:
+                self.stop(p)
+            p = self.start(d)
+            try:
+                self.assertEqual(ids(self.line(p)), ["karlocicko/horvind-admin#1"], "preživi restart")
+                self.say(p, "trail read")
+                self.assertEqual(ids(self.until(p, lambda g: True)), ["karlocicko/horvind-admin#1"], "pročitaj javlja i kad se ništa nije promijenilo")
+                self.say(p, "trail all")
+                self.until(p, lambda g: g["trail"] == [])
+            finally:
+                self.stop(p)
+            with open(os.path.join(d, ".cache", "otok", "trail.json")) as f:
+                self.assertEqual(json.load(f)["rows"], [])
+
+    def test_seen_with_kind_and_time_takes_only_that_row_through_the_stdin(self):
+        job = lambda i, kind, made: json.dumps({"kind": kind, "url": KURL % i, "repo": "horvind-admin", "number": i, "title": "T", "text": "x", "made": made})
+        with tempfile.TemporaryDirectory() as d:
+            p = self.start(d)
+            try:
+                self.line(p)
+                self.say(p, "trail add " + job(1, "karlomerged", 5000))
+                self.say(p, "trail seen karlocicko/horvind-admin#1 karloapproved 5000")
+                self.say(p, "trail seen karlocicko/horvind-admin#1 karlomerged 4000")
+                self.say(p, "trail seen karlocicko/horvind-admin#1 karlomerged")
+                self.say(p, "trail seen karlocicko/horvind-admin#1 karlomerged x")
+                self.say(p, "trail read")
+                got = self.until(p, lambda g: g["trail"])
+                self.assertEqual([r["id"] for r in got["trail"]], ["karlocicko/horvind-admin#1"], "another event of the row: it stays")
+                self.say(p, "trail seen karlocicko/horvind-admin#1 karlomerged 5000")
+                self.until(p, lambda g: g["trail"] == [])
+            finally:
+                self.stop(p)
+
+    def test_a_card_for_karlo_comes_once_through_the_whole_loop_also_after_a_restart(self):
+        first = json.dumps(kanswer([knode(5)], avatar=""))
+        second = lambda: json.dumps(kanswer([knode(5), knode(6, created=time.time() + 5, updated=time.time() + 5)], avatar=""))  # made after the first reading (the time is cut to seconds)
+        karlo_events = lambda g: [e["job"] for e in g["events"] if e["job"]["kind"].startswith("karlo")]
+        with tempfile.TemporaryDirectory() as d:
+            switch = os.path.join(d, "second")
+            gh = ('case "$*" in *latestOpinionated*) if [ -s "%s" ]; then cat "%s"; else cat <<\'EOF\'\n%s\nEOF\nfi;;\n'
+                  '*) echo \'{"data":{"search":{"nodes":[]}}}\';; esac\n' % (switch, switch, first))
+            p = self.start(d, gh)
+            try:
+                self.assertEqual(karlo_events(self.line(p)), [], "prvo očitanje samo pamti")
+                with open(switch, "w") as f:
+                    f.write(second())
+                self.say(p, "poke new")
+                got = self.until(p, lambda g: karlo_events(g))
+                (job,) = karlo_events(got)
+                self.assertEqual((job["kind"], job["number"], job["avatar"]), ("karloopen", 6, ""))
+                self.say(p, "poke new")
+                while True:  # the next readings say the same
+                    extra = self.line(p, 3)
+                    if extra is None:
+                        break
+                    self.assertEqual(karlo_events(extra), [], "nikad dvaput")
+            finally:
+                self.stop(p)
+            p = self.start(d, gh)
+            try:
+                self.assertEqual(karlo_events(self.line(p)), [], "ni nakon restarta")
+                self.say(p, "poke new")
+                while True:
+                    extra = self.line(p, 3)
+                    if extra is None:
+                        break
+                    self.assertEqual(karlo_events(extra), [], "ni nakon restarta")
+            finally:
+                self.stop(p)
 
 
 if __name__ == "__main__":

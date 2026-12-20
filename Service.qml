@@ -31,8 +31,8 @@ Item {
   readonly property color micColor: light ? "#C25A00" : "#F0A35E"
   readonly property color camColor: light ? "#2F8A3C" : "#7FD18B"
   // A notification of the system: an ordinary one 8 s, an urgent one until it is closed (Damir, 14.12.2026.).
-  readonly property var holdMs: ({ start: 6000, pr: 7000, limit: 8000, note: 8000, alert: 10000, sum: 10000, list: 10000, live: 10000, all: 15000, urgent: 86400000 })
-  readonly property var rank: ({ start: 1, pr: 3, limit: 4, note: 4.5, alert: 5, sum: 5, list: 6, live: 6, all: 6, urgent: 7 })
+  readonly property var holdMs: ({ start: 6000, pr: 7000, limit: 8000, note: 8000, alert: 10000, sum: 10000, list: 10000, live: 10000, all: 15000, trail: 12000, urgent: 86400000 })
+  readonly property var rank: ({ start: 1, pr: 3, limit: 4, note: 4.5, alert: 5, sum: 5, list: 6, live: 6, all: 6, trail: 6, urgent: 7 })
 
   property var active: []
   property var wait: []       // needs Damir, until he clicks it or answers in Orca
@@ -505,6 +505,7 @@ Item {
     openKnown = Array.isArray(n.open)
     openPrs = (n.open || []).slice(0, 40)
     queue(n.events)
+    if (Array.isArray(n.trail)) setTrail(n.trail)
     limits = (n.limits || []).slice(0, 24)
     prs = (n.prs || []).slice(0, 20)
     mains = Array.isArray(n.main) ? n.main.filter(function(m) {
@@ -517,6 +518,144 @@ Item {
   // What the open list has to show. closeEmpty asks the function, not the property: a handler of `music` runs before the property is made anew.
   function listHeld() { return wait.length + busy.length + prs.length > 0 || (!!music && musicHeld) }
   readonly property bool hasList: listHeld()
+  // ---- the trail by the clock (1.79.0): the news that nobody looked at
+  //
+  // news.py keeps the trail (trail.json) and sends it with every reading; here it is only asked for and shown. The one rule that keeps
+  // an event from being lost: it is written to the trail the moment it arrives (queue), not when its card goes, and it leaves the trail
+  // only by a click on it, on its x, or on "Sve pogledano". A card that expires, is replaced, is covered by a list, by the lock, by
+  // fullscreen or by a recording, a card that waits (Ne ometaj) or is dropped as too old, and a restart of the bar all find it kept.
+  // What is on a card or about to be is not counted twice (trailRows).
+  readonly property var trailKinds: ["karloopen", "karlomerged", "karloapproved", "karlochanges", "karloclosed", "prconf", "mainok", "mainfail"]
+  property var trail: []  // as news.py sent it: [{ id, kind, number, repo, url, title, text, made, at, avatar, ... }], newest first
+  property var trailGone: ({})  // "id|kind|made" -> true: the row of that event taken away here, until news.py's own list no longer has it (its older line may still come)
+  property var unsentTrail: []  // lines for news.py that wait for it, in order (as unsentPrs)
+  readonly property int trailMost: 20
+  // "owner/repo#number", as news.py makes it: the job's own fields, else the address of the pull request; the owner always from the address
+  // (that of a pull request, or of a page of checks on github.com).
+  function trailId(j) {
+    if (!j) return ""
+    var u = String(j.url || "")
+    var o = /^https:\/\/github\.com\/([A-Za-z0-9-]+)\/([A-Za-z0-9._-]{1,60})(?:\/|$)/.exec(u)
+    var m = /^https:\/\/github\.com\/[^/\s]+\/[A-Za-z0-9._-]+\/pull\/([0-9]+)$/.exec(u)
+    var n = Number(j.number) > 0 ? Number(j.number) : m ? Number(m[1]) : 0
+    var r = /^[A-Za-z0-9._-]{1,60}$/.test(String(j.repo || "")) ? String(j.repo) : o ? o[2] : ""
+    return n > 0 && r !== "" && o ? o[1] + "/" + r + "#" + n : ""
+  }
+  function trailKind(j) { return !!j && trailKinds.indexOf(j.kind) >= 0 }
+  // One row is one event of one pull request: the pull request, what it is (kind) and when it happened (made).
+  function trailKey(id, kind, made) { return id + "|" + kind + "|" + (Number(made) > 0 ? Number(made) : 0) }
+  function rowKey(r) { return trailKey(r.id, r.kind, r.made) }
+  function setTrail(rows) {
+    var ids = {}, keep = {}
+    var good = rows.filter(function(r) { return !!r && typeof r === "object" && typeof r.id === "string" && trailKind(r) })
+    good.forEach(function(r) { ids[rowKey(r)] = true })
+    Object.keys(trailGone).forEach(function(k) { if (ids[k]) keep[k] = true })
+    trailGone = keep
+    trail = good.filter(function(r) { return !keep[rowKey(r)] }).slice(0, trailMost)
+  }
+  function trailSend(line) {
+    if (demo) return
+    unsentTrail = unsentTrail.concat([line]).slice(-200)
+    sendTrail()
+  }
+  function sendTrail() {
+    if (!news.running) return
+    unsentTrail.forEach(function(l) { news.write(l + "\n") })
+    unsentTrail = []
+  }
+  // Every event of a kind that the trail takes is written down as it comes (news.py keeps one row for a pull request, the newest state,
+  // and ignores an older event).
+  function trailAdd(events) {
+    (events || []).forEach(function(e) {
+      var j = e && e.job
+      if (!e || e.k !== "pr" || !trailKind(j)) return
+      var id = trailId(j)
+      if (id === "") return
+      var key = trailKey(id, j.kind, j.made)
+      if (trailGone[key]) { var g = Object.assign({}, trailGone); delete g[key]; trailGone = g }
+      trailSend("trail add " + JSON.stringify(j))
+    })
+  }
+  // He looked at that event (a click on its card, its row, or its line in the overview, the x of its row, "Sve pogledano"): the row goes
+  // from the trail, and so does the card that waits for it (Ne ometaj, the lock, a card in front), which he has seen in the row. Exactly that
+  // event: a newer one of the same pull request that was not shown to him stays (and news.py is told which event, so that it keeps it too).
+  function trailDrop(id, kind, made) {
+    var key = trailKey(id, kind, made)
+    var same = function(j) { return !!j && trailKind(j) && trailId(j) === id && trailKey(id, j.kind, j.made) === key }
+    var g = Object.assign({}, trailGone); g[key] = true; trailGone = g
+    trail = trail.filter(function(r) { return rowKey(r) !== key })
+    if (buffer.some(function(e) { return e.k === "pr" && same(e.job) })) buffer = buffer.filter(function(e) { return e.k !== "pr" || !same(e.job) })
+    if (pending.pr && pending.pr.jobs.some(same)) {
+      var p = Object.assign({}, pending), left = p.pr.jobs.filter(function(j) { return !same(j) })
+      if (left.length) p.pr = { jobs: left, at: p.pr.at }; else delete p.pr
+      pending = p
+    }
+    trailSend("trail seen " + id + " " + kind + " " + (Number(made) > 0 ? Number(made) : 0))
+  }
+  // He looked at that pull request. An event of the trail is that event; anything else (a line of the overview) is the pull request itself,
+  // and then the row he can see goes too, but not a row of a newer event that waits for its card.
+  function trailSeen(job) {
+    var id = trailId(job)
+    if (id === "") return
+    var own = trailKind(job)
+    if (own) trailDrop(id, job.kind, job.made)
+    var seen = !!shown && shown.k === "trail" ? trail : trailRows
+    var row = seen.find(function(r) { return r.id === id })
+    if (row && (!own || rowKey(row) !== trailKey(id, job.kind, job.made))) trailDrop(id, row.kind, row.made)
+    closeEmpty()
+  }
+  function trailAll() {
+    trail.slice().forEach(function(r) { trailDrop(r.id, r.kind, r.made) })
+    closeEmpty()
+  }
+  // The trail as the island shows it: without what is on a card now, or comes to one in a moment (not while Ne ometaj, the lock or
+  // fullscreen holds it back: then it is in the trail, which is what the picture is for).
+  readonly property var trailRows: {
+    var hidden = {}
+    var hide = function(j) { var id = trailId(j); if (id !== "" && trailKind(j)) hidden[id] = true }
+    if (shown && shown.k === "pr") shown.jobs.forEach(hide)
+    if (!quiet && !covered) {
+      buffer.forEach(function(e) { if (e.k === "pr") hide(e.job) })
+      if (pending.pr) pending.pr.jobs.forEach(hide)
+    }
+    return trail.filter(function(r) { return !hidden[r.id] })
+  }
+  // The card of the trail, opened and closed by a click on the picture by the clock.
+  function toggleTrail(screenName, there) {
+    if (shown && shown.k === "trail") { close(); return }
+    if (covered || calendar || typingKey !== "" || trailRows.length === 0) return
+    openFor("trail", screenName, there)
+  }
+  // A row of the trail: its pull request opens and the row goes, the card stays for the others; x only takes it away.
+  function trailOpen(row) {
+    if (!demo && prUrlOk(row)) Quickshell.execDetached(["xdg-open", row.url])
+    trailSeen(row)
+  }
+  // How long ago, in one unit: 12 min, 2 h, 3 d. `made` is when it happened; a conflict has only the time it was noted (`at`).
+  function trailAgo(row, now) {
+    var t = row.kind === "prconf" || !(row.made > 0) ? row.at : row.made
+    return duration(Math.max(0, now - (t > 0 ? t : now))).replace(/^(\d+ (?:h|d)) .*$/, "$1")
+  }
+  // The sign and color of an event of the trail (and of Karlo's card): the kind says both.
+  readonly property color prInk: light ? "#6D4AC8" : "#A78BFA"  // the sign of a pull request that was just made, and of a merged one
+  function kindTone(k) {
+    return k === "karlomerged" ? prInk
+      : ink(k === "karloopen" ? Qt.color("#58B8F5") : k === "karloapproved" || k === "mainok" ? Qt.color("#3FB950")
+        : k === "karlochanges" || k === "prconf" || k === "mainfail" ? Commons.Color.urgent : Qt.color("#9AA0A6"))
+  }
+  // A cross for what failed or was turned down (as on the card of a red main), a triangle only for a conflict.
+  function kindGlyph(k) {
+    return k === "karloopen" ? "\u{F04C2}" : k === "karlomerged" ? "\u{F062D}" : k === "karloapproved" || k === "mainok" ? "\u{F012C}"
+      : k === "prconf" ? "\u{F0026}" : "\u{F0156}"
+  }
+  // The one place that says which waiting pull-request news is too old for a card (1.79.0): a new pull request, a green main and a
+  // Karlo's event (by `made`, the time of what happened) that waited over an hour (Ne ometaj, the lock) is no news any more.
+  // A job without a time, a red main, a conflict and the rest are never too old here.
+  function tooOldForCard(j, now) {
+    var kind = String(j.kind || "")
+    if (kind !== "prnew" && kind !== "mainok" && kind.indexOf("karlo") !== 0) return false
+    return j.made > 0 && now - j.made >= 3600000
+  }
   // What a click may open: a pull request, or (the card of main) the page of the check that failed, which is only ever on github.com.
   function prUrlOk(job) {
     var u = String(job.url || "")
@@ -525,6 +664,7 @@ Item {
   }
   function openPr(job) {
     seenPr(job)
+    trailSeen(job)
     if (!demo && prUrlOk(job)) Quickshell.execDetached(["xdg-open", job.url])
     close()
   }
@@ -557,7 +697,7 @@ Item {
       }
     }
     stderr: SplitParser { onRead: function(line) { console.warn("damir.otok:", line) } }
-    onStarted: { root.sendSeenPrs(); root.sendLimitsMode(); if (root.locked) news.write("sleep\n") }
+    onStarted: { root.sendSeenPrs(); root.sendTrail(); root.sendLimitsMode(); if (root.locked) news.write("sleep\n") }
     onExited: { root.newsExited(); newsAgain.restart() }
   }
   Timer { id: newsAgain; interval: 30000; onTriggered: news.running = true }
@@ -733,9 +873,11 @@ Item {
   // Its last row is gone.
   function closeEmpty() {
     if (shown && (shown.k === "alert" ? !wait.length : shown.k === "live" ? !film.some : isNote ? !shown.jobs[0].notes.length
+        : shown.k === "trail" ? trail.length === 0
         : shown.k === "list" && !(looking ? listRows().length : listHeld()))) close()
   }
   function queue(events) {
+    trailAdd(events)
     // What Damir looks at just ended: its row says so, and that is enough.
     var seen = looking && lookJob ? (events || []).find(function(e) { return (e.k === "done" || e.job.kind === "prdone") && e.job.key === root.lookJob.key }) : null
     if (seen) { lookJob = seen.job; events = events.filter(function(e) { return e !== seen }) }
@@ -856,7 +998,7 @@ Item {
   function leaveHold() {
     var age = Date.now() - since
     if (looking) return age + 1500
-    if (shown.k === "all" || shown.k === "live") return age + 3000
+    if (shown.k === "all" || shown.k === "live" || shown.k === "trail") return age + 3000
     if (shown.k === "list") return Math.max(hold, age + 3000)
     return Math.max(hold, age + 1000)
   }
@@ -912,7 +1054,7 @@ Item {
     // A new pull request that waited over an hour (Ne ometaj, the lock) is no news any more; its result stays as it is.
     if (p.pr) {
       // The same for a green main (its result is from the merge, `made`); a red one waits, unless a newer green one of the same repository came.
-      var newer = p.pr.jobs.filter(function(j) { return (j.kind !== "prnew" && j.kind !== "mainok") || !(j.made > 0) || now - j.made < 3600000 })
+      var newer = p.pr.jobs.filter(function(j) { return !tooOldForCard(j, now) })
       var repoOf = function(j) { return String(j.key).replace(/^[a-z]+:/, "") }
       newer = newer.filter(function(j) { return j.kind !== "mainfail" || !newer.some(function(o) { return o.kind === "mainok" && repoOf(o) === repoOf(j) && o.made > j.made }) })
       // A conflict that was settled while the card waited (Ne ometaj, the lock), or whose pull request is gone from the list (merged, closed), is no news any more.
@@ -1486,7 +1628,7 @@ Item {
   // What a click on a row opens: its chat, window or pull request.
   function openJob(job) {
     if (job.kind === "need" || job.kind === "error") settle(job, true)
-    else if (/^(pr|main)/.test(String(job.kind || ""))) openPr(job)
+    else if (/^(pr|main|karlo)/.test(String(job.kind || ""))) openPr(job)
     else { go(job); close() }
   }
   function miniClicked(button, screenName, there) {
@@ -1495,7 +1637,7 @@ Item {
     else toggleList(screenName, there)
   }
   // Opened by Damir: a list, the overview, or what is before the clock.
-  readonly property var byHand: ["list", "all", "live"]
+  readonly property var byHand: ["list", "all", "live", "trail"]
   readonly property bool browsing: !!shown && byHand.indexOf(shown.k) >= 0
   // A right click there or on the clock: the overview, also when nobody works (Damir, 7.12.2026.).
   function toggleAll(screenName, there) {
@@ -1966,7 +2108,7 @@ Item {
       if (snapshot !== "") try { s = JSON.parse(snapshot) } catch (e) { return "nije JSON" }
       root.demo = snapshot !== ""
       root.demoMusic = s && s.music || null
-      if (root.demo) { film.take(Object.assign({}, film.none, s.live)); root.takeNews({ limits: s.limits, prs: s.prs, open: s.open }); root.take(s); return "ok" }
+      if (root.demo) { film.take(Object.assign({}, film.none, s.live)); root.takeNews({ limits: s.limits, prs: s.prs, open: s.open, trail: s.trail }); root.take(s); return "ok" }
       root.live = false; root.ended = null; calm.stop(); dropAnim.stop(); root.dropping = false; root.demoTools = null
       root.shown = null; root.pending = ({}); root.buffer = []; root.active = []; root.rawWait = []; root.applyWait()
       root.notesMissed = []; root.notes.history = root.notes.history.filter(function(n) { return !n.demo })

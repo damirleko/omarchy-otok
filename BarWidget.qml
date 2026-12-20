@@ -55,7 +55,7 @@ BarWidget {
 
   // Under the mouse it stands still.
   property var face: null
-  Binding { target: root; property: "face"; when: !!root.otok && !root.otok.opening && !root.otok.looking && !hit.hovered && !root.otok.startComing; value: root.otok ? root.otok.face : null; restoreMode: Binding.RestoreNone }
+  Binding { target: root; property: "face"; when: !!root.otok && !root.otok.opening && !root.otok.looking && !hit.hovered && !trailHit.hovered && !root.otok.startComing; value: root.otok ? root.otok.face : null; restoreMode: Binding.RestoreNone }
   // The rhythm of the music (1.77.0): while it plays and nobody works, asks or just ended, the cover of the song is left of the clock and
   // five dashes right of it. Whatever else there is to tell has the place, as before.
   readonly property var sound: otok ? otok.sound || null : null
@@ -112,7 +112,7 @@ BarWidget {
   onOtokChanged: join()
   Component.onCompleted: { if (joined !== otok) join(); look.restart(); registerHit() }
   Component.onDestruction: {
-    if (joined && (hit.hovered || leadHit.hovered || beforeHit.hovered || useHit.hovered)) joined.unlook()
+    if (joined && (hit.hovered || trailHit.hovered || leadHit.hovered || beforeHit.hovered || useHit.hovered)) joined.unlook()
     if (joined) joined.removeMini(root)
     moveBack()
     unregisterHit()
@@ -153,6 +153,10 @@ BarWidget {
     music: root.musicOn
     sound: root.sound
     blind: root.blindOn
+    trailCount: root.trailOn ? root.otok.trailRows.length : 0
+    trailAvatar: root.trailAvatar
+    trailTone: root.trailOn ? root.otok.kindTone(root.otok.trailRows[0].kind) : "transparent"
+    trailInk: root.otok ? root.otok.filledInk : "#0F1215"
     cut: pill.color
     opacity: root.room === 0 ? 0 : 1
     // Around the middle of the capsule, which is before this when it holds the clock.
@@ -237,6 +241,17 @@ BarWidget {
   // A source of the island's data does not answer (otok 1.67.0): the red dot at the end of the capsule, and under it, with the mouse on it, what and since when.
   readonly property bool blindOn: !!otok && otok.blind.length > 0
   readonly property real dotFrom: Math.max(0, tail.dotX - Style.space(4))  // the dot's place in the tail starts here, and goes to its end
+  // The trail: events that nobody looked at (not those on a card now); its picture is Karlo's when all are his.
+  readonly property bool trailOn: !!otok && otok.trailRows.length > 0
+  readonly property real trailFrom: Math.max(0, tail.trailFrom)  // its place in the tail starts here
+  readonly property real hitEnd: trailOn ? trailFrom : blindOn ? dotFrom : room  // what the rest of the capsule takes ends here
+  readonly property string trailAvatar: {
+    if (!trailOn) return ""
+    var rows = otok.trailRows
+    if (!rows.every(function(r) { return String(r.kind).indexOf("karlo") === 0 })) return ""
+    var r = rows.find(function(r) { return !!r.avatar })
+    return r ? r.avatar : ""
+  }
   readonly property bool onBlind: blindHit.hovered
   onOnBlindChanged: if (otok) otok.blindTip(screenName, onBlind, box())
   // Not for a mouse that only passes by.
@@ -264,8 +279,22 @@ BarWidget {
     id: hit
     pressable: root.room > 0
     x: root.gap + (root.withClock ? root.side : pill.x + root.side)
-    width: (root.withClock ? root.room : root.width - x) - (root.blindOn ? Math.max(0, root.room - root.dotFrom) : 0)
+    width: (root.withClock ? root.room : root.width - x) - Math.max(0, root.room - root.hitEnd)
     onPress: function(button) { root.clicked(button, hovered) }
+    onHover: root.hoverFace(hovered)
+  }
+  // The picture of the trail (1.79.0): a left click opens its card, and another closes it; the right click and the mouse passing are as on the
+  // rest of the capsule.
+  Spot {
+    id: trailHit
+    objectName: "trailHit"
+    pressable: root.trailOn && root.room > root.trailFrom
+    x: hit.x + root.trailFrom
+    width: root.trailOn ? Math.max(0, (root.blindOn ? root.dotFrom : root.room) - root.trailFrom) : 0
+    onPress: function(button) {
+      if (button === Qt.LeftButton && root.otok) { rest.stop(); root.bump(); root.otok.toggleTrail(root.screenName, hovered); root.face = root.otok.face }
+      else root.clicked(button, hovered)
+    }
     onHover: root.hoverFace(hovered)
   }
   // The dot does nothing on a click, like the sign of the microphone: no hand, and the right click opens the overview.
@@ -293,7 +322,7 @@ BarWidget {
     onClicked: { root.bump(); root.otok.miniClicked(Qt.RightButton, root.screenName, false) }
   }
   property var clickBar: null
-  readonly property var spots: [hit, leadHit, beforeHit]
+  readonly property var spots: [hit, leadHit, beforeHit, trailHit]
   function unregisterHit() { if (clickBar && clickBar.unregisterClickTarget) spots.forEach(function(s) { clickBar.unregisterClickTarget(s) }) }
   function registerHit() {
     unregisterHit()
