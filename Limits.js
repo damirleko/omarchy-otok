@@ -34,3 +34,13 @@ function nearest(limits, left) {
   limits.forEach(function(l) { if (best === null || nearer(l, best, left)) best = l })
   return best
 }
+
+// The account of a limit card as a sign (1.80.1): Claude's (and its plan, "Max", "Pro", as the rest), Gemini's and Google's, which have no
+// word beside it. null for any other name: that stays a word.
+function accountMark(name) {
+  var n = String(name || "").trim()
+  if (n === "Claude" || n.indexOf("Claude ") === 0) return { glyph: "\u273B", kind: "claude", color: "#D97757", rest: n.slice(6).trim() }
+  if (n === "Gemini") return { glyph: "\u2726", kind: "gemini", color: "#4E82EE", rest: "" }
+  if (n === "Google") return { glyph: "G", kind: "google", color: "#4285F4", rest: "" }
+  return null
+}

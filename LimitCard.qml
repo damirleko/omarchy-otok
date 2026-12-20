@@ -38,6 +38,10 @@ Rectangle {
   readonly property int fableShown: fableLimit ? otok.limitShown(fableLimit) : 0
   // The limits of the big card that have no bar of their own (a second weekly one); they are told in its bubble.
   readonly property var extraLimits: limits.filter(function(l) { return l.group !== "Claude Fable" && !sameLimit(l, meterLimits) })
+  // The name of the account as a sign (1.80.1): Claude's, Gemini's or Google's; "Max" and "Pro" stay beside Claude's. The name, now not
+  // written, leads the bubble of a small card (the big card's bubble has it in `info`).
+  readonly property var mark: L.accountMark(String(group.name || ""))
+  readonly property string shownTip: !big && mark && tipText !== "" ? String(group.name) + "\n" + tipText : tipText
   readonly property string tipText: {
     if (!big) return limits.slice().sort(function(a, b) { return order(a) - order(b) }).map(line).join("\n")
     return [String(group.info || "")].concat(extraLimits.map(line)).filter(function(t) { return t !== "" }).join("\n")
@@ -100,7 +104,7 @@ Rectangle {
       var left = parent.mapToItem(card.within, mid, 0).x
       return mid + Math.max(-left, Math.min(0, card.within.width - (left + width)))
     }
-    text: card.tipText
+    text: card.shownTip
   }
   // The bubble of a bar is its own while the mouse is on it, so the two never stand over each other.
   function meterAim() { return big && meters.hovered }
@@ -115,15 +119,24 @@ Rectangle {
       width: Style.space(7); height: width; radius: width / 2
       color: card.muted ? card.otok.dim(0.55) : Commons.Color.accent
     }
+    AccountMark {
+      id: bigMark
+      objectName: "cardMark"
+      visible: !!card.mark
+      anchors { left: parent.left; leftMargin: Style.space(13); verticalCenter: nameText.verticalCenter }
+      kind: card.mark ? card.mark.kind : ""
+      tone: card.mark ? card.mark.color : "transparent"
+      opacity: card.muted ? 0.55 : 1
+    }
     Plain {
       id: nameText
       objectName: "cardName"
-      x: Style.space(13)
+      x: Style.space(13) + (bigMark.visible ? bigMark.width + Style.space(6) : 0)
       width: Math.min(implicitWidth, parent.width - x - (fableText.visible ? fableText.implicitWidth + Style.space(8) : 0) - (pauseText.visible ? pauseText.implicitWidth + Style.space(6) : 0))
       font.pixelSize: Style.font.body
       font.bold: true
       color: card.muted ? card.otok.dim(0.65) : Commons.Color.popups.text
-      text: card.big ? String(card.group.name || "") : ""
+      text: card.big ? (card.mark ? card.mark.rest : String(card.group.name || "")) : ""
     }
     Plain {
       id: pauseText
@@ -312,12 +325,21 @@ Rectangle {
         size: Style.space(28)
         onScreen: card.onScreen
       }
+      AccountMark {
+        id: miniMark
+        objectName: "miniMark"
+        visible: !!card.mark
+        anchors { left: ring.right; leftMargin: Style.space(9); verticalCenter: parent.verticalCenter }
+        kind: card.mark ? card.mark.kind : ""
+        tone: card.mark ? card.mark.color : "transparent"
+        opacity: card.muted ? 0.55 : 1
+      }
       Plain {
         objectName: "miniName"
-        anchors { left: ring.right; leftMargin: Style.space(9); right: miniTime.left; rightMargin: Style.space(8); verticalCenter: parent.verticalCenter }
+        anchors { left: miniMark.visible ? miniMark.right : ring.right; leftMargin: miniMark.visible ? Style.space(6) : Style.space(9); right: miniTime.left; rightMargin: Style.space(8); verticalCenter: parent.verticalCenter }
         font.pixelSize: Style.font.body
         color: card.muted ? card.otok.dim(0.65) : Commons.Color.popups.text
-        text: String(card.group.name || "")
+        text: card.mark ? card.mark.rest : String(card.group.name || "")
       }
       Plain {
         id: miniTime

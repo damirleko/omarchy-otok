@@ -629,7 +629,7 @@ Item {
       compare(c[1].y, c[0].y + h5 + 6, "+N je prvi ispod agenata")
       compare(c[4].y, c[3].y + h5 + 6, "stanka stoji među karticama s razmakom 6")
       compare(c[5].y, c[4].y + 16 + 6)
-      compare(findByName(c[4], "pauseText").text, "6 h mirno")
+      compare(findByName(c[4], "pauseText").text, "\u{F0594} 6h", "mjesec i sati")
       compare(findByName(c[1], "moreText").text, "+3")
       gone(s)
     }

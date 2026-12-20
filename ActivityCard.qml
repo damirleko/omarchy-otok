@@ -89,10 +89,10 @@ ClippingRectangle {
       tip: tipTitle(player.trackTitle || "") + "\n" + [player.trackArtist, player.identity].filter(Boolean).join(" · ")
         + (song.timed ? "\n" + song.clock(song.position) + " / " + song.clock(song.length) : "") + (player.isPlaying !== true ? " · pauzirano" : "") })
     : act.kind === "agent" ? ({
-      title: job.name || "", datum: job.text || "", art: "", who: pictureOf(job), avatar: job.avatar || "", worker: job.worker === true,
+      title: job.text || job.name || "", datum: "", art: "", who: pictureOf(job), avatar: job.avatar || "", worker: job.worker === true,
       icon: view.doneIcon(job), track: -1, paused: false, busy: true, long: otok.now - job.since > otok.longMs, hue: Commons.Color.accent, job: job,
       doing: D.signOf(job), steps: D.stepsOf(job), agents: D.agentsOf(job), load: D.loadOf(job), badge: view.otok.appBadge(job),
-      tip: [D.stepTip(D.stepsOf(job)), D.loadTip(D.loadOf(job), otok.percent), otok.duration(Math.max(0, otok.now - job.since)), job.said].filter(Boolean).join(" · ") })
+      tip: [job.text ? job.name : "", D.stepTip(D.stepsOf(job)), D.loadTip(D.loadOf(job), otok.percent), otok.duration(Math.max(0, otok.now - job.since)), job.said].filter(Boolean).join(" · ") })
     : act.kind === "main" ? ({
       title: "#" + merge.number + " u mainu", datum: "provjere", art: "", who: "", track: mergeDone / Math.max(1, mergeTotal), paused: false, busy: false, long: false,
       hue: purple, count: mergeDone + "/" + mergeTotal, merge: merge,

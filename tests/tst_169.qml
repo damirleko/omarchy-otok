@@ -164,7 +164,7 @@ Item {
       out = T.withPauses([at("a", 0), at("b", 3)])
       compare(ids(out), ["a", "pause:b", "b"])
       compare(out[1].kind, "pause")
-      compare(out[1].text, "3 h mirno")
+      compare(out[1].text, "3h")
     }
 
     function test_pause_is_measured_between_the_events_not_to_now() {
@@ -174,10 +174,10 @@ Item {
     }
 
     function test_pause_words_are_rounded_to_hours() {
-      compare(T.hoursText(10 * h), "10 h mirno")
-      compare(T.hoursText(10.4 * h), "10 h mirno")
-      compare(T.hoursText(10.6 * h), "11 h mirno")
-      compare(T.hoursText(3 * h), "3 h mirno")
+      compare(T.hoursText(10 * h), "10h")
+      compare(T.hoursText(10.4 * h), "10h")
+      compare(T.hoursText(10.6 * h), "11h")
+      compare(T.hoursText(3 * h), "3h")
     }
 
     function test_build_has_agents_first_then_events_and_no_pause_after_the_agents() {
@@ -280,7 +280,7 @@ Item {
       wait(20)
       compare(kinds(view), ["doneJob", "doneJob", "tlPause", "doneJob", "doneJob"])
       var pause = findByName(view, "tlPause")
-      compare(pause.modelData.text, "7 h mirno")
+      compare(pause.modelData.text, "7h")
       var job = findByName(view, "doneJob")
       verify(pause.height < job.height, "niži redak")
       var list = findByName(view, "timelineList")

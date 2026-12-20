@@ -1,5 +1,6 @@
 import QtQuick
 import QtQuick.Shapes
+import Quickshell
 import Quickshell.Widgets
 import qs.Commons
 import qs.Commons as Commons
@@ -656,6 +657,14 @@ Item {
     Behavior on pct { enabled: !ring.spin && !Style.reduceMotion; NumberAnimation { duration: 350; easing.type: Easing.OutCubic } }
     NumberAnimation on rotation { running: ring.spin && !Style.reduceMotion && view.live; from: 0; to: 360; duration: 1100; loops: Animation.Infinite }
   }
+  // Karlo's picture: the trail's (news.py caches it) or, when the trail has none, the standing cache file; "" while neither loads, so that
+  // his name stays. The two probes are never shown.
+  property string avatarCache: Quickshell.env("HOME") + "/.cache/otok/avatar-karlocicko.png"
+  readonly property string trailAvatar: { var r = (otok.trail || []).find(function(t) { return !!t.avatar }); return r ? String(r.avatar) : "" }
+  readonly property string karloAvatar: trailProbe.status === Image.Ready ? trailAvatar : cacheProbe.status === Image.Ready ? avatarCache : ""
+  Image { id: trailProbe; visible: false; cache: false; width: 1; height: 1; sourceSize: Qt.size(1, 1); source: view.trailAvatar.charAt(0) === "/" ? "file://" + view.trailAvatar : "" }
+  Image { id: cacheProbe; visible: false; cache: false; width: 1; height: 1; sourceSize: Qt.size(1, 1); source: view.avatarCache.charAt(0) === "/" ? "file://" + view.avatarCache : "" }
+  Timer { interval: 30000; repeat: true; running: view.live && cacheProbe.status === Image.Error; onTriggered: { var u = cacheProbe.source; cacheProbe.source = ""; cacheProbe.source = u } }  // the file may come after the island opened
   function plural(n, one, few, many) { return n % 10 === 1 && n % 100 !== 11 ? one : n % 10 >= 2 && n % 10 <= 4 && (n % 100 < 12 || n % 100 > 14) ? few : many }
   // One open PR as a card (1.75.0). Small in the view of cards (the number and the repository or author under the title) and, wide,
   // in the view of small ones (one line: the title, the tag, the number); the big one (the number, the tag, the title in up to four
@@ -682,13 +691,16 @@ Item {
     readonly property bool red: kind === "prfail" && !author && !view.seenHere[modelData.url]  // Damir's own, failing, not seen yet
     readonly property string checks: ({ prfail: "Provjere su pale", prwait: "Provjere traju", prdone: "Provjere su prošle", prmerged: "Spojen" })[kind] || "bez provjera"
     readonly property string sign: ({ merged: "\u{F062D}", draft: "\u{F4DD}", fail: "\u{F015A}", wait: "\u{F0150}", conf: "\u{F0026}", comm: "\u{F0188}", ok: "\u{F05E1}" })[mark] || "\u{F09DE}"
-    readonly property string word: mark === "merged" ? "spojeno" : author ? "" : mark === "conf" ? "sukob"
+    // The conflict has no word (1.80.1): its sign says it, and the bubble has "sukob s mainom".
+    readonly property string word: mark === "merged" ? "spojeno" : author ? ""
       : mark === "comm" ? comments + " " + view.plural(comments, "komentar", "komentara", "komentara") : mark === "wait" && total > 1 ? done + " / " + total : ""
     readonly property color signInk: mark === "merged" ? view.signInk.prs : red ? view.otok.ink(Commons.Color.urgent)
       : mark === "conf" && !author ? view.otok.ink(Commons.Color.urgent) : mark === "comm" ? view.otok.ink(Commons.Color.warning)
       : ring || mark === "ok" ? view.otok.ink(Commons.Color.accent) : view.soft
+    // Karlo's round picture in place of his name (1.80.1); without a picture (none cached yet) his name stays.
+    readonly property string face: ["karlo", "karlocicko"].indexOf(author.toLowerCase()) >= 0 ? view.karloAvatar : ""
     readonly property string stateText: {
-      var s = (author ? view.prRepo(modelData) + " \u00B7 " : "") + (modelData.draft === true ? "nacrt \u00B7 " : "") + checks.toLowerCase()
+      var s = (face ? author + " \u00B7 " : "") + (author ? view.prRepo(modelData) + " \u00B7 " : "") + (modelData.draft === true ? "nacrt \u00B7 " : "") + checks.toLowerCase()
       return author ? s : s.charAt(0).toUpperCase() + s.slice(1)
     }
     // What the bubble adds to it: the conflict, the comments not settled (Damir's own), how far the checks are.
@@ -814,7 +826,7 @@ Item {
       id: tagBox
       objectName: "prTagBox"
       visible: pc.big || pc.wide
-      width: Math.min(tagLabel.implicitWidth + Style.space(8), Style.space(96))
+      width: pc.face !== "" && !(pc.wide && pc.word !== "") ? Style.space(22) : Math.min(tagLabel.implicitWidth + Style.space(8), Style.space(96))
       height: Style.space(16)
       x: pc.big ? pc.width - Style.space(12) - width : numberText.x - Style.space(8) - width
       y: pc.big ? Style.space(11) + (Style.space(19) * 1.3 - height) / 2 : (pc.height - height) / 2
@@ -826,7 +838,15 @@ Item {
         font.pixelSize: Style.font.caption
         font.bold: pc.wide && pc.word !== ""
         color: pc.wide && pc.word !== "" ? pc.signInk : view.soft
-        text: pc.wide && pc.word !== "" ? pc.word : pc.tag
+        text: pc.wide && pc.word !== "" ? pc.word : pc.face !== "" ? "" : pc.tag
+      }
+      KarloFace {
+        objectName: "prTagFace"
+        visible: pc.face !== "" && !(pc.wide && pc.word !== "")
+        anchors.centerIn: parent
+        size: Style.space(14)
+        badge: false
+        job: ({ avatar: pc.face })
       }
     }
     Plain {
@@ -844,22 +864,34 @@ Item {
     }
     Plain {  // under the title of a small card: the number and the tag (or the word, where there is one)
       id: underText
+      objectName: "prUnder"
       visible: !pc.big && !pc.wide
       x: pc.titleX
       y: titleText.y + titleText.height
       width: pc.titleW
       font.pixelSize: Style.font.caption
       color: view.soft
-      text: pc.number + " \u00B7 " + (pc.word !== "" ? "" : pc.tag)
+      text: pc.face !== "" || pc.mark === "conf" && pc.word === "" && !pc.author ? pc.number : pc.number + " \u00B7 " + (pc.word !== "" ? "" : pc.tag)
     }
-    TextMetrics { id: underHead; font: underText.font; text: pc.number + " \u00B7 " }  // where the word begins
+    TextMetrics { id: underHead; font: underText.font; text: pc.number + (pc.face !== "" ? " " : " \u00B7 ") }  // where the word or the picture begins
+    KarloFace {
+      id: smallFace
+      objectName: "prFace"
+      visible: !pc.big && !pc.wide && pc.face !== ""
+      x: underText.x + underHead.advanceWidth
+      y: underText.y + (underText.height - height) / 2
+      size: Style.space(14)
+      badge: false
+      job: ({ avatar: pc.face })
+    }
     Plain {
       id: smallWord
       objectName: "prWordSmall"
       visible: !pc.big && !pc.wide && pc.word !== ""
-      x: underText.x + underHead.advanceWidth
+      readonly property real beside: pc.face !== "" ? smallFace.width + Style.space(5) : 0  // the picture, when there is one, stands before the word
+      x: underText.x + underHead.advanceWidth + beside
       y: underText.y
-      width: Math.max(0, pc.titleW - underHead.advanceWidth)
+      width: Math.max(0, pc.titleW - underHead.advanceWidth - beside)
       font.pixelSize: Style.font.caption
       font.bold: true
       color: pc.signInk
@@ -1110,6 +1142,7 @@ Item {
     readonly property var job: kind === "job" ? view.jobById(item.id) : null
     readonly property var group: kind === "note" ? view.groupById(item.id) : null
     readonly property var newest: group ? group.notes[0] : null
+    readonly property bool asked: !!newest && N.askedTitle(newest.summary) !== ""  // "Claude is waiting for you": the title of the conversation says it, with a sign
     readonly property var steps: job ? (job.steps || [job]) : []
     readonly property bool many: steps.length > 1
     readonly property bool open: many && view.jobOpen === item.id
@@ -1126,7 +1159,7 @@ Item {
       if (job) return view.doneTipText(job)
       if (!newest) return ""
       var body = String(newest.body || "").replace(/\s+/g, " ")
-      return [body, group.notes.length > 1 ? N.notices(group.notes.length) : ""].filter(Boolean).join(" \u00B7 ") || newest.app || ""
+      return [asked ? newest.summary : "", body, group.notes.length > 1 ? N.notices(group.notes.length) : ""].filter(Boolean).join(" \u00B7 ") || newest.app || ""
     }
     readonly property string picture: work ? (work.avatar ? Qt.resolvedUrl("assets/" + work.avatar + ".png") : view.doneIcon(work)) : job ? view.doneIcon(job) : group ? group.icon || "" : ""
     readonly property string corner: work ? view.otok.appBadge(work) : job ? view.otok.appBadge(job) : ""
@@ -1140,7 +1173,8 @@ Item {
     readonly property real imgX: wide ? Style.space(30) : big ? Style.space(12) : Style.space(10)
     readonly property real titleX: tall ? Style.space(12) : imgX + Style.space(31)
     readonly property real countRoom: many ? countBox.width + Style.space(8) : 0
-    readonly property real clockRoom: wide ? Math.max(clockText.implicitWidth, kind === "note" ? Style.space(24) : 0) : 0
+    readonly property real askRoom: wide && asked ? askMark.width + Style.space(6) : 0  // the sign of a waiting question stands left of the clock
+    readonly property real clockRoom: wide ? Math.max(clockText.implicitWidth, kind === "note" ? Style.space(24) : 0) + askRoom : 0
     // The room of the words with nothing else shown on the mouse (this decides whether the bubble needs the whole title) and with the
     // cross of a group (a small card of the column gives it the room only while the mouse is on it).
     readonly property real titleFull: tall ? width - Style.space(24) : wide ? width - titleX - Style.space(11) - clockRoom - Style.space(8) - countRoom : width - titleX - Style.space(11) - countRoom
@@ -1251,6 +1285,17 @@ Item {
       x: dc.tall ? sign.x + sign.width + Style.space(7) : dc.wide ? dc.width - Style.space(11) - implicitWidth : sign.x + sign.width + Style.space(6)
       y: dc.tall ? dc.height - Style.space(12) - implicitHeight : dc.wide ? (dc.headH - implicitHeight) / 2 : titleText.y + titleText.height
     }
+    // A question that waits (1.80.1): an orange sign of it after the time, in place of the words "Claude is waiting for you".
+    Rectangle {
+      id: askMark
+      objectName: "askMark"
+      visible: dc.asked
+      width: Style.space(12); height: width; radius: width / 2
+      x: dc.wide ? dc.width - Style.space(11) - (dc.clockRoom - dc.askRoom) - Style.space(6) - width : clockText.x + clockText.implicitWidth + Style.space(6)
+      y: clockText.y + (clockText.implicitHeight - height) / 2
+      color: dc.ink  // the same as the dot beside the time
+      Plain { anchors.centerIn: parent; elide: Text.ElideNone; font.pixelSize: Style.space(9); font.bold: true; color: view.otok.filledInk; text: "?" }
+    }
     // The count of the steps of a job.
     Rectangle {
       id: countBox
@@ -1318,7 +1363,7 @@ Item {
       width: parent.width; height: dc.baseHeight
       Rectangle { x: 0; width: Math.max(0, pauseText.x - Style.space(8)); height: 1; anchors.verticalCenter: parent.verticalCenter; color: Util.alpha(Commons.Color.popups.text, 0.12) }
       Rectangle { x: pauseText.x + pauseText.width + Style.space(8); width: Math.max(0, parent.width - x); height: 1; anchors.verticalCenter: parent.verticalCenter; color: Util.alpha(Commons.Color.popups.text, 0.12) }
-      Plain { id: pauseText; objectName: "pauseText"; anchors.verticalCenter: parent.verticalCenter; x: (parent.width - implicitWidth) / 2; elide: Text.ElideNone; font.pixelSize: Style.font.caption; color: view.soft; text: dc.item.text || "" }
+      Plain { id: pauseText; objectName: "pauseText"; anchors.verticalCenter: parent.verticalCenter; x: (parent.width - implicitWidth) / 2; elide: Text.ElideNone; font.pixelSize: Style.font.caption; color: view.soft; text: dc.item.text ? "\u{F0594} " + dc.item.text : "" }
     }
     Plain {
       objectName: "moreText"
@@ -1758,7 +1803,7 @@ Item {
           TextInput {
             id: jotInput
             objectName: "jotInput"
-            anchors { fill: parent; leftMargin: Style.space(12); rightMargin: Style.space(12) }
+            anchors { fill: parent; leftMargin: Style.space(12); rightMargin: Style.space(32) }
             verticalAlignment: TextInput.AlignVCenter
             font.family: Style.font.family
             font.pixelSize: Style.font.bodySmall
@@ -1778,14 +1823,19 @@ Item {
             Keys.onEnterPressed: view.keep(text)
             // Esc gives up the words first; in an empty field it closes the island.
             Keys.onEscapePressed: view.otok.leaveField(text)
-            Plain {
-              anchors.verticalCenter: parent.verticalCenter
-              visible: jotInput.text === ""
-              font.pixelSize: Style.font.bodySmall
-              color: view.soft
-              text: "Ideja ili zadatak, Enter sprema"
-            }
           }
+          // No instruction (1.80.1): the sign of Enter on the right; "Ideja ili zadatak, Enter sprema" is in the bubble on the mouse.
+          Plain {
+            objectName: "jotEnter"
+            anchors { right: parent.right; rightMargin: Style.space(12); verticalCenter: parent.verticalCenter }
+            elide: Text.ElideNone
+            font.pixelSize: Style.font.body
+            color: view.soft
+            text: "\u21B5"
+          }
+          HoverHandler { id: jotAim }
+          readonly property bool hovered: jotAim.hovered && !jotInput.mine
+          onHoveredChanged: view.tipHover(jotField, "Ideja ili zadatak, Enter sprema")
           MouseArea { anchors.fill: parent; visible: !jotInput.mine; cursorShape: Qt.IBeamCursor; onClicked: view.otok.startJot() }
         }
       }
@@ -1891,7 +1941,7 @@ Item {
       return (w.avatar || w.worker) && w.name && w.text ? w.name + ": " + w.text : w.text || w.name || ""
     }
     if (it.kind === "job") { var j = jobById(it.id); return j ? j.text || j.name || "" : "" }
-    if (it.kind === "note") { var g = groupById(it.id), n = g ? g.notes[0] : null; return n ? n.summary || n.app || "Obavijest" : "" }
+    if (it.kind === "note") { var g = groupById(it.id), n = g ? g.notes[0] : null; return n ? N.askedTitle(n.summary) || n.summary || n.app || "Obavijest" : "" }
     return ""
   }
   function agentRow(id) { return works.find(function(r) { return r.id === id }) || null }
