@@ -100,7 +100,7 @@ Item {
   // there when it opens. fxUrl is the card it is for; with Style.reduceMotion nothing moves, the new state is simply there.
   property bool warm: false
   Timer { id: warming; interval: 700; onTriggered: view.warm = true }
-  onLiveChanged: { listPick = false; warm = false; if (live) warming.restart(); else warming.stop() }
+  onLiveChanged: { listPick = false; pickKey = ""; warm = false; if (live) warming.restart(); else warming.stop() }
   property string fxUrl: ""
   property real fxHot: 0  // the card turns red, then calms (0 to 1 and back)
   property real fxShake: 1  // the triangle shakes while this goes 0 to 1
@@ -1091,15 +1091,156 @@ Item {
       }
     }
   }
+  // The strip of choices (1.82.0): a click on the state or the importance of a task opens it at the sign, the current choice marked, its name in the bubble on the mouse; the same click
+  // or the mouse going away closes it without a change. One strip at a time (`pickKey`). While the answer of Linear is awaited the sign pulses.
+  property string pickKey: ""
+  component PickSign: Item {
+    id: ps
+    required property var task
+    required property var host  // the card or the row: the strip stays inside it
+    property string field: "state"
+    property var lv: ({})
+    property real size: Style.space(16)
+    property bool alignRight: false  // the strip grows to the left
+    property bool above: false  // the strip stands over the sign, not beside it (the big card: beside it, it would cover the round button)
+    property alias mouseArea: signMouse
+    readonly property string key: String(task.id || "") + "|" + field
+    readonly property bool opened: view.pickKey === key && visible  // a card has the sign of its state twice (big and small), only the shown one opens
+    readonly property bool pending: field === "state" ? !!lv.stateWait : !!lv.prioWait
+    readonly property string stateType: String(lv.state || "")
+    readonly property int level: Math.max(0, Math.min(4, Math.floor(Number(lv.priority) || 0)))
+    readonly property var choices: view.otok.linearChoices ? view.otok.linearChoices(task, field) : []
+    readonly property var current: field === "state" ? lv.stateId : level
+    property real pulse: 1
+    width: size; height: size
+    z: opened ? 20 : 0  // over the round button and the signs beside it
+    SequentialAnimation on pulse {
+      running: ps.pending && !Style.reduceMotion
+      loops: Animation.Infinite
+      NumberAnimation { to: 0.35; duration: Style.duration(450); easing.type: Easing.InOutSine }
+      NumberAnimation { to: 1; duration: Style.duration(450); easing.type: Easing.InOutSine }
+    }
+    onPendingChanged: if (!pending) pulse = 1
+    LinearSign {
+      kind: ps.field === "state" ? "state" : "prio"
+      level: ps.level
+      stateType: ps.stateType
+      size: ps.size
+      opacity: ps.pending ? ps.pulse : 1
+    }
+    MouseArea {
+      id: signMouse
+      anchors { fill: parent; margins: -Style.space(3) }
+      hoverEnabled: true
+      cursorShape: ps.choices.length > 0 && !!view.otok.linearSet ? Qt.PointingHandCursor : Qt.ArrowCursor
+      onClicked: if (ps.choices.length > 0 && !!view.otok.linearSet) view.pickKey = ps.opened ? "" : ps.key  // never the task under it: without choices nothing happens
+    }
+    Timer {
+      interval: 280
+      running: ps.opened && !signMouse.containsMouse && !stripHover.hovered
+      onTriggered: if (ps.opened) view.pickKey = ""
+    }
+    onOpenedChanged: if (opened) place()
+    function place() {
+      var at = ps.mapToItem(host, 0, 0)
+      var x = alignRight ? at.x - strip.width - Style.space(4) : at.x + ps.width + Style.space(4)  // beside the sign, which stays under the mouse to close it
+      var y = 0
+      if (above) { x = at.x; y = at.y - strip.height - Style.space(4) }
+      else y = at.y + (ps.height - strip.height) / 2
+      strip.x = Math.max(Style.space(2), Math.min(host.width - strip.width - Style.space(2), x)) - at.x
+      strip.y = Math.max(Style.space(1), Math.min(host.height - strip.height - Style.space(1), y)) - at.y
+    }
+    Rectangle {
+      id: strip
+      objectName: "pickStrip"
+      visible: ps.opened
+      z: 50
+      readonly property real cell: Math.min(Style.space(26), host.height - Style.space(4))
+      width: row.width + Style.space(6); height: cell + Style.space(2)
+      onWidthChanged: if (ps.opened) ps.place()  // the choices come after it opens
+      radius: height / 2
+      color: Qt.rgba(Commons.Color.popups.background.r, Commons.Color.popups.background.g, Commons.Color.popups.background.b, 1)
+      border { width: 1; color: Commons.Color.popups.border }
+      HoverHandler { id: stripHover }
+      MouseArea { anchors.fill: parent }  // the room between the choices is not the task under it
+      Row {
+        id: row
+        anchors.centerIn: parent
+        Repeater {
+          model: ps.opened ? ps.choices : []
+          Item {
+            id: ch
+            required property var modelData
+            objectName: "pickChoice"
+            readonly property var value: modelData.value
+            readonly property bool current: modelData.value === ps.current
+            readonly property bool hovered: chMouse.containsMouse
+            width: strip.cell; height: strip.cell
+            onHoveredChanged: view.tipHover(ch, modelData.name)
+            Component.onDestruction: view.tipOff(ch)
+            Rectangle {
+              anchors.fill: parent
+              radius: width / 2
+              color: Util.alpha(Commons.Color.popups.text, chMouse.containsMouse ? 0.16 : ch.current ? 0.10 : 0)
+              border.width: ch.current ? 1 : 0
+              border.color: Util.alpha(Commons.Color.popups.text, 0.55)
+            }
+            LinearSign {
+              anchors.centerIn: parent
+              kind: ps.field === "state" ? "state" : "prio"
+              level: ps.field === "priority" ? ch.modelData.value : 0
+              stateType: ch.modelData.type
+              size: strip.cell * 0.62
+            }
+            MouseArea {
+              id: chMouse
+              anchors.fill: parent
+              hoverEnabled: true
+              cursorShape: Qt.PointingHandCursor
+              onClicked: { view.otok.linearSet(ps.task, ps.field, ch.modelData.value); view.tipOff(ch); view.pickKey = "" }  // the strip goes with the last of it
+            }
+          }
+        }
+      }
+    }
+  }
+  // "Vrati" (1.82.0): the arrow that stays for 6 s after a change that went through.
+  component UndoButton: Rectangle {
+    id: ub
+    property var task: null
+    property string field: ""
+    property real size: Style.space(17)
+    property alias mouseArea: ubMouse
+    readonly property bool hovered: ubMouse.containsMouse
+    objectName: "linearUndo"
+    width: size; height: size; radius: size / 2
+    color: ubMouse.containsMouse ? Util.alpha(Commons.Color.popups.text, 0.28) : Util.alpha(Commons.Color.popups.text, 0.14)
+    Accessible.role: Accessible.Button
+    Accessible.name: "Vrati"
+    Accessible.onPressAction: view.otok.linearUndo(ub.task, ub.field)
+    onHoveredChanged: view.tipHover(ub, "Vrati")
+    Component.onDestruction: view.tipOff(ub)
+    Plain { anchors.centerIn: parent; elide: Text.ElideNone; font.pixelSize: ub.size * 0.7; color: Commons.Color.popups.text; text: "\u21B6" }
+    MouseArea {
+      id: ubMouse
+      anchors.fill: parent
+      hoverEnabled: true
+      cursorShape: Qt.PointingHandCursor
+      onClicked: { view.tipOff(ub); view.otok.linearUndo(ub.task, ub.field) }
+    }
+  }
   // What a task of Linear's is, for its card and for its row (1.81.0): the readings of it, the words of its bubble, and what a click does. The title is somebody
   // else's text: it is only ever shown as plain text.
   component TaskBase: ListCard {
     id: tb
     required property var modelData
+    // What Linear said with what was just chosen on top of it (1.82.0); a service without the choices (a test) shows what it was told.
+    readonly property var lv: view.otok.linearLive ? view.otok.linearLive(modelData) : ({ state: String(modelData.state || ""), stateName: String(modelData.stateName || ""),
+      priority: Number(modelData.priority) || 0, stateWait: false, prioWait: false, undo: "", note: "" })
     readonly property string ident: String(modelData.id || "")
     readonly property string title: String(modelData.title || "")
-    readonly property int prio: Math.max(0, Math.min(4, Math.floor(Number(modelData.priority) || 0)))
-    readonly property string stateType: String(modelData.state || "")
+    readonly property int prio: Math.max(0, Math.min(4, Math.floor(Number(lv.priority) || 0)))
+    readonly property string stateType: String(lv.state || "")
     readonly property var pr: modelData.pr && typeof modelData.pr === "object" ? modelData.pr : null
     readonly property var prNow: pr ? view.prByUrl(pr.url) : null
     readonly property string prMark: !pr ? "" : pr.kind === "merged" ? "merged" : prNow && prNow.conflict === true ? "conf" : "open"
@@ -1109,9 +1250,15 @@ Item {
     readonly property string prWord: ({ merged: "PR spojen", conf: "PR ima sukob", open: "PR otvoren" })[prMark] || ""
     property bool cut: false  // the title is cut, so the bubble has it whole
     ink: prio === 1 ? view.linearInk.urgent : view.linearInk.lilac
-    tipWords: [cut ? title : "", [modelData.stateName || "", prioWord, prWord].filter(function(t) { return t !== "" }).join(" \u00B7 ")].filter(function(t) { return t !== "" }).join("\n")
+    tipWords: lv.note ? lv.note : [cut ? title : "", [lv.stateName || "", prioWord, prWord].filter(function(t) { return t !== "" }).join(" \u00B7 ")].filter(function(t) { return t !== "" }).join("\n")
     Accessible.name: ident + " " + title
     onClicked: view.otok.linearOpen(modelData)
+    // Why a change did not go through: said in the overview's bubble while it stays, and gone with it.
+    property string noted: ""
+    onLvChanged: {
+      if (lv.note) { view.tipOn(tb, lv.note); noted = lv.note }
+      else if (noted !== "") { if (view.tipRow === tb && view.tipText === noted) view.tipOff(tb); noted = "" }
+    }
   }
   // One of Linear's tasks as a card (1.80.0; not LinearCard.qml, which is the card of its news), made like PrCard: small (the importance, the title, under it the state, the identifier and the pull
   // request of the task) and big (the identifier, the importance, the title, the state and the round button with Linear's mark); the view of rows is TaskRow (1.81.0).
@@ -1131,10 +1278,9 @@ Item {
       maximumLineCount: titleText.maximumLineCount
       text: lc.title
     }
-    LinearSign {  // the importance: at the left of a small card, at the top right of the big one
+    PickSign {  // the importance: at the left of a small card, at the top right of the big one
       objectName: "linearPrio"
-      kind: "prio"
-      level: lc.prio
+      task: lc.modelData; host: lc; field: "priority"; lv: lc.lv; alignRight: lc.big
       size: Style.space(lc.big ? 20 : 16)
       x: lc.big ? lc.width - Style.space(12) - width : Style.space(10) + (Style.space(22) - width) / 2
       y: lc.big ? Style.space(11) : (lc.height - height) / 2
@@ -1170,14 +1316,14 @@ Item {
       x: lc.titleX
       y: titleText.y + titleText.height
       spacing: Style.space(5)
-      LinearSign { kind: "state"; stateType: lc.stateType; size: Style.space(12); anchors.verticalCenter: parent.verticalCenter }
+      PickSign { objectName: "linearState"; task: lc.modelData; host: lc; field: "state"; lv: lc.lv; size: Style.space(12); anchors.verticalCenter: parent.verticalCenter }
       Plain { text: lc.ident; font.pixelSize: Style.font.caption; color: view.soft; anchors.verticalCenter: parent.verticalCenter }
       Plain { objectName: "linearPr"; visible: lc.prSign !== ""; text: lc.prSign; font.pixelSize: Style.space(13); color: lc.prInk; elide: Text.ElideNone; anchors.verticalCenter: parent.verticalCenter }
     }
-    LinearSign {  // the big card: the state at the bottom left
+    PickSign {  // the big card: the state at the bottom left
+      objectName: "linearState"
       visible: lc.big
-      kind: "state"
-      stateType: lc.stateType
+      task: lc.modelData; host: lc; field: "state"; lv: lc.lv; above: true
       size: Style.space(19)
       x: Style.space(12)
       y: lc.height - height - Style.space(10)
@@ -1199,6 +1345,13 @@ Item {
       x: lc.width - Style.space(10) - width
       y: lc.height - Style.space(10) - height
       task: lc.modelData
+    }
+    UndoButton {  // for 6 s after a change: the big card has it beside the round button, a small one at its right edge
+      visible: lc.lv.undo !== ""
+      task: lc.modelData; field: lc.lv.undo
+      size: Style.space(lc.big ? 24 : 20)
+      x: lc.big ? lc.width - Style.space(10) - Style.space(30) - Style.space(8) - width : lc.width - Style.space(8) - width
+      y: lc.big ? lc.height - Style.space(10) - Style.space(30) + (Style.space(30) - height) / 2 : (lc.height - height) / 2
     }
   }
   // The round button with Linear's mark that opens a task in Linear (the big card, and a row on the mouse).
@@ -1250,18 +1403,16 @@ Item {
       maximumLineCount: 1
       text: tr.title
     }
-    LinearSign {
+    PickSign {
       objectName: "linearPrio"
-      kind: "prio"
-      level: tr.prio
+      task: tr.modelData; host: tr; field: "priority"; lv: tr.lv
       size: Style.space(13)
       x: Style.space(8) + (Style.space(18) - width) / 2
       y: (tr.height - height) / 2
     }
-    LinearSign {
+    PickSign {
       objectName: "linearState"
-      kind: "state"
-      stateType: tr.stateType
+      task: tr.modelData; host: tr; field: "state"; lv: tr.lv
       size: Style.space(12)
       x: Style.space(29)
       y: (tr.height - height) / 2
@@ -1301,9 +1452,16 @@ Item {
       x: tr.width - Style.space(9) - tr.prRoom - width
       y: (tr.height - height) / 2
       task: tr.modelData
-      opacity: tr.hovered || rowButton.containsMouse ? 1 : 0
+      opacity: tr.lv.undo === "" && (tr.hovered || rowButton.containsMouse) ? 1 : 0
       enabled: opacity > 0
       Behavior on opacity { NumberAnimation { duration: Style.duration(120) } }
+    }
+    UndoButton {  // in the place of that button for 6 s after a change
+      visible: tr.lv.undo !== ""
+      task: tr.modelData; field: tr.lv.undo
+      size: tr.button
+      x: tr.width - Style.space(9) - tr.prRoom - width
+      y: (tr.height - height) / 2
     }
   }
   // The picture of a thing of the day: the icon of its app (a glyph while there is none) and a small picture in its corner (T3 on

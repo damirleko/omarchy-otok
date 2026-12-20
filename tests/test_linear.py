@@ -224,7 +224,7 @@ class Held(unittest.TestCase):
     def test_the_saved_list_is_there_before_the_first_reading_and_a_bad_one_is_not(self):
         lin = self.make([None], {"issues": [self.task(3), {"id": "bad"}, "x"], "at": 77})
         self.assertEqual(([t["id"] for t in lin.issues], lin.at), (["H-3"], 77.0))
-        self.assertEqual(n.Linear(lambda: Fut(None), "nonsense").view(), {"issues": [], "at": 0, "why": ""})
+        self.assertEqual(n.Linear(lambda: Fut(None), "nonsense").view(), {"issues": [], "at": 0, "why": "", "states": {}})
 
     def test_the_view_gives_each_task_its_pull_request(self):
         lin = self.make([[self.task(5), self.task(6)]])
@@ -246,6 +246,7 @@ class FakeLinear:
 
     def __init__(self):
         self.log, self.script, self.nodes, self.details = [], [], [], {}
+        self.db, self.teams, self.mutations, self.mut_script, self.on_write = {}, {}, [], [], None  # 1.82.0: the tasks as Linear holds them, the states of the teams, what was written
         self.order = "desc"  # "asc": the connections come oldest first (to see that nothing depends on the order being the one that is usual)
         outer = self
 
@@ -281,9 +282,18 @@ class FakeLinear:
     def answer(self, body):
         q = json.loads(body)
         v = q.get("variables") or {}
-        if "mutation" in q["query"].lower():
-            return 400, {}, {"errors": [{"message": "no"}]}
+        text = q["query"]
+        if text.lstrip().startswith("mutation"):
+            return self.mutate(v)
+        if "viewer" in text:
+            return 200, {}, {"data": {"viewer": {"id": ME}, "issue": self.db.get(v.get("id"))}}
+        if "teams(" in text:
+            return 200, {}, {"data": teams_data(self.teams)}
         if "issues(" in q["query"]:
+            for nd in self.nodes:  # what was written shows in the list
+                i = isinstance(nd, dict) and self.db.get(nd.get("identifier"))
+                if i:
+                    nd["state"], nd["priority"] = dict(i["state"]), i["priority"]
             return 200, {}, {"data": {"issues": {"nodes": self.nodes[: v.get("n", 100)]}}}
         det = self.details.get(v.get("id"))
         if det is None:
@@ -297,6 +307,23 @@ class FakeLinear:
                 out[key] = {"nodes": page, "pageInfo": {"hasNextPage": at + v["n"] < len(rows), "endCursor": str(at + v["n"])}}
         return 200, {}, {"data": {"issue": out}}
 
+    def mutate(self, v):
+        """issueUpdate as Linear does it: by the id of the task, what is in `input` is set, and the task is answered as it is then."""
+        self.mutations.append(v)
+        if self.mut_script:
+            return self.mut_script.pop(0)
+        i = next((x for x in self.db.values() if x["id"] == v["id"]), None)
+        if i is None:
+            return 200, {}, {"errors": [{"message": "Entity not found"}], "data": None}
+        inp = v["input"]
+        if "stateId" in inp:
+            i["state"] = next(dict(x) for st in self.teams.values() for x in st if x["id"] == inp["stateId"])
+        if "priority" in inp:
+            i["priority"] = inp["priority"]
+        if self.on_write:
+            self.on_write(i, inp)
+        return 200, {}, {"data": {"issueUpdate": {"success": True, "issue": i}}}
+
     def set_detail(self, orca):
         """The answer of a task in Orca's shape (detail_answer) becomes the answer of Linear's API."""
         res = orca["result"]
@@ -306,8 +333,8 @@ class FakeLinear:
         self.details[res["issue"]["identifier"]] = det
 
 
-class Link(unittest.TestCase):
-    """The way to Linear: the key from the keyring, the question, every way that it fails. A made-up secret-tool and a made-up Linear; no real network, no real key."""
+class Wire(unittest.TestCase):
+    """What the tests of the way to Linear share: a made-up secret-tool with a made-up key and a made-up Linear; no real network, no real key."""
 
     def setUp(self):
         self.dir = tempfile.TemporaryDirectory()
@@ -343,6 +370,10 @@ class Link(unittest.TestCase):
         d = issue(ident, assignee={"id": ME})
         d.update(over)
         return d
+
+
+class Link(Wire):
+    """The way to Linear: the key from the keyring, the question, every way that it fails."""
 
     def test_the_list_is_asked_with_the_key_in_the_header_only_and_only_reading(self):
         self.srv.nodes = [self.node("H-1", priority=3), self.node("H-2", priority=1), self.node("H-3", state={"name": "Done", "type": "completed"}),
@@ -1144,12 +1175,60 @@ class Whole(unittest.TestCase):
         self.stop(p)
         self.assertNoKey()
 
+    def test_a_change_from_the_island_is_written_once_and_shown_at_once(self):
+        now = time.time()
+        self.put("list.json", answer(self.task("H-1", now - 100), self.task("H-2", now - 100)))
+        self.srv.teams, self.srv.db = TEAMS, {"H-1": dbissue("H-1"), "H-2": dbissue("H-2")}
+        p = self.start()
+        got = self.until(p, lambda g: g["linear"]["issues"] and g["linear"]["states"])
+        self.assertEqual([s["name"] for s in got["linear"]["states"]["t-H"]], ["Backlog", "Todo", "In Progress", "Done"], "no Canceled, no Duplicate, no Triage")
+        self.assertEqual(set(got["linear"]["states"]["t-H"][0]), {"id", "name", "type", "color"})
+        first = next(t for t in got["linear"]["issues"] if t["id"] == "H-1")
+        self.assertEqual((first["stateId"], first["teamId"]), ("s-prog", "t-H"))
+        self.assertEqual(got["linear"]["ops"], [])
+        move = {"op": "o1", "id": "H-1", "field": "state", "to": "s-todo", "seen": "s-prog"}
+        for line in ("linear set not json", "linear set []", "linear set " + "x" * 5000, "linear set " + json.dumps(dict(move, op="o9", id="Z-9")),
+                     "linear set " + json.dumps(dict(move, op="o8", field="title")), "linear", "linear nonsense {}", "linear set " + json.dumps(dict(move, op="o7", to=True))):
+            self.say(p, line)
+        self.say(p, "linear set " + json.dumps(move))
+        self.say(p, "linear set " + json.dumps(move))
+        self.say(p, "linear set " + json.dumps(dict(move, op="o2", id="H-2", field="priority", to=1, seen=3)))
+        got = self.until(p, lambda g: {o["op"]: o["result"] for o in g["linear"]["ops"]}.get("o1") == "ok" and {o["op"]: o["result"] for o in g["linear"]["ops"]}.get("o2") == "ok")
+        self.assertEqual(sorted(o["op"] for o in got["linear"]["ops"]), ["o1", "o2", "o9"], "bad lines say nothing; a task that is not there says failed; the same op once")
+        self.assertEqual(next(o for o in got["linear"]["ops"] if o["op"] == "o9")["result"], "failed")
+        got = self.until(p, lambda g: {t["id"]: t["stateId"] for t in g["linear"]["issues"]}.get("H-1") == "s-todo" and {t["id"]: t["priority"] for t in g["linear"]["issues"]}.get("H-2") == 1)
+        self.assertEqual(len(self.srv.mutations), 2, "the same op never twice")
+        self.assertEqual(sorted((m["input"] for m in self.srv.mutations), key=repr), [{"priority": 1}, {"stateId": "s-todo"}], "two tasks, two threads: no order between them (one task is in order: Desc)")
+        self.assertIsNone(p.poll(), "the loop is alive")
+        self.stop(p)
+        self.assertNoKey()
+
+    def test_a_key_without_the_right_to_write_is_told_and_reading_goes_on(self):
+        now = time.time()
+        self.put("list.json", answer(self.task("H-1", now - 100)))
+        self.srv.teams, self.srv.db = TEAMS, {"H-1": dbissue("H-1")}
+        self.srv.mut_script = [(403, {}, {"errors": [{"message": "forbidden", "extensions": {"type": "forbidden", "code": "FORBIDDEN"}}]})]
+        p = self.start()
+        self.until(p, lambda g: g["linear"]["issues"] and g["linear"]["states"])
+        self.say(p, "linear set " + json.dumps({"op": "r1", "id": "H-1", "field": "priority", "to": 1, "seen": 3}))
+        got = self.until(p, lambda g: g["linear"]["ops"] and g["linear"]["ops"][0]["result"] != "busy")
+        self.assertEqual((got["linear"]["ops"][0]["result"], got["linear"]["why"]), ("readonly", ""))
+        self.say(p, "poke")
+        got = self.until(p, lambda g: g["linear"]["issues"] and g["linear"]["why"] == "")
+        self.assertEqual(self.srv.log[-1]["headers"]["Authorization"], KEY)
+        self.stop(p)
+        self.assertNoKey()
+
+    def task(self, ident, upd):
+        return dict(issue(ident, updatedAt=iso(upd), assignee={"id": ME}), state={"id": "s-prog", "name": "In Progress", "type": "started"}, team={"id": "t-H", "key": "H"})
+
     def assertNoKey(self):
         """The key is nowhere but in the header: not in what the process wrote, not in its errors, not in a file of its home, not in an argument."""
         self.assertTrue(self.srv.log, "Linear was asked")
         for r in self.srv.log:
             self.assertEqual(r["headers"]["Authorization"], KEY)
             self.assertNotIn(KEY, r["body"] + r["path"])
+        only_writes(self.srv)
         for text in self.out + self.err:
             self.assertNotIn(KEY, text)
         for root, _, files in os.walk(self.home):
@@ -1158,6 +1237,406 @@ class Whole(unittest.TestCase):
                     self.assertNotIn(KEY.encode(), h.read(), f)
         with open(self.argv) as f:
             self.assertNotIn(KEY, f.read())
+
+
+def teams_data(teams):
+    return {"teams": {"nodes": [{"id": t, "states": {"nodes": list(st), "pageInfo": {"hasNextPage": False}}} for t, st in teams.items()], "pageInfo": {"hasNextPage": False}}}
+
+
+def only_writes(srv):
+    """Every question that reached the made-up Linear is a reading (no mutation) or the one stable issueUpdate with exactly stateId or priority."""
+    for r in srv.log:
+        q = json.loads(r["body"])
+        if "mutation" in q["query"].lower():
+            assert q["query"] == n.LINEAR_WRITE, q["query"]
+            assert set(q["variables"]) == {"id", "input"} and len(q["variables"]["input"]) == 1 and set(q["variables"]["input"]) <= {"stateId", "priority"}, q["variables"]
+
+
+TEAMS = {"t-H": [{"id": "s-tri", "name": "Triage", "type": "triage", "color": "#aaaaaa", "position": 0}, {"id": "s-back", "name": "Backlog", "type": "backlog", "color": "#bbbbbb", "position": 1},
+                 {"id": "s-todo", "name": "Todo", "type": "unstarted", "color": "#cccccc", "position": 2}, {"id": "s-prog", "name": "In Progress", "type": "started", "color": "#f2c94c", "position": 3},
+                 {"id": "s-done", "name": "Done", "type": "completed", "color": "#5e6ad2", "position": 5}, {"id": "s-canc", "name": "Canceled", "type": "canceled", "color": "#95a2b3", "position": 6},
+                 {"id": "s-dup", "name": "Duplicate", "type": "duplicate", "color": "#95a2b3", "position": 7}],
+         "t-M": [{"id": "m-todo", "name": "Todo", "type": "unstarted", "color": "#cccccc", "position": 1}]}
+
+
+def dbissue(ident, state="s-prog", prio=3, assignee=None):
+    st = next(x for x in TEAMS["t-H"] if x["id"] == state)
+    return {"id": "id-" + ident, "identifier": ident, "priority": prio, "state": dict(st), "team": {"id": "t-H"}, "assignee": {"id": assignee or ME}}
+
+
+class Write(Wire):
+    """1.82.0: the one way Linear is written to: linear_write, and linear_set around it (read first, write once, read what happened)."""
+
+    def setUp(self):
+        super().setUp()
+        self.srv.teams, self.srv.db = TEAMS, {"H-1": dbissue("H-1"), "H-2": dbissue("H-2", assignee=THIRD), "M-1": dict(dbissue("M-1"), team={"id": "t-M"})}
+        self.cmd = lambda **o: dict({"op": "x", "id": "H-1", "field": "state", "to": "s-todo", "seen": "s-prog"}, **o)
+        self.states = n.parse_states(n.linear_call(n.LINEAR_STATES, {}))
+        self.srv.log.clear()
+
+    def mutations(self):
+        return [json.loads(r["body"]) for r in self.srv.log if "mutation" in json.loads(r["body"])["query"].lower()]
+
+    def test_a_reading_can_never_send_a_mutation(self):
+        for q in (n.LINEAR_WRITE, "mutation{x}", " mutation($a:Int){x}", "subscription{x}", ""):
+            with self.assertRaises(n.LinearError):
+                n.linear_call(q, {"id": "x", "input": {"priority": 1}})
+        self.assertEqual(self.srv.log, [])
+        n.linear_call(n.LINEAR_NOW, {"id": "H-1"})
+        only_writes(self.srv)
+
+    def test_one_stable_mutation_with_values_as_variables_and_exactly_one_field(self):
+        self.assertEqual(self.cmd()["to"], "s-todo")
+        self.assertEqual(n.linear_set(self.cmd(), self.states)[0], "ok")
+        self.assertEqual(n.linear_set(self.cmd(op="y", field="priority", to=1, seen=3), self.states)[0], "ok")
+        m = self.mutations()
+        self.assertEqual([x["query"] for x in m], [n.LINEAR_WRITE] * 2)
+        self.assertEqual([x["variables"] for x in m], [{"id": "id-H-1", "input": {"stateId": "s-todo"}}, {"id": "id-H-1", "input": {"priority": 1}}])
+        self.assertEqual(n.LINEAR_WRITE.lower().count("mutation"), 1)
+        self.assertEqual(n.LINEAR_WRITE.count("issueUpdate"), 1)
+        for k in ("title", "description", "assigneeId", "delegate", "labelIds"):
+            self.assertNotIn(k, n.LINEAR_WRITE)
+        only_writes(self.srv)
+
+    def test_linear_write_takes_no_other_field_and_no_value_that_is_not_one(self):
+        for args in (("id-H-1", "title", "x"), ("id-H-1", "state", ""), ("id-H-1", "state", "a b"), ("id-H-1", "state", 3), ("id-H-1", "priority", True), ("id-H-1", "priority", 5), ("id-H-1", "priority", -1),
+                     ("id-H-1", "priority", 1.0), ("id-H-1", "priority", "1"), ("a b", "priority", 1), ("", "priority", 1), (None, "priority", 1)):
+            with self.assertRaises(n.LinearError, msg=args):
+                n.linear_write(*args)
+        self.assertEqual(self.srv.log, [], "nothing was sent")
+        for ok in (0, 4):
+            n.linear_write("id-H-1", "priority", ok)
+
+    def test_the_states_of_a_team_are_read_and_kept_apart_from_the_list(self):
+        self.assertEqual([s["id"] for s in self.states["t-H"]], ["s-tri", "s-back", "s-todo", "s-prog", "s-done", "s-canc", "s-dup"])
+        self.assertEqual(set(self.states["t-H"][0]), {"id", "name", "type", "color", "position"})
+        self.assertEqual([s["id"] for s in n.offered(self.states)["t-H"]], ["s-back", "s-todo", "s-prog", "s-done"], "in the order backlog, unstarted, started, completed")
+        self.assertEqual(list(n.offered(self.states)), ["t-H", "t-M"])
+        self.assertIsNone(n.parse_states({"teams": {"nodes": [{"id": "t", "states": {"nodes": [], "pageInfo": {"hasNextPage": True}}}], "pageInfo": {"hasNextPage": False}}}), "not whole")
+        self.assertIsNone(n.parse_states({"teams": None}))
+        self.srv.script = [(500, {}, b"x")]
+        with self.assertRaises(n.LinearError):
+            n.fetch_linear_states()
+        self.srv.nodes = [self.node("H-1")]
+        self.assertEqual([t["id"] for t in n.fetch_linear()], ["H-1"], "the list does not wait for the states")
+
+    def test_a_task_that_is_not_the_one_that_was_seen_is_not_written(self):
+        self.srv.db["H-1"]["state"] = dict(TEAMS["t-H"][2])
+        got = n.linear_set(self.cmd(), self.states)
+        self.assertEqual((got[0], got[1]["stateId"], got[1]["priority"]), ("changed", "s-todo", 3), "the state really read comes back")
+        self.assertEqual(n.linear_set(self.cmd(field="priority", to=1, seen=2), self.states)[0], "changed")
+        self.assertEqual(n.linear_set(self.cmd(id="H-2"), self.states)[0], "changed", "no more his")
+        self.assertEqual(self.mutations(), [])
+
+    def test_a_state_of_another_team_or_canceled_or_duplicate_is_not_written(self):
+        for to in ("m-todo", "s-canc", "s-dup", "nonsense-id"):
+            self.assertEqual(n.linear_set(self.cmd(to=to), self.states)[0], "failed", to)
+        self.assertEqual(self.mutations(), [])
+        self.assertEqual(n.linear_set(self.cmd(to="s-tri"), self.states)[0], "ok", "back into Triage is allowed (Vrati)")
+        self.assertEqual(n.linear_set(self.cmd(to="s-prog", seen="s-tri"), self.states)[0], "ok")
+        self.assertEqual(n.linear_set(self.cmd(id="M-1", to="m-todo"), self.states)[0], "ok", "his own team's")
+        self.assertEqual(n.linear_set(self.cmd(to="s-todo"), {})[0], "failed", "no states known: nothing is written")
+
+    def test_no_right_to_write_is_readonly_and_the_key_stays(self):
+        forb = {"errors": [{"message": "x", "extensions": {"type": "forbidden", "code": "FORBIDDEN"}}]}
+        for status, body in ((403, forb), (400, forb), (200, dict(forb, data=None)), (403, {"errors": [{"message": "Insufficient permissions"}]}), (403, b"")):
+            self.srv.mut_script = [(status, {}, body)]
+            got = n.linear_set(self.cmd(), self.states)
+            self.assertEqual(got[0], "readonly", (status, body))
+            self.assertIsNotNone(n.GATE.key, "the key is not thrown away")
+            self.assertEqual(n.GATE.until, 0)
+        self.assertEqual(n.linear_set(self.cmd(), self.states)[0], "ok", "and writing works when it is allowed")
+
+    def test_a_key_that_is_not_valid_is_refused_and_forgotten_other_failures_are_told(self):
+        auth = {"errors": [{"message": "Authentication required", "extensions": {"type": "authentication error", "code": "AUTHENTICATION_ERROR"}}]}
+        self.srv.mut_script = [(401, {}, auth)]
+        self.assertEqual(n.linear_set(self.cmd(), self.states)[0], "refused")
+        self.assertIsNone(n.GATE.key)
+        for status, body in ((400, {"errors": [{"message": "Argument Validation Error"}]}), (200, {"errors": [{"message": "Entity not found"}], "data": None}),
+                             (200, {"data": {"issueUpdate": {"success": False, "issue": None}}})):
+            self.srv.mut_script = [(status, {}, body)]
+            self.assertEqual(n.linear_set(self.cmd(), self.states)[0], "failed", (status, body))
+        self.srv.mut_script = [(200, {}, {"data": {"issueUpdate": {"success": True, "issue": dbissue("H-1", state="s-back")}}})]
+        self.assertEqual(n.linear_set(self.cmd(), self.states)[0], "failed", "success, but not what was asked for")
+
+    def test_a_limit_is_told_and_reading_waits_too(self):
+        self.srv.mut_script = [(429, {"Retry-After": "30"}, {"errors": []})]
+        self.assertEqual(n.linear_set(self.cmd(), self.states)[0], "limited")
+        self.assertGreater(n.GATE.until, time.monotonic())
+        self.assertEqual(n.linear_set(self.cmd(), self.states)[0], "limited")
+        self.assertEqual(len(self.mutations()), 1)
+
+    def test_an_answer_that_never_came_is_read_back_and_told_as_it_is_never_written_again(self):
+        applied = []
+        self.srv.on_write = lambda i, inp: (applied.append(1), time.sleep(2.5))
+        with mock.patch.object(n, "LINEAR_WAIT", 1):
+            got = n.linear_set(self.cmd(), self.states)
+        self.assertEqual((got[0], got[1]["stateId"]), ("ok", "s-todo"), "it was written: the reading back says so")
+        self.assertEqual(len(self.mutations()), 1, "no second write")
+        # not written: the answer is lost before Linear did anything
+        self.srv.db["H-1"]["state"] = dict(TEAMS["t-H"][3])
+        self.srv.mut_script = [(502, {}, b"bad gateway")]
+        got = n.linear_set(self.cmd(), self.states)
+        self.assertEqual((got[0], got[1]["stateId"]), ("network", "s-prog"))
+        for body in (b"<html>", b"", {"data": {"issueUpdate": {"success": True, "issue": dbissue("H-1")}}, "errors": [{"message": "partial"}]}):
+            self.srv.mut_script = [(200, {}, body)]
+            self.assertEqual(n.linear_set(self.cmd(), self.states)[0], "network", body)
+        self.assertEqual(len(self.mutations()), 5, "each op wrote once")
+
+    def test_when_even_the_reading_back_fails_nothing_is_claimed(self):
+        self.srv.mut_script = [(502, {}, b"x")]
+        orig = self.srv.answer
+        self.srv.answer = lambda body: (500, {}, b"x") if "viewer" in body and len(self.srv.mutations) else orig(body)
+        self.assertEqual(n.linear_set(self.cmd(), self.states), ("network", None))
+
+    def test_something_else_changed_it_meanwhile_is_told_as_changed(self):
+        real = self.srv.mutate
+
+        def other(v):
+            self.srv.mutations.append(v)
+            self.srv.db["H-1"]["state"] = dict(TEAMS["t-H"][1])  # somebody else moved it to Backlog; the answer to us is lost
+            return 502, {}, b"x"
+        self.srv.mutate = other
+        got = n.linear_set(self.cmd(), self.states)
+        self.assertEqual((got[0], got[1]["stateId"]), ("changed", "s-back"))
+        self.srv.mutate = real
+
+    def test_no_key_nothing_is_asked(self):
+        self.keyring(mode="none")
+        n.GATE.key = None
+        self.assertEqual(n.linear_set(self.cmd(), self.states), ("nokey", None))
+        self.assertEqual(self.srv.log, [])
+
+
+def cur(state="s-todo", typ="unstarted", name="Todo", prio=3):
+    return {"stateId": state, "state": typ, "stateName": name, "priority": prio}
+
+
+class Kept(unittest.TestCase):
+    """1.82.0: what the list holds when a task was written to: a late reading never brings the old value back; Done stays a while; reading goes on at once."""
+
+    def setUp(self):
+        self.futs = []
+
+        def ask():
+            f = Fut(None, False)
+            self.futs.append(f)
+            return f
+        t = lambda i, **o: dict({"id": "H-%d" % i, "number": i, "title": "t", "url": "", "team": "H", "teamId": "t-H", "state": "started", "stateId": "s-prog", "stateName": "In Progress",
+                                 "priority": 3, "updated": 0, "assignee": ME}, **o)
+        self.t = t
+        self.lin = n.Linear(ask, {"issues": [t(1), t(2)], "at": 5})
+
+    def give(self, i, issues, mono, now=1000.0):
+        self.futs[i].v, self.futs[i]._done = issues, True
+        self.lin.update(mono, now)
+
+    def test_a_reading_that_began_before_the_write_never_brings_the_old_value_back(self):
+        self.lin.update(0, 1000.0)
+        self.assertEqual(len(self.futs), 1)
+        self.lin.note("H-1", cur(), 5.0)
+        self.give(0, [self.t(1), self.t(2)], 6.0)
+        got = {x["id"]: x for x in self.lin.issues}
+        self.assertEqual((got["H-1"]["stateId"], got["H-1"]["state"], got["H-1"]["stateName"]), ("s-todo", "unstarted", "Todo"), "the value that was written, not the late one")
+        self.assertEqual(got["H-2"]["stateId"], "s-prog")
+        self.assertEqual(len(self.futs), 2, "and Linear is asked again at once")
+        self.give(1, [self.t(1, stateId="s-back", state="backlog", stateName="Backlog"), self.t(2)], 7.0)
+        self.assertEqual({x["id"]: x["stateId"] for x in self.lin.issues}["H-1"], "s-back", "a reading that began after the write is believed")
+
+    def test_after_a_write_it_is_read_at_once_even_within_a_minute_but_never_while_linear_says_wait(self):
+        self.lin.update(0, 1000.0)
+        self.give(0, [self.t(1)], 1.0)
+        self.lin.update(2.0, 1002.0)
+        self.assertEqual(len(self.futs), 1, "the usual: not twice within the time")
+        self.lin.note("H-1", cur(), 3.0)
+        self.lin.update(3.0, 1003.0)
+        self.assertEqual(len(self.futs), 2, "after a write at once")
+        self.give(1, n.LinearError("limited", 500), 4.0)
+        self.lin.note("H-1", cur(prio=1), 5.0)
+        self.lin.update(5.0, 1005.0)
+        self.lin.update(30.0, 1030.0)
+        self.assertEqual(len(self.futs), 2, "Linear says wait: the limit is kept")
+
+    def test_a_task_moved_to_done_stays_for_the_time_of_vrati_and_then_goes(self):
+        self.lin.update(0, 1000.0)
+        self.give(0, [self.t(1), self.t(2)], 1.0)
+        self.lin.note("H-1", cur("s-done", "completed", "Done"), 2.0)
+        self.assertEqual({x["id"]: x["stateName"] for x in self.lin.view()["issues"]}["H-1"], "Done", "at once, before the reading")
+        self.lin.update(2.0, 1002.0)
+        self.give(1, [self.t(2)], 3.0)  # the reading that began after: Done is no open task
+        self.assertEqual(sorted((x["id"], x["state"]) for x in self.lin.issues), [("H-1", "completed"), ("H-2", "started")])
+        self.assertTrue(n.LINEAR_DONE_HOLD >= 8, "6 s of Vrati and some more")
+        self.lin.update(2.0 + n.LINEAR_DONE_HOLD + 0.5, 1020.0)
+        self.assertEqual([x["id"] for x in self.lin.issues], ["H-2"], "then it is gone")
+
+    def test_a_task_brought_back_from_done_is_an_ordinary_one_also_when_an_earlier_reading_comes_without_it(self):
+        self.lin.update(0, 1000.0)
+        self.give(0, [self.t(1)], 1.0)
+        self.lin.note("H-1", cur("s-done", "completed", "Done"), 2.0)
+        self.lin.update(2.0, 1002.0)  # a reading begins (1)
+        self.lin.note("H-1", cur("s-prog", "started", "In Progress"), 4.0)  # Vrati, while that reading goes on
+        self.give(1, [], 4.5)  # it comes without the task (it was Done when Linear read it)
+        self.assertEqual([(x["id"], x["state"]) for x in self.lin.issues], [("H-1", "started")])
+        self.assertEqual(len(self.futs), 3, "and another reading begins at once")
+        self.give(2, [self.t(1)], 5.0)
+        self.assertEqual([(x["id"], x["state"]) for x in self.lin.issues], [("H-1", "started")])
+        self.lin.update(5.0 + n.LINEAR_DONE_HOLD + 1, 1030.0)
+        self.assertEqual([x["id"] for x in self.lin.issues], ["H-1"], "not held: an ordinary task")
+
+    def test_the_states_are_asked_after_a_good_reading_kept_and_a_failure_changes_nothing_else(self):
+        asked = []
+        lin = n.Linear(lambda: Fut([]), None, lambda: (asked.append(1), Fut(n.parse_states(teams_data(TEAMS))))[1])
+        lin.update(0, 1000.0)
+        self.assertEqual(asked, [], "not before there is a reading")
+        lin.update(1, 1001.0)
+        lin.update(2, 1002.0)
+        self.assertEqual(len(asked), 1)
+        self.assertEqual([s["name"] for s in lin.view()["states"]["t-H"]], ["Backlog", "Todo", "In Progress", "Done"])
+        bad = n.Linear(lambda: Fut([]), None, lambda: Fut(RuntimeError("x")))
+        bad.update(0, 1000.0); bad.update(1, 1001.0); bad.update(2, 1002.0)
+        self.assertEqual((bad.why, bad.view()["states"]), ("", {}), "the list is fine without the states")
+
+
+class Desc(unittest.TestCase):
+    """LinearWrites: what comes from the island, in what order it is done, and what is told."""
+
+    def setUp(self):
+        self.runs, self.own = [], []
+
+        def run(c, states):
+            f = Fut(None, False)
+            self.runs.append((c, f))
+            return f
+        t = lambda i: {"id": "H-%d" % i, "number": i, "title": "t", "url": "", "team": "H", "teamId": "t-H", "state": "started", "stateId": "s-prog", "stateName": "In Progress",
+                       "priority": 3, "updated": 0, "assignee": ME}
+        self.lin = n.Linear(lambda: Fut(None, False), {"issues": [t(1), t(2)], "at": 5})
+        self.w = n.LinearWrites(run, self.lin, lambda i, m: self.own.append(i))
+        self.mono = 100.0
+
+    def say(self, **o):
+        c = dict({"op": "o1", "id": "H-1", "field": "state", "to": "s-todo", "seen": "s-prog"}, **o)
+        self.w.command(json.dumps(c), self.mono, 1000.0)
+
+    def finish(self, i, result, cur_=None):
+        self.runs[i][1].v, self.runs[i][1]._done = (result, cur_), True
+        self.mono += 1
+        return self.w.update(self.mono, 1000.0 + self.mono)
+
+    def test_the_same_op_is_done_once_even_long_after(self):
+        self.say(); self.say()
+        self.w.update(self.mono, 1000.0)
+        self.assertEqual(len(self.runs), 1)
+        self.finish(0, "ok", cur())
+        self.say()
+        self.mono += n.LINEAR_OPS_KEEP + 5
+        self.w.update(self.mono, 1100.0)
+        self.say()
+        self.w.update(self.mono, 1100.0)
+        self.assertEqual((len(self.runs), self.w.view()), (1, []))
+
+    def test_a_line_that_is_not_right_does_nothing_and_breaks_nothing(self):
+        for line in ("", "x", "[]", "null", "1", '{"op":"a"}', json.dumps({"op": "a b", "id": "H-1", "field": "state", "to": "s-x", "seen": "s-y"}), "{" * 100000,
+                     json.dumps({"op": "a", "id": "H-1", "field": "state", "to": ["s-x"], "seen": "s-y"}), json.dumps({"op": "a", "id": "H-1", "field": "priority", "to": 5, "seen": 1}),
+                     json.dumps({"op": "a", "id": "H-1", "field": "priority", "to": True, "seen": 1}), json.dumps({"op": "a", "id": "H-1", "field": "priority", "to": 2.0, "seen": 1}),
+                     json.dumps({"op": "a", "id": "H-1", "field": "priority", "to": 2, "seen": None}), json.dumps({"op": "a", "id": "h-1", "field": "priority", "to": 2, "seen": 1}),
+                     json.dumps({"op": "a", "id": "H-1", "field": "state", "to": "s x", "seen": "s-y"}), json.dumps({"op": "a", "id": "H-1", "field": "state", "to": 1, "seen": 2})):
+            self.w.command(line, self.mono, 1000.0)
+        self.w.update(self.mono, 1000.0)
+        self.assertEqual((self.runs, self.w.view()), ([], []))
+
+    def test_a_task_that_is_not_there_is_failed_and_nothing_is_sent(self):
+        self.say(op="q", id="H-77")
+        self.w.update(self.mono, 1000.0)
+        self.assertEqual((self.runs, [(o["op"], o["result"]) for o in self.w.view()]), ([], [("q", "failed")]))
+
+    def test_one_task_is_done_in_order_and_two_tasks_do_not_wait_for_each_other(self):
+        self.say(op="a"); self.say(op="b", to="s-back", seen="s-todo"); self.say(op="c", id="H-2")
+        self.w.update(self.mono, 1000.0)
+        self.assertEqual([c["op"] for c, _ in self.runs], ["a", "c"], "b waits for a; c is another task")
+        self.assertEqual([o["result"] for o in self.w.view()], ["busy"] * 3)
+        self.finish(0, "ok", cur())
+        self.assertEqual([c["op"] for c, _ in self.runs], ["a", "c", "b"])
+        self.finish(1, "readonly")
+        self.finish(2, "changed", cur("s-back", "backlog", "Backlog"))
+        self.assertEqual({o["op"]: o["result"] for o in self.w.view()}, {"a": "ok", "b": "changed", "c": "readonly"})
+        self.assertEqual(set(self.own), {"H-1", "H-2"}, "the watch is told that it was his own doing")
+        self.assertEqual(set(self.w.view()[0]), {"op", "id", "field", "to", "seen", "result", "at"})
+
+    def test_vrati_that_is_still_going_when_the_time_of_done_ends_does_not_lose_the_task(self):
+        self.say(op="d", to="s-done", seen="s-prog")
+        self.w.update(self.mono, 1000.0)
+        self.finish(0, "ok", cur("s-done", "completed", "Done"))  # t=101: Done, held for 10 s
+        self.mono = 105.5
+        self.say(op="v", to="s-prog", seen="s-done")
+        self.w.update(self.mono, 1000.0)
+        self.assertEqual(len(self.runs), 2, "Vrati is going")
+        self.lin.update(111.5, 1011.5)  # the hold has ended, the write has not
+        self.assertEqual(sorted(t["id"] for t in self.lin.issues), ["H-1", "H-2"], "not let go while a write for it goes on")
+        self.mono = 111.9
+        self.finish(1, "ok", cur("s-prog", "started", "In Progress"))
+        self.assertEqual(sorted(t["id"] for t in self.lin.issues), ["H-1", "H-2"])
+        self.assertEqual(next(t for t in self.lin.issues if t["id"] == "H-1")["stateId"], "s-prog")
+        self.lin.update(self.mono + n.LINEAR_DONE_HOLD + 1, 1030.0)
+        self.assertIn("H-1", [t["id"] for t in self.lin.issues], "an ordinary task again")
+
+    def test_a_job_that_broke_is_failed_and_the_result_goes_after_a_while(self):
+        self.say()
+        self.w.update(self.mono, 1000.0)
+        self.runs[0][1].v, self.runs[0][1]._done = RuntimeError("x"), True
+        self.assertTrue(self.w.update(self.mono + 1, 1001.0))
+        self.assertEqual(self.w.view()[0]["result"], "failed")
+        self.assertTrue(self.w.update(self.mono + 1 + n.LINEAR_OPS_KEEP + 1, 1100.0))
+        self.assertEqual(self.w.view(), [])
+
+    def test_a_good_write_shows_in_the_list_and_a_failed_one_with_the_real_state_too(self):
+        self.say()
+        self.w.update(self.mono, 1000.0)
+        self.finish(0, "ok", cur())
+        self.assertEqual({x["id"]: x["stateId"] for x in self.lin.issues}["H-1"], "s-todo")
+        self.say(op="z", to="s-done", seen="s-todo")
+        self.w.update(self.mono, 1000.0)
+        self.finish(1, "changed", cur("s-back", "backlog", "Backlog"))
+        self.assertEqual({x["id"]: x["stateId"] for x in self.lin.issues}["H-1"], "s-back", "the state that was really read")
+        self.say(op="y", field="priority", to=1, seen=3)
+        self.w.update(self.mono, 1000.0)
+        self.finish(2, "network", None)
+        self.assertEqual({x["id"]: x["priority"] for x in self.lin.issues}["H-1"], 3, "not known: nothing is claimed")
+
+    def test_a_refused_write_does_not_make_reading_hurry(self):
+        self.lin.next_at = 500.0
+        self.say()
+        self.w.update(self.mono, 1000.0)
+        self.finish(0, "readonly", cur("s-prog", "started", "In Progress"))
+        self.assertEqual(self.lin.next_at, 500.0)
+        self.say(op="o2")
+        self.w.update(self.mono, 1000.0)
+        self.finish(1, "ok", cur())
+        self.assertEqual(self.lin.next_at, 0.0, "a good one does")
+
+
+class Own(unittest.TestCase):
+    """LinearWatch: Damir's own change is no news, and what somebody else did meanwhile is never lost."""
+
+    def setUp(self):
+        self.d = Desk({"since": NOW, "me": {"horvind": ME}, "me_name": {"horvind": "dm"}, "seen": {"H-1": NOW - 1000}, "told": []})
+
+    def test_somebody_elses_comment_while_a_task_is_done_by_him_is_told_after_it_is_back(self):
+        d = self.d
+        d.read(listed("H-1", updated=NOW + 50))
+        d.w.own("H-1", d.mono)
+        d.answers["H-1"] = detail_answer("H-1", state="completed", comments=[("c1", OTHER, NOW + 10, "tuđe")])
+        self.assertEqual(d.poll(3), [], "judged while it is Done by his own hand: not now")
+        self.assertNotIn("comment:H-1:c1", d.w.told, "and not marked as told")
+        d.answers["H-1"] = detail_answer("H-1", state="started", comments=[("c1", OTHER, NOW + 10, "tuđe")])
+        got = d.poll(2, step=n.LINEAR_RETRY + 1)
+        self.assertEqual([(e["job"]["kind"], e["job"]["ident"], e["job"]["text"]) for e in got], [("linearcomment", "H-1", "tuđe")])
+
+    def test_without_his_own_change_a_finished_task_stays_quiet_as_before(self):
+        d = self.d
+        d.read(listed("H-1", updated=NOW + 50))
+        d.answers["H-1"] = detail_answer("H-1", state="completed", comments=[("c1", OTHER, NOW + 10, "x")])
+        self.assertEqual(d.poll(3), [])
+        self.assertIn("comment:H-1:c1", d.w.told)
 
 
 if __name__ == "__main__":

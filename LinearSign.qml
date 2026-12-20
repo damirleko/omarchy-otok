@@ -5,7 +5,8 @@ import qs.Commons as Commons
 import "LinearInk.js" as LI
 
 // Linear's own signs (Otok 1.80.0), drawn by their shape so the list of tasks needs no words: the logo ("logo"), the importance of a task
-// ("prio": 1 urgent, 2 high, 3 medium, 4 low, 0 none) and its state ("state": "started" is a half-filled green circle, any other a plain one).
+// ("prio": 1 urgent, 2 high, 3 medium, 4 low, 0 none) and its state ("state": "started" is a half-filled green circle, "completed" a filled one with a tick (1.82.0),
+// "backlog" a dashed one, any other a plain one).
 // The shapes are those of the sketch (a 16 x 16 field, the logo 100 x 100), scaled to `size`.
 Item {
   id: sign
@@ -62,7 +63,22 @@ Item {
       fillColor: "transparent"
       strokeColor: sign.kind !== "state" ? "transparent" : sign.stateType === "started" ? sign.startedColor : Util.alpha(Commons.Color.popups.text, 0.9)
       strokeWidth: 1.7
+      strokeStyle: sign.stateType === "backlog" ? ShapePath.DashLine : ShapePath.SolidLine
+      dashPattern: [1.1, 1.5]
       PathSvg { path: sign.kind === "state" ? "M8 2a6 6 0 1 1 0 12a6 6 0 1 1 0-12z" : "" }
+    }
+    ShapePath {  // done: a filled circle with a tick
+      fillColor: sign.kind === "state" && sign.stateType === "completed" ? LI.ink.done : "transparent"
+      strokeColor: "transparent"
+      PathSvg { path: sign.kind === "state" && sign.stateType === "completed" ? "M8 1.5a6.5 6.5 0 1 1 0 13a6.5 6.5 0 1 1 0-13z" : "" }
+    }
+    ShapePath {
+      fillColor: "transparent"
+      strokeColor: sign.kind === "state" && sign.stateType === "completed" ? "#FFFFFF" : "transparent"
+      strokeWidth: 1.5
+      capStyle: ShapePath.RoundCap
+      joinStyle: ShapePath.RoundJoin
+      PathSvg { path: sign.kind === "state" && sign.stateType === "completed" ? "M5.2 8.2l2 2l3.6-4" : "" }
     }
     ShapePath {
       fillColor: sign.kind === "state" && sign.stateType === "started" ? sign.startedColor : "transparent"

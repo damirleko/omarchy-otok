@@ -542,6 +542,10 @@ Item {
       linearAt = isFinite(n.linear.at) ? Number(n.linear.at) : 0
       var why = n.linear.why
       linearWhy = !why ? "" : ["nokey", "refused", "limited", "network"].indexOf(why) >= 0 ? why : "network"
+      var states = linearStatesOf(n.linear.states)
+      if (JSON.stringify(states) !== JSON.stringify(linearStates)) linearStates = states
+      linearOps = Array.isArray(n.linear.ops) ? n.linear.ops.slice(0, 40) : []
+      linearSettle()
     }
     closeEmpty()
   }
@@ -560,6 +564,116 @@ Item {
     linearOpenUrl(task)
     close()
   }
+
+  // ---- the state and the importance of a task, changed from the overview (1.82.0)
+  //
+  // A click on a choice sends `linear set {...}` to news.py (the only writer of Linear) and shows the new value at once; what Linear says (linear.ops) settles it:
+  // "ok" keeps it and gives 6 s of "Vrati" (the same command with the values swapped and a new mark), anything else gives the real value back and a line of why.
+  // Nothing is ever sent twice by itself.
+  property var linearStates: ({})  // { team id: [{ id, name, type, color }] }, as news.py reads them (empty until it has)
+  property var linearOps: []  // what news.py answered: [{ op, id, field, to, seen, result, at }]
+  property var linearPend: ({})  // "H-101|state" -> { op, id, field, to, seen, phase: "wait" | "ok" | "fail", since, until, undoable, note }
+  property int linearOpN: 0
+  readonly property int linearUndoMs: 6000
+  readonly property int linearWaitMs: 20000  // no answer by then: it did not get through
+  readonly property int linearNoteMs: 6000
+  readonly property var linearPrioNames: ["Bez hitnosti", "Urgent", "High", "Medium", "Low"]
+  readonly property var linearFailWords: ({
+    readonly: "Linear: ključ ne smije mijenjati zadatke", changed: "Linear: netko je u međuvremenu promijenio zadatak", network: "Linear: nema veze",
+    refused: "Linear: ključ je odbijen", nokey: "Linear: ključ nije spremljen ili je zaključan", limited: "Linear: previše upita", failed: "Linear: promjena nije uspjela" })
+  function linearStatesOf(d) {
+    var out = {}
+    if (!d || typeof d !== "object") return out
+    Object.keys(d).slice(0, 40).forEach(function(team) {
+      if (!Array.isArray(d[team]) || !linearRefOk(team)) return
+      out[team] = d[team].slice(0, 20).filter(function(s) { return !!s && typeof s === "object" && linearRefOk(s.id) && typeof s.name === "string" })
+        .map(function(s) { return { id: s.id, name: s.name, type: String(s.type || ""), color: String(s.color || "") } })
+    })
+    return out
+  }
+  function linearRefOk(s) { return typeof s === "string" && /^[A-Za-z0-9_-]{1,64}$/.test(s) }
+  function linearValueOk(field, v) { return field === "priority" ? (typeof v === "number" && v >= 0 && v <= 4 && Math.floor(v) === v) : linearRefOk(v) }
+  // The choices of a field, in the order they are offered: [{ value, type, name }]. Empty until the states are read (the strip does not open).
+  function linearChoices(task, field) {
+    if (field === "priority") return [1, 2, 3, 4, 0].map(function(v) { return { value: v, type: "", name: linearPrioNames[v] } })
+    var list = task && typeof task.teamId === "string" ? linearStates[task.teamId] : null
+    return Array.isArray(list) ? list.map(function(s) { return { value: s.id, type: s.type, name: s.name } }) : []
+  }
+  // A task as the overview shows it: what Linear last said, with what was just chosen on top of it (not a choice that failed).
+  function linearLive(task) {
+    var t = task || {}
+    var out = { stateId: String(t.stateId || ""), state: String(t.state || ""), stateName: String(t.stateName || ""), priority: Number(t.priority) || 0,
+      stateWait: false, prioWait: false, undo: "", note: "" }
+    var st = linearPend[t.id + "|state"], pr = linearPend[t.id + "|priority"]
+    var c = st && st.phase !== "fail" ? linearChoices(t, "state").find(function(x) { return x.value === st.to }) : null
+    if (st && st.phase !== "fail") {
+      out.stateId = st.to
+      if (c) { out.state = c.type; out.stateName = c.name }
+      out.stateWait = st.phase === "wait"
+      if (st.phase === "ok" && st.undoable) out.undo = "state"
+    }
+    if (pr && pr.phase !== "fail") {
+      out.priority = pr.to
+      out.prioWait = pr.phase === "wait"
+      if (pr.phase === "ok" && pr.undoable && out.undo === "") out.undo = "priority"
+    }
+    ;[st, pr].forEach(function(e) { if (e && e.phase === "fail" && out.note === "") { out.note = e.note } })
+    return out
+  }
+  function linearSend(e) {
+    if (!news.running) return false
+    news.write("linear set " + JSON.stringify({ op: e.op, id: e.id, field: e.field, to: e.to, seen: e.seen }) + "\n")
+    return true
+  }
+  function linearAsk(task, field, to, seen, undoable) {
+    var now = Date.now()
+    var e = { op: "o" + (++linearOpN) + "-" + now.toString(36), id: task.id, field: field, to: to, seen: seen, phase: "wait", since: now, until: 0, undoable: undoable, note: "" }
+    var p = Object.assign({}, linearPend)
+    p[task.id + "|" + field] = e
+    linearPend = p
+    if (!linearSend(e)) linearEnd(e, "network")
+    return true
+  }
+  function linearSet(task, field, to) {
+    if (demo || !task || !linearIdOk(task.id) || (field !== "state" && field !== "priority") || !linearValueOk(field, to)) return false
+    var held = linearPend[task.id + "|" + field]
+    if (held && held.phase === "wait") return false
+    var seen = field === "state" ? linearLive(task).stateId : linearLive(task).priority
+    if (to === seen || !linearValueOk(field, seen)) return false
+    return linearAsk(task, field, to, seen, true)
+  }
+  // "Vrati": the same command the other way round, with a mark of its own.
+  function linearUndo(task, field) {
+    var e = task ? linearPend[task.id + "|" + field] : null
+    if (demo || !e || e.phase !== "ok" || !e.undoable) return false
+    return linearAsk(task, field, e.seen, e.to, false)
+  }
+  function linearEnd(e, result) {
+    var p = Object.assign({}, linearPend), key = e.id + "|" + e.field, now = Date.now()
+    if (result === "ok") p[key] = Object.assign({}, e, { phase: "ok", until: now + (e.undoable ? linearUndoMs : 1500) })
+    else p[key] = Object.assign({}, e, { phase: "fail", until: now + linearNoteMs, note: linearFailWords[result] || linearFailWords.failed })
+    linearPend = p
+  }
+  function linearSettle() {
+    linearOps.forEach(function(op) {
+      var e = op && typeof op === "object" ? linearPend[op.id + "|" + op.field] : null
+      if (!e || e.phase !== "wait" || e.op !== op.op || op.result === "busy") return
+      linearEnd(e, op.result)
+    })
+  }
+  function linearTick() {
+    var now = Date.now()
+    Object.keys(linearPend).forEach(function(k) {
+      var e = linearPend[k]
+      if (e.phase === "wait" && now - e.since > linearWaitMs) linearEnd(e, "network")
+    })
+    var gone = Object.keys(linearPend).filter(function(k) { return linearPend[k].phase !== "wait" && now >= linearPend[k].until })
+    if (!gone.length) return
+    var p = Object.assign({}, linearPend)
+    gone.forEach(function(k) { delete p[k] })
+    linearPend = p
+  }
+  Timer { interval: 500; repeat: true; running: Object.keys(root.linearPend).length > 0; onTriggered: root.linearTick() }
   function limitTint(left) { return left <= 5 ? Commons.Color.urgent : left <= 20 ? Commons.Color.warning : Commons.Color.accent }
   // Something to list: who asks, who works, pull requests and music. The limits are not a list (1.72.0): they are the rings of the overview.
   // What the open list has to show. closeEmpty asks the function, not the property: a handler of `music` runs before the property is made anew.

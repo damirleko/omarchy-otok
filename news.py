@@ -11,11 +11,17 @@ for the limits display mode; "poke" when the overview opened; "sleep" / "wake" w
 Otok 1.79.0: what Karlo (karlocicko) does in karlocicko/horvind-admin is news (KarloWatch), and the news not looked at stays as a trail
 (Trail, the file trail.json). Lines on stdin for the trail: "trail add <job as JSON>", "trail seen <id> [<kind> <made>]", "trail all", "trail read";
 every line of output carries "trail": [rows], newest first.
-Otok 1.80.0: Damir's Linear tasks (Linear, never written to); every line of output carries "linear": {"issues": [...], "at": ms, "why": ""}. "poke" (the overview opened) asks them sooner.
+Otok 1.80.0: Damir's Linear tasks (Linear; written to only by 1.82.0, see below); every line of output carries "linear": {"issues": [...], "at": ms, "why": ""}. "poke" (the overview opened) asks them sooner.
 Otok 1.81.0: Linear is read straight from its API (api.linear.app/graphql, the key from the keyring), no longer through Orca. "why" says why the last reading failed
 ("" when it did not): "nokey" (no key in the keyring), "refused" (Linear does not take the key), "limited" (Linear says to wait), "network" (no answer, or not a whole one).
 A new task of somebody else's and a comment of somebody else's on his open task are events {"k": "linear", "job": ...} (LinearWatch) and rows of the trail ("linear:<identifier>");
 "trail seen linear:H-1 <kind> <made>" takes one row (the one the island showed); "trail all" leaves them alone.
+Otok 1.82.0: the one thing written to Linear is the state or the priority of one of Damir's tasks (linear_write: one stable issueUpdate). Line on stdin:
+`linear set {"op": "<mark>", "id": "H-101", "field": "state"|"priority", "to": <state id | 0..4>, "seen": <what the island saw>}`; the same mark is never done twice,
+nothing is written when Linear no longer holds `seen` or the task is no more his, and nothing is ever written twice. Every line of output carries in "linear"
+also "states" ({team id: [{id, name, type, color}]}, backlog to completed; no Canceled, Duplicate, Triage), "ops" ([{op, id, field, to, seen, result, at}]; result is "busy",
+"ok", "changed" (not what was seen: the task carries what is really there), "readonly" (the key may not write), "refused", "limited", "network", "failed" or "nokey";
+kept 30 s) and, in each task, "stateId" and "teamId".
 """
 import fcntl, json, os, re, select, shutil, subprocess, sys, tempfile, threading, time, unicodedata
 import urllib.error, urllib.request
@@ -566,7 +572,7 @@ def fetch_news():
     return fetch_news_heads()[:2]
 
 
-# Otok 1.80.0: Damir's Linear tasks (read only: nothing is ever written to Linear). Asked every LINEAR_EVERY s and when the overview opens, but never
+# Otok 1.80.0: Damir's Linear tasks (read only until 1.82.0: then the state and the priority can be written, never anything else). Asked every LINEAR_EVERY s and when the overview opens, but never
 # twice within LINEAR_MIN s. Otok 1.81.0: straight from Linear's API. A reading that fails (no key, key refused, limit, no network, answer not whole) is no
 # empty list: the last list stays, with the time it was read, and the reason is told ("why").
 LINEAR_EVERY, LINEAR_MIN, LINEAR_WAIT, LINEAR_MAX = 120, 60, 15, 100
@@ -581,7 +587,16 @@ LINEAR_KINDS = ("linearnew", "linearcomment")  # what a Linear card says: a new 
 LINEAR_DETAILS, LINEAR_DETAIL_WAIT, LINEAR_RETRY, LINEAR_KEEP, LINEAR_FLOOD = 4, 20, 60, 500, 50  # tasks asked about at once; s to wait for one; s before a task that failed is asked again; event ids remembered; events told at once
 TRAIL_LINEAR_MAX = 10  # rows of the trail that are Linear's: they never push a pull request out of the twenty of TRAIL_MAX, nor the other way round
 LINEAR_LIST = """query($n:Int!){issues(first:$n,orderBy:updatedAt,filter:{assignee:{isMe:{eq:true}},state:{type:{nin:["completed","canceled","duplicate"]}}}){
-nodes{identifier title url priority updatedAt state{name type} team{key} assignee{id}}}}"""
+nodes{identifier title url priority updatedAt state{id name type} team{id key} assignee{id}}}}"""
+# Otok 1.82.0: the states of the teams, a task as it is now (before and after a write), and the only thing ever written: the state or the priority of a task.
+LINEAR_STATES = """query{teams(first:50){nodes{id states(first:100){nodes{id name type color position} pageInfo{hasNextPage}}} pageInfo{hasNextPage}}}"""
+LINEAR_NOW = """query($id:String!){viewer{id} issue(id:$id){id identifier priority state{id name type} team{id} assignee{id}}}"""
+LINEAR_WRITE = """mutation($id:String!,$input:IssueUpdateInput!){issueUpdate(id:$id,input:$input){success issue{id identifier priority state{id name type} team{id} assignee{id}}}}"""
+LINEAR_TYPES = ("triage", "backlog", "unstarted", "started", "completed", "canceled", "cancelled", "duplicate")  # the order of the states of a team
+LINEAR_OFFERED = ("backlog", "unstarted", "started", "completed")  # what the island offers: no Triage (only back into it), no Canceled or Duplicate (only in Linear)
+LINEAR_NOT_TO = ("canceled", "cancelled", "duplicate")  # a task is never written into these
+LINEAR_OP, LINEAR_CMD_MAX, LINEAR_OPS_KEEP, LINEAR_OPS_MAX = r"[A-Za-z0-9_.:-]{1,64}", 1000, 30, 500  # a mark; bytes of a command; s a result stays in the output; marks remembered
+LINEAR_DONE_HOLD, LINEAR_OWN, LINEAR_STATES_EVERY = 10, 120, 300  # s a task moved to Done stays on the list (6 s of "Vrati" and a reserve); s a task is "his own doing" for the watch; s between two readings of the states
 # The details of one task. Comments and history come newest first, a page at a time (LINEAR_PAGE); the two switches ask for one of them alone on a later page.
 LINEAR_ISSUE = """query($id:String!,$c:Boolean!,$h:Boolean!,$ca:String,$ha:String,$n:Int!){issue(id:$id){
 identifier title url priority createdAt updatedAt state{name type} team{key} creator{id name displayName} assignee{id name displayName}
@@ -637,16 +652,19 @@ def linear_key():
     return key
 
 
-def linear_errors(errors):
-    """"refused", "limited" or "" for the errors of an answer, by what Linear says in `extensions`."""
+def linear_errors(errors, write=False):
+    """"refused", "limited" or "" for the errors of an answer, by what Linear says in `extensions`. For a write also "readonly": the key is good but may not do this
+    (forbidden, or the words of the message; what Linear says for a key without the right to write is not in its documentation, so this is a guess)."""
     out = ""
     for e in errors if isinstance(errors, list) else []:
         ext = e.get("extensions") if isinstance(e, dict) and isinstance(e.get("extensions"), dict) else {}
         what = ("%s %s" % (ext.get("code"), ext.get("type"))).lower()
         if "ratelimit" in what.replace("_", "").replace(" ", ""):
             return "limited"
-        if "auth" in what or "forbidden" in what:
+        if "auth" in what:
             out = "refused"
+        elif "forbidden" in what or (write and re.search(r"permission|scope|not allowed|insufficient", str(e.get("message") if isinstance(e, dict) else "").lower())):
+            out = out or ("readonly" if write else "refused")
     return out
 
 
@@ -666,8 +684,17 @@ def linear_wait(headers):
 
 
 def linear_call(query, variables, wait=None):
-    """The `data` of Linear's answer to a query (read only: there is no mutation anywhere in this file). The key goes into the header Authorization and
-    nowhere else, to LINEAR_API only. LinearError otherwise; an answer with `errors` is a failure, whatever else is in it."""
+    """The `data` of Linear's answer to a query. A reading: whatever is not a `query` is refused here, so that a reading can never send a mutation (linear_write is the
+    only way to write)."""
+    if not re.match(r"\s*query\b", str(query)):
+        raise LinearError("failed")
+    return linear_post(query, variables, wait)
+
+
+def linear_post(query, variables, wait=None, write=False):
+    """The `data` of Linear's answer (the transport of the readings and of the one write). The key goes into the header Authorization and nowhere else, to LINEAR_API
+    only. LinearError otherwise; an answer with `errors` is a failure, whatever else is in it. A write is also told apart: "readonly" (the key may not write: it stays),
+    "failed" (Linear answered and did not do it), and "network" is then an outcome that is not known (the answer did not come or is not whole)."""
     left = GATE.until - time.monotonic()
     if left > 0:
         raise LinearError("limited", left)
@@ -693,15 +720,19 @@ def linear_call(query, variables, wait=None):
     except ValueError:
         d = None
     errors = d.get("errors") if isinstance(d, dict) else None
-    why = linear_errors(errors)
-    if status in (401, 403) or why == "refused":
+    why = linear_errors(errors, write)
+    if status == 401 or why == "refused" or (status == 403 and not write):
         with GATE.lock:
             GATE.key = None  # the next try asks the keyring again: the key may have been changed
         raise LinearError("refused")
+    if write and (status == 403 or why == "readonly"):
+        raise LinearError("readonly")  # the key is good, it only may not write: it stays, and so does the reading
     if status == 429 or why == "limited":
         w = linear_wait(headers)
         GATE.until = time.monotonic() + w
         raise LinearError("limited", w)
+    if write and errors and status in (200, 400) and isinstance(d, dict) and not (d.get("data") or {}).get("issueUpdate"):
+        raise LinearError("failed")
     if status != 200 or not isinstance(d, dict) or errors or not isinstance(d.get("data"), dict):
         raise LinearError("network")
     return d["data"]
@@ -739,6 +770,11 @@ def linear_space(url):
     return m.group(1).lower() if m else ""
 
 
+def task_order(t):
+    """Most urgent first (none last), then the newer number."""
+    return (t["priority"] == 0, t["priority"], -t["number"])
+
+
 def parse_linear(d):
     """The answer to the list of tasks, in the shape of Orca's `linear list` (fetch_linear puts Linear's own into it) -> [{"id", "number", "title", "url", "team", "state" (type), "stateName", "priority" (0 to 4), "updated" (s), "assignee" (id, "" when not told)}], most urgent
     first, then the newer number; None when the answer is not whole (not ok, no list). The title is somebody else's text: it is only cleaned here
@@ -769,10 +805,10 @@ def parse_linear(d):
             pr = i.get("priority")
             seen.add(ident)
             out.append({"id": ident, "number": int(ident.rsplit("-", 1)[1]), "title": title_text(i.get("title")), "url": linear_url(i.get("url"), ident),
-                        "team": title_text(team.get("key") or ident.rsplit("-", 1)[0], 10), "state": clip(state.get("type"), 20).lower(),
-                        "stateName": title_text(state.get("name"), 40), "priority": pr if isinstance(pr, int) and not isinstance(pr, bool) and 0 <= pr <= 4 else 0,
+                        "team": title_text(team.get("key") or ident.rsplit("-", 1)[0], 10), "teamId": linear_ref(team.get("id")), "state": clip(state.get("type"), 20).lower(),
+                        "stateId": linear_ref(state.get("id")), "stateName": title_text(state.get("name"), 40), "priority": pr if isinstance(pr, int) and not isinstance(pr, bool) and 0 <= pr <= 4 else 0,
                         "updated": epoch(i.get("updatedAt")), "assignee": linear_ref((i.get("assignee") or {}).get("id") if isinstance(i.get("assignee"), dict) else None)})
-        out.sort(key=lambda t: (t["priority"] == 0, t["priority"], -t["number"]))
+        out.sort(key=task_order)
         return out[:LINEAR_MAX]
     except Exception:
         return None
@@ -786,6 +822,141 @@ def fetch_linear():
     if got is None:
         raise LinearError("network")
     return got
+
+
+def parse_states(d):
+    """The answer about the teams -> {team id: [{"id", "name", "type", "color", "position"}]}, each team in the order backlog to completed (then Canceled and the like)
+    and by position; None when the answer is not whole (a page that is cut, a shape that is not the one)."""
+    try:
+        teams = d["teams"]
+        if teams["pageInfo"]["hasNextPage"]:
+            return None
+        out = {}
+        for t in teams["nodes"]:
+            tid, st = linear_ref(t["id"]), t["states"]
+            if not tid or st["pageInfo"]["hasNextPage"]:
+                return None
+            rows = []
+            for s in st["nodes"]:
+                sid, typ, pos, col = linear_ref(s.get("id")), clip(s.get("type"), 20).lower(), s.get("position"), str(s.get("color") or "")
+                if sid and typ:
+                    rows.append({"id": sid, "name": title_text(s.get("name"), 40), "type": typ, "color": col if re.fullmatch(r"#[0-9a-fA-F]{6}", col) else "",
+                                 "position": float(pos) if isinstance(pos, (int, float)) and not isinstance(pos, bool) else 0.0})
+            out[tid] = sorted(rows, key=lambda r: (LINEAR_TYPES.index(r["type"]) if r["type"] in LINEAR_TYPES else len(LINEAR_TYPES), r["position"]))
+        return out
+    except Exception:
+        return None
+
+
+def offered(states):
+    """What the island offers per team: the states from backlog to completed, without their position."""
+    return {t: [{k: s[k] for k in ("id", "name", "type", "color")} for s in rows if s["type"] in LINEAR_OFFERED] for t, rows in states.items()}
+
+
+def fetch_linear_states():
+    """parse_states of Linear's answer; LinearError when there is none or it is not whole."""
+    got = parse_states(linear_call(LINEAR_STATES, {}))
+    if got is None:
+        raise LinearError("network")
+    return got
+
+
+def parse_now(d, ident=None):
+    """A task as Linear holds it ({"issue", "viewer"} of LINEAR_NOW, or only the issue of a write) -> {"cur": {"stateId", "state" (type), "stateName", "priority"},
+    "id" (the id that issueUpdate takes), "team", "mine"}; None when it is not whole or is another task."""
+    try:
+        i = d["issue"]
+        state, who, pr = i["state"], i.get("assignee"), i["priority"]
+        if (ident is not None and i.get("identifier") != ident) or not isinstance(pr, int) or isinstance(pr, bool) or not 0 <= pr <= 4:
+            return None
+        cur = {"stateId": linear_ref(state["id"]), "state": clip(state.get("type"), 20).lower(), "stateName": title_text(state.get("name"), 40), "priority": pr}
+        uid, team, me = linear_ref(i["id"]), linear_ref(i["team"]["id"]), linear_ref((d.get("viewer") or {}).get("id"))
+        if not (cur["stateId"] and uid and team):
+            return None
+        return {"cur": cur, "id": uid, "team": team, "mine": bool(me) and isinstance(who, dict) and linear_ref(who.get("id")) == me}
+    except Exception:
+        return None
+
+
+def linear_write(uid, field, to):
+    """The one write of the whole file: issueUpdate (LINEAR_WRITE) with exactly one of stateId or priority (an integer 0 to 4; a bool is no number), always as variables,
+    the ids only when they look like ids, never a word of a task. Nothing is sent for anything else (LinearError("failed")). -> parse_now of the task as Linear answers.
+    LinearError: "readonly", "refused", "limited", "failed" (Linear did not do it), "network" (the answer did not come or is not whole: not known whether it was done)."""
+    if not linear_ref(uid):
+        raise LinearError("failed")
+    if field == "state" and linear_ref(to):
+        inp = {"stateId": to}
+    elif field == "priority" and isinstance(to, int) and not isinstance(to, bool) and 0 <= to <= 4:
+        inp = {"priority": to}
+    else:
+        raise LinearError("failed")
+    u = linear_post(LINEAR_WRITE, {"id": uid, "input": inp}, LINEAR_WAIT, write=True).get("issueUpdate")
+    if not isinstance(u, dict) or u.get("success") is not True:
+        raise LinearError("failed")
+    got = parse_now({"issue": u.get("issue")})
+    if got is None:
+        raise LinearError("network")
+    return got
+
+
+def linear_set(c, states):
+    """Does one command of the island (linear_cmd) -> (result, cur): result one of busy's ends: "ok", "changed" (the task is not his any more or the field is not what
+    was seen: nothing is written), "failed" (a state that is not of the team of the task, or is Canceled or Duplicate: nothing is written), "readonly", "refused",
+    "limited", "nokey", "network"; cur: the state and the priority as Linear really holds them when that is known, else None. It reads first, writes once and never
+    again: when the answer to the write does not come, it reads the task and says what is there ("ok" when it was done, "network" when not, "changed" when it is
+    something else), and when that fails too, "network" and no claim."""
+    ident, field, to, seen = c["id"], c["field"], c["to"], c["seen"]
+    key = "stateId" if field == "state" else "priority"
+    try:
+        now = parse_now(linear_call(LINEAR_NOW, {"id": ident}, LINEAR_WAIT), ident)
+    except LinearError as e:
+        return (e.why if e.why in LINEAR_WHY else "network"), None
+    if now is None:
+        return "network", None
+    cur = now["cur"]
+    if not now["mine"] or cur[key] != seen:
+        return "changed", cur
+    if field == "state":
+        s = next((x for x in states.get(now["team"], ()) if x["id"] == to), None)
+        if s is None or s["type"] in LINEAR_NOT_TO:
+            return "failed", cur
+    if to == seen:
+        return "ok", cur
+    try:
+        got = linear_write(now["id"], field, to)
+    except LinearError as e:
+        if e.why != "network":
+            return e.why, cur
+        got = None
+    except Exception:
+        got = None
+    if got is not None:
+        return ("ok" if got["cur"][key] == to else "failed"), got["cur"]
+    try:
+        back = parse_now(linear_call(LINEAR_NOW, {"id": ident}, LINEAR_WAIT), ident)
+    except Exception:
+        back = None
+    if back is None:
+        return "network", None
+    now = back["cur"]
+    return ("ok" if now[key] == to else "network" if now[key] == seen else "changed"), now
+
+
+def linear_cmd(c):
+    """The command of the island as it was sent ({"op", "id", "field", "to", "seen"}) or None when it is not exactly that: a mark of the allowed characters, the identifier
+    of a task, `state` with two ids or `priority` with two integers 0 to 4."""
+    if not isinstance(c, dict):
+        return None
+    op, ident, field, to, seen = (c.get(k) for k in ("op", "id", "field", "to", "seen"))
+    if not (isinstance(op, str) and re.fullmatch(LINEAR_OP, op) and isinstance(ident, str) and re.fullmatch(LINEAR_ID, ident)):
+        return None
+    if field == "state":
+        ok = bool(linear_ref(to)) and bool(linear_ref(seen))
+    elif field == "priority":
+        ok = all(isinstance(v, int) and not isinstance(v, bool) and 0 <= v <= 4 for v in (to, seen))
+    else:
+        ok = False
+    return {"op": op, "id": ident, "field": field, "to": to, "seen": seen} if ok else None
 
 
 def parse_heads(d):
@@ -818,9 +989,13 @@ class Linear:
     """The Linear tasks: asked in a thread of their own (`ask` starts the question and gives its future), never behind anything else.
     A future that ends with LinearError (or anything else, or None) is a failed reading: the list and its time stay, `why` says why (LINEAR_WHY; "" after a good one)."""
 
-    def __init__(self, ask, saved=None):
+    def __init__(self, ask, saved=None, ask_states=None):
         saved = saved if isinstance(saved, dict) else {}
         self.ask, self.future, self.asked_at, self.next_at = ask, None, 0.0, 0.0
+        # 1.82.0: the states of the teams (read apart: the list never waits for them), what a write found out (pending: ident -> {at, task, fields, until}) and the wish to read again
+        self.ask_states, self.states, self.states_future, self.states_next = ask_states, {}, None, 0.0
+        self.pending, self.again, self.blocked = {}, False, 0.0
+        self.writing = set()  # the tasks a write is queued or going for (LinearWrites tells): a held Done is not let go of meanwhile
         self.issues = [t for t in (saved.get("issues") or []) if isinstance(t, dict) and re.fullmatch(LINEAR_ID, str(t.get("id")))][:LINEAR_MAX]
         self.at = float(saved["at"]) if isinstance(saved.get("at"), (int, float)) and not isinstance(saved.get("at"), bool) else 0.0  # s since 1970 of the last good reading
         self.heads = None
@@ -848,16 +1023,85 @@ class Linear:
             changed = why != self.why
             self.why = why
             if got is not None:
+                got = self.merge(got, self.asked_at, mono)
                 changed = changed or got != self.issues
                 self.issues, self.at = got, now
                 self.reads += 1
+                self.blocked = 0.0
             elif why in ("nokey", "refused"):
                 self.next_at = mono + LINEAR_SLOW  # no use asking every two minutes; the overview opening asks anyway (poke)
             elif why == "limited":
-                self.next_at = mono + max(wait, LINEAR_EVERY)
+                self.next_at = self.blocked = mono + max(wait, LINEAR_EVERY)
+            if self.again:
+                self.again = False
+                if why in ("", "network"):
+                    self.next_at = 0.0  # a write was done while this was asked: read again at once
+        changed = self.expire(mono) or changed
+        if self.states_future is not None and self.states_future.done():
+            try:
+                got_states = self.states_future.result()
+            except Exception:
+                got_states = None
+            self.states_future = None
+            if isinstance(got_states, dict):
+                changed = changed or got_states != self.states
+                self.states, self.states_next = got_states, mono + LINEAR_STATES_EVERY
+            else:
+                self.states_next = mono + LINEAR_RETRY  # the list works without them
+        if self.ask_states and self.states_future is None and self.reads and not self.why and mono >= self.states_next:
+            self.states_future = self.ask_states()
         if self.future is None and mono >= self.next_at:
             self.future, self.asked_at, self.next_at = self.ask(), mono, mono + LINEAR_EVERY
         return changed
+
+    def note(self, ident, cur, mono, read=True):
+        """What a write found out about a task: its state and priority as Linear holds them now (`cur`, as linear_set gives it). Shown at once and kept against a reading that
+        began earlier. Done is kept on the list for LINEAR_DONE_HOLD s (the time of "Vrati"), whatever the readings say; Canceled and the like are not kept. Then (`read`) read again at once."""
+        task = next((t for t in self.issues if t["id"] == ident), None)
+        if task is None:
+            return
+        if cur["state"] in LINEAR_DONE and cur["state"] != "completed":
+            self.issues = [t for t in self.issues if t["id"] != ident]
+            self.pending.pop(ident, None)
+        else:
+            new = dict(task, **cur)
+            self.pending[ident] = {"at": mono, "task": new, "fields": dict(cur), "until": mono + LINEAR_DONE_HOLD if cur["state"] == "completed" else None}
+            self.issues = sorted([new if t["id"] == ident else t for t in self.issues], key=task_order)
+        if read:
+            self.refresh(mono)
+
+    def refresh(self, mono):
+        """Read at once, whatever LINEAR_MIN says, but not while Linear says wait."""
+        if mono < self.blocked or time.monotonic() < GATE.until:
+            return
+        if self.future is None:
+            self.next_at = 0.0
+        else:
+            self.again = True
+
+    def merge(self, got, started, mono):
+        """A reading (begun at `started`) with what the writes know: a task written to after it began has the value that was written, not the one it saw, also when it is not
+        in it; a task moved to Done stays while it is held."""
+        if not self.pending:
+            return got
+        out = {t["id"]: t for t in got}
+        for ident, p in list(self.pending.items()):
+            held = p["until"] is not None and mono < p["until"]
+            if not held and not started < p["at"]:
+                del self.pending[ident]
+            elif held or ident not in out:
+                out[ident] = p["task"]
+            else:
+                out[ident] = dict(out[ident], **p["fields"])
+        return sorted(out.values(), key=task_order)[:LINEAR_MAX]
+
+    def expire(self, mono):
+        """Lets go of what was held for too long; True when a task left the list."""
+        gone, left = [i for i, p in self.pending.items() if i not in self.writing and ((p["until"] is not None and mono >= p["until"]) or (p["until"] is None and mono - p["at"] > LINEAR_OWN))], False
+        for i in gone:
+            if self.pending.pop(i)["until"] is not None:
+                self.issues, left = [t for t in self.issues if t["id"] != i], True
+        return left
 
     def take_heads(self, heads):
         if heads is not None:
@@ -867,8 +1111,74 @@ class Linear:
         return {"issues": self.issues, "at": self.at}
 
     def view(self):
-        """What the overview gets: the tasks with the pull request each has, when they were read (ms; 0: never), and why the last reading failed ("" when it did not)."""
-        return {"issues": [dict(t, pr=task_pr(t["id"], self.heads)) for t in self.issues], "at": int(self.at * 1000), "why": self.why}
+        """What the overview gets: the tasks with the pull request each has, when they were read (ms; 0: never), why the last reading failed ("" when it did not), and
+        the states each team offers."""
+        return {"issues": [dict(t, pr=task_pr(t["id"], self.heads)) for t in self.issues], "at": int(self.at * 1000), "why": self.why, "states": offered(self.states)}
+
+
+class LinearWrites:
+    """The writes the island asks for (`linear set ...`): each in a thread of its own (`run(command, states)` gives its future of (result, cur), see linear_set), the writes
+    for one task one after the other in the order they came, those for different tasks not waiting for each other. A mark is done once, ever (remembered, not saved);
+    a line that is not right is nothing. What is done is told in `view()` for LINEAR_OPS_KEEP s: busy while it goes on, then the result."""
+
+    def __init__(self, run, linear, own=None):
+        self.run, self.linear, self.own = run, linear, own
+        self.ops, self.queue, self.running, self.ended, self.told = [], [], {}, {}, {}  # told: the marks seen (a dict, for the order)
+
+    def command(self, arg, mono, now):
+        """One line `set {json}`."""
+        if len(arg) > LINEAR_CMD_MAX:
+            return
+        try:
+            c = linear_cmd(json.loads(arg))
+        except Exception:
+            return
+        if c is None or c["op"] in self.told:
+            return
+        self.told[c["op"]] = None
+        while len(self.told) > LINEAR_OPS_MAX:
+            del self.told[next(iter(self.told))]
+        op = dict(c, result="busy", at=int(now * 1000))
+        self.ops.append(op)
+        if any(t["id"] == c["id"] for t in self.linear.issues):
+            self.queue.append(op)
+            self.linear.writing.add(c["id"])
+            if self.own:
+                self.own(c["id"], mono)  # the watch: this is his own doing
+        else:
+            op["result"], self.ended[c["op"]] = "failed", mono
+
+    def update(self, mono, now):
+        """Takes what is done, starts what is next, lets go of old results. True when what `view` says changed."""
+        changed = False
+        for ident, (op, fut) in list(self.running.items()):
+            if not fut.done():
+                continue
+            del self.running[ident]
+            try:
+                result, cur = fut.result()
+            except Exception:
+                result, cur = "failed", None
+            op["result"], op["at"], self.ended[op["op"]], changed = result, int(now * 1000), mono, True
+            if cur:
+                self.linear.note(ident, cur, mono, result in ("ok", "changed"))
+        for op in list(self.queue):
+            if op["id"] not in self.running:
+                self.queue.remove(op)
+                self.running[op["id"]] = (op, self.run(dict(op), self.linear.states))
+        for op in list(self.ops):
+            if mono - self.ended.get(op["op"], mono) > LINEAR_OPS_KEEP:
+                self.ops.remove(op)
+                del self.ended[op["op"]]
+                changed = True
+        self.linear.writing = {o["id"] for o in self.queue} | set(self.running)
+        return changed
+
+    def busy(self):
+        return bool(self.ops)
+
+    def view(self):
+        return [dict(o) for o in self.ops]
 
 
 def plain_text(v, n=140):
@@ -1023,6 +1333,7 @@ class LinearWatch:
         self.seen = {k: float(v) for k, v in seen.items() if re.fullmatch(LINEAR_ID, str(k)) and isinstance(v, (int, float)) and not isinstance(v, bool)} if isinstance(seen, dict) and self.since else {}
         self.told = [t for t in told if isinstance(t, str)][-LINEAR_KEEP:] if isinstance(told, list) else []
         self.issues, self.asking, self.retry = {}, {}, {}  # the list in force; ident -> (future, updated asked for); ident -> monotonic time of the next try
+        self.mine = {}  # ident -> monotonic time until which a change of the task is Damir's own doing (1.82.0)
 
     def state(self):
         return {"since": self.since, "me": self.me, "me_name": self.me_name, "seen": self.seen, "told": self.told[-LINEAR_KEEP:]}
@@ -1046,6 +1357,12 @@ class LinearWatch:
     def me_of(self, space):
         return self.me.get(space, "")
 
+    def own(self, ident, mono):
+        """Damir changes the task from the island: while it is Done by his own hand nothing about it is judged (what somebody else did meanwhile is judged once it is back,
+        or when it comes back to the list), so that nothing is lost and nothing is taken as told."""
+        self.mine = {k: v for k, v in self.mine.items() if v > mono}
+        self.mine[ident] = mono + LINEAR_OWN
+
     def poll(self, mono, now):
         """Takes the answers that came, asks what is to be asked. Returns the events that were found: [{"k": "linear", "job": ...}], the oldest first."""
         out = []
@@ -1060,7 +1377,7 @@ class LinearWatch:
             t = self.issues.get(ident)
             if t is None:
                 continue
-            got = self.judge(t, d, ident in self.seen) if d is not None else None
+            got = self.judge(t, d, ident in self.seen, mono) if d is not None else None
             if got is None:
                 self.retry[ident] = mono + LINEAR_RETRY
                 continue
@@ -1074,7 +1391,7 @@ class LinearWatch:
         out.sort(key=lambda e: e["job"]["made"])
         return out[-LINEAR_FLOOD:]
 
-    def judge(self, t, d, known):
+    def judge(self, t, d, known, mono=0.0):
         """The events of one task from its details, or None when they cannot be judged yet (asked again later)."""
         space = linear_space(t["url"] or d["url"])
         if not self.me_of(space) and d["assignee"] and d["assignee"]["id"]:
@@ -1086,6 +1403,8 @@ class LinearWatch:
         ident, me, since, my_name = t["id"], self.me_of(space), self.since, self.me_name.get(space, "")
         is_me = lambda p: bool(p) and (p["id"] == me if p["id"] else my_name != "" and p["name"].lower() == my_name.lower())  # by id; the name only where there is no id
         comments = sorted(d["comments"], key=lambda c: c["at"])
+        if d["state"] in LINEAR_DONE and self.mine.get(ident, 0) > mono:
+            return None  # Done by his own hand a moment ago ("Vrati" may bring it back): judged when it is clear what it is
         # Finished, cancelled or no longer his: nothing is told, and what is there stays quiet if the task comes back.
         if d["state"] in LINEAR_DONE or (d["assignee"] and d["assignee"]["id"] and d["assignee"]["id"] != me):
             self.told = (self.told + [self.cid(ident, c) for c in comments if c["at"] > since and self.cid(ident, c) not in self.told])[-LINEAR_KEEP:]
@@ -1936,16 +2255,18 @@ def main():
     pool_main = ThreadPoolExecutor(max_workers=2)  # the checks on main after a merge (1.78.0): its own, never behind the list
     watch = MainWatch(lambda u: pool_main.submit(fetch_merge, u), load_main())
     pool_lin = ThreadPoolExecutor(max_workers=1)  # Linear's tasks (1.80.0, straight from Linear since 1.81.0): its own thread, behind nothing
-    linear = Linear(lambda: pool_lin.submit(fetch_linear), load_linear())
+    linear = Linear(lambda: pool_lin.submit(fetch_linear), load_linear(), lambda: pool_lin.submit(fetch_linear_states))
     pool_det = ThreadPoolExecutor(max_workers=LINEAR_DETAILS)  # the details of the tasks (comments, activity): a thread of their own, never behind the list
     linwatch, lin_reads = LinearWatch(lambda i: pool_det.submit(fetch_linear_issue, i, linwatch.since), load_linwatch()), 0
+    pool_wr = ThreadPoolExecutor(max_workers=4)  # the writes to Linear (1.82.0): a thread of their own, never behind a reading
+    writes = LinearWrites(lambda c, st: pool_wr.submit(linear_set, c, st), linear, lambda i, m: linwatch.own(i, m))
     pool_pic = ThreadPoolExecutor(max_workers=1)  # Karlo's picture (1.79.0): not behind the list either
     karlo, trail, trail_rows, open_now, open_now_read, karlo_ended = KarloWatch(load_karlo()), Trail(), [], [], False, set()  # karlo_ended: Damir's pull requests there that GitHub says are merged or closed
     pic_ask, pic_at, pic_url = None, 0, ""  # the picture being fetched, when it was last asked (monotonic), the address of the picture
     asleep, again = False, False  # the screen is locked: systemd is not asked; a pull request was made while GitHub was asked
     gh_since, renew, renew_at = 0, None, 0  # when GitHub began not to answer (s); what the renewal said, and when it was asked (monotonic)
     while True:
-        if select.select([0], [], [], 0.2 if gone.holding() else 2)[0]:
+        if select.select([0], [], [], 0.2 if gone.holding() or writes.busy() else 2)[0]:
             chunk = os.read(0, 4096)
             if not chunk:
                 os._exit(0)  # not waiting for GitHub
@@ -1974,6 +2295,8 @@ def main():
                         trail.seen_all()
                     elif what == "read":
                         shown = None  # said again whether or not it changed
+                elif cmd == "linear" and arg.startswith("set "):
+                    writes.command(arg[4:], time.monotonic(), time.time())
                 elif cmd == "sleep":
                     asleep = True
                 elif cmd == "wake" and asleep:
@@ -2037,6 +2360,7 @@ def main():
         if pic_url and pic_ask is None and avatar_stale() and time.monotonic() - pic_at >= AVATAR_RETRY:
             pic_ask, pic_at = pool_pic.submit(fetch_avatar, pic_url), time.monotonic()
         linear.update(time.monotonic(), now)
+        writes.update(time.monotonic(), now)
         if linear.reads != lin_reads:
             lin_reads = linear.reads
             linwatch.reading(linear.issues, now)
@@ -2057,7 +2381,7 @@ def main():
         health = {k: v for k, v in (("prs", {"since": int(gh_since * 1000), "after": GH_BLIND} if gh_since else None),
                                     ("limits", limits_blind(files, now)), ("renew", renew)) if v}
         main_rows = watch.rows(now)
-        linear_view = linear.view()
+        linear_view = dict(linear.view(), ops=writes.view())
         view = json.dumps([limits, rows, opened, health, main_rows, trail_rows, linear_view])
         if events or view != shown:
             print(json.dumps({"limits": limits, "prs": rows, "open": opened, "events": events, "health": health, "main": main_rows, "trail": trail_rows,
