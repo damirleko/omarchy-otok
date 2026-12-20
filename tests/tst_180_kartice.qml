@@ -87,9 +87,9 @@ Item {
       compare(shownOf(isl, "karloInitials")[0].text, "AB", "bez slike: početna slova")
       compare(shownOf(isl, "karloBadgeText")[0].text, "\u{F0415}", "plus")
       compare(shownOf(isl, "linearClose").length, 1)
-      compare(shownOf(isl, "linearGo").length, 1)
+      compare(shownOf(isl, "linearOpenButton").length, 1)
       compare(shownOf(isl, "linearClose")[0].Accessible.name, "Zatvori")
-      compare(shownOf(isl, "linearGo")[0].Accessible.name, "Kreni H-101")
+      compare(shownOf(isl, "linearOpenButton")[0].Accessible.name, "Otvori H-101 u Linearu")
       compare(shownOf(isl, "linearText").length, 0)
       isl.destroy(); x.s.destroy()
     }
@@ -100,7 +100,7 @@ Item {
       compare(shownOf(isl, "linearText")[0].maximumLineCount, 2)
       compare(shownOf(isl, "karloBadgeText")[0].text, "\u{F017A}", "oblačić")
       compare(shownOf(isl, "linearClose").length, 1)
-      compare(shownOf(isl, "linearGo").length, 0)
+      compare(shownOf(isl, "linearOpenButton").length, 0)
       compare(shownOf(isl, "linearFooter").length, 0)
       isl.destroy(); x.s.destroy()
     }
@@ -130,7 +130,7 @@ Item {
       compare(lines.map(function(l) { return l.text }), ["Zadatak 4", "Zadatak 3", "Zadatak 2"])
       compare(shownOf(isl, "karloBadgeText")[0].text, "4")
       compare(shownOf(isl, "linearClose").length, 1)
-      compare(shownOf(isl, "linearGo").length, 0)
+      compare(shownOf(isl, "linearOpenButton").length, 0)
       isl.destroy(); x.s.destroy()
     }
     function test_04_earlier_ones_that_nobody_looked_at_come_with_the_new_one() {
@@ -205,36 +205,19 @@ Item {
       compare(shownOf(isl, "linearText")[0].text, "drugi")
       isl.destroy(); x.s.destroy()
     }
-    function test_09_kreni_only_for_h_and_mul_and_it_looks_at_the_task() {
-      var x = service(), isl = island(x.s)
-      var j = ljob("linearnew", 31, { title: "Naslov zadatka" })
-      open(x, isl, [j])
-      mouseClick(shownOf(isl, "linearGo")[0])
-      var draft = Quickshell.execLog.filter(function(a) { return a[0] === "bash" })
-      compare(draft.length, 1)
-      compare(draft[0][2], "draft"); compare(draft[0][3], "H")
-      compare(draft[0][4], "H-31 Naslov zadatka\n" + j.url)
-      compare(sent(x).filter(function(w) { return w.indexOf("trail seen") === 0 }).length, 1)
-      verify(!x.s.shown)
-      isl.destroy(); x.s.destroy()
-      var y = service(), isl2 = island(y.s)
-      open(y, isl2, [ljob("linearnew", 32, { team: "MUL" })])
-      compare(shownOf(isl2, "linearGo").length, 1, "MUL")
-      isl2.destroy(); y.s.destroy()
-      var z = service(), isl3 = island(z.s)
-      open(z, isl3, [ljob("linearnew", 33, { team: "X", ident: "X-33" })])
-      compare(shownOf(isl3, "linearGo").length, 0, "drugi timovi nemaju Kreni")
-      compare(shownOf(isl3, "linearClose").length, 1)
-      isl3.destroy(); z.s.destroy()
-    }
-    function test_09b_kreni_text_has_no_invisible_or_direction_characters() {
-      var x = service()
-      var t = { id: "H-7", team: "H", url: "https://linear.app/horvind/issue/H-7/x", title: "a\u202eb\u200bc\u2066d\u2069e\ufeff[H-7] a_b" }
-      x.s.linearGo(t)
-      var draft = Quickshell.execLog.filter(function(a) { return a[0] === "bash" && a[2] === "draft" })
-      compare(draft.length, 1)
-      compare(draft[0][4], "H-7 a b c d e [H-7] a_b\n" + t.url)
-      x.s.destroy()
+    function test_09_the_button_with_linears_mark_opens_the_task_of_every_team_and_looks_at_it() {
+      ;[{}, { team: "MUL" }, { team: "X", ident: "X-33" }].forEach(function(over, i) {
+        var x = service(), isl = island(x.s)
+        var j = ljob("linearnew", 31 + i, over)
+        open(x, isl, [j])
+        compare(shownOf(isl, "linearOpenButton").length, 1, "svi timovi imaju tipku")
+        mouseClick(shownOf(isl, "linearOpenButton")[0])
+        compare(execs(j.url).length, 1, "zadatak se otvara u Linearu")
+        compare(Quickshell.execLog.filter(function(a) { return a[0] === "bash" }).length, 0, "nikakva Claudeova sesija")
+        compare(sent(x).filter(function(w) { return w.indexOf("trail seen") === 0 }).length, 1, "događaj je pogledan")
+        verify(!x.s.shown)
+        isl.destroy(); x.s.destroy()
+      })
     }
     function test_10_do_not_disturb_keeps_the_card_back_and_the_trail_keeps_the_event() {
       var x = service(), isl = island(x.s)

@@ -1,11 +1,11 @@
-"""news.py 1.80.0: Damir's Linear tasks, read through Orca's CLI (read only), and the pull request each task has."""
+"""news.py 1.81.0: Damir's Linear tasks, read straight from Linear's API (read only), and the pull request each task has."""
+import http.server
 import json
 import os
-import stat
 import subprocess
 import tempfile
+import threading
 import time
-import urllib.parse
 import unittest
 from unittest import mock
 from otok import load
@@ -158,60 +158,6 @@ class Heads(unittest.TestCase):
         self.assertEqual([p["url"] for p in n.parse_prs(d)], [PR % 1])
 
 
-def fake_cli(directory, body):
-    path = os.path.join(directory, "orca-ide")
-    with open(path, "w") as f:
-        f.write("#!/bin/sh\n" + body + "\n")
-    os.chmod(path, os.stat(path).st_mode | stat.S_IXUSR)
-    return path
-
-
-class Fetch(unittest.TestCase):
-    def setUp(self):
-        self.dir = tempfile.TemporaryDirectory()
-        self.addCleanup(self.dir.cleanup)
-        self.runtime = os.path.join(self.dir.name, "orca-runtime.json")
-        with open(self.runtime, "w") as f:
-            json.dump({"pid": os.getpid()}, f)
-        self.patches = [mock.patch.object(n, "ORCA_RUNTIME", self.runtime), mock.patch.dict(os.environ, {"PATH": self.dir.name + ":/usr/bin:/bin"})]
-        for p in self.patches:
-            p.start()
-            self.addCleanup(p.stop)
-
-    def test_it_asks_the_cli_read_only_and_parses_the_answer(self):
-        log = os.path.join(self.dir.name, "args")
-        fake_cli(self.dir.name, 'echo "$@" > %s\ncat <<\'EOF\'\n%s\nEOF' % (log, json.dumps(answer(issue("H-1")))))
-        got = n.fetch_linear()
-        self.assertEqual([t["id"] for t in got], ["H-1"])
-        with open(log) as f:
-            said = f.read().split()
-        self.assertEqual(said[:2], ["linear", "list"])
-        self.assertFalse({"create", "update", "comment", "close"} & set(said), "only reading")
-
-    def test_orca_closed_is_no_answer_and_the_cli_is_not_called(self):
-        log = os.path.join(self.dir.name, "called")
-        fake_cli(self.dir.name, "touch %s" % log)
-        os.remove(self.runtime)
-        self.assertIsNone(n.fetch_linear())
-        with open(self.runtime, "w") as f:
-            json.dump({"pid": 2 ** 22 + 12345}, f)
-        self.assertIsNone(n.fetch_linear(), "a runtime file of a process that is gone")
-        self.assertFalse(os.path.exists(log))
-
-    def test_no_cli_bad_json_and_a_refusal_are_no_answer(self):
-        with mock.patch.object(n, "orca_cli", return_value=None):
-            self.assertIsNone(n.fetch_linear())
-        fake_cli(self.dir.name, "echo 'not json'")
-        self.assertIsNone(n.fetch_linear())
-        fake_cli(self.dir.name, 'echo \'{"ok": false, "error": {"code": "runtime_unavailable"}}\'')
-        self.assertIsNone(n.fetch_linear())
-
-    def test_a_late_answer_is_no_answer(self):
-        fake_cli(self.dir.name, "sleep 5\necho '%s'" % json.dumps(answer(issue("H-1"))))
-        with mock.patch.object(n, "LINEAR_WAIT", 1):
-            self.assertIsNone(n.fetch_linear())
-
-
 class Fut:
     def __init__(self, v, done=True):
         self.v, self._done = v, done
@@ -251,8 +197,8 @@ class Held(unittest.TestCase):
     def test_a_failed_reading_keeps_the_last_list_and_its_time(self):
         lin = self.make([[self.task(1)], None, RuntimeError("x")])
         lin.update(0, 1000.0); lin.update(1, 1001.0)
-        lin.update(200, 1200.0); self.assertFalse(lin.update(201, 1201.0))
-        lin.update(400, 1400.0); self.assertFalse(lin.update(401, 1401.0))
+        lin.update(200, 1200.0); self.assertTrue(lin.update(201, 1201.0), "only the reason changed: it is told")
+        lin.update(400, 1400.0); self.assertFalse(lin.update(401, 1401.0), "the same reason again: nothing changed")
         self.assertEqual(([t["id"] for t in lin.issues], lin.at), (["H-1"], 1001.0))
 
     def test_poke_asks_sooner_but_at_most_once_a_minute(self):
@@ -278,7 +224,7 @@ class Held(unittest.TestCase):
     def test_the_saved_list_is_there_before_the_first_reading_and_a_bad_one_is_not(self):
         lin = self.make([None], {"issues": [self.task(3), {"id": "bad"}, "x"], "at": 77})
         self.assertEqual(([t["id"] for t in lin.issues], lin.at), (["H-3"], 77.0))
-        self.assertEqual(n.Linear(lambda: Fut(None), "nonsense").view(), {"issues": [], "at": 0})
+        self.assertEqual(n.Linear(lambda: Fut(None), "nonsense").view(), {"issues": [], "at": 0, "why": ""})
 
     def test_the_view_gives_each_task_its_pull_request(self):
         lin = self.make([[self.task(5), self.task(6)]])
@@ -291,51 +237,407 @@ class Held(unittest.TestCase):
         self.assertIsNotNone(lin.view()["issues"][0]["pr"], "no answer of GitHub: the last heads stay")
 
 
-SCRIPT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "claude-window.sh")
+KEY = "lin_api_FAKE0key1for2tests3only4abcdefgh"  # a made-up key: the tests never see a real one
 
 
-class Draft(unittest.TestCase):
-    """claude-window.sh draft <H|MUL> <text>: the link of a new session in the folder of the team, the text in the box of it, nothing sent."""
+class FakeLinear:
+    """A made-up api.linear.app on 127.0.0.1: it answers the two questions of news.py from `nodes` (the list) and `details` (ident -> API shaped issue with
+    "comments", "history", newest first), a page at a time, and records every request. `script` holds canned answers (status, headers, body) that go first."""
+
+    def __init__(self):
+        self.log, self.script, self.nodes, self.details = [], [], [], {}
+        self.order = "desc"  # "asc": the connections come oldest first (to see that nothing depends on the order being the one that is usual)
+        outer = self
+
+        class Handler(http.server.BaseHTTPRequestHandler):
+            def log_message(self, *a):
+                pass
+
+            def do_POST(self):
+                body = self.rfile.read(int(self.headers.get("Content-Length") or 0)).decode()
+                outer.log.append({"path": self.path, "method": "POST", "headers": dict(self.headers), "body": body})
+                status, headers, data = outer.script.pop(0) if outer.script else outer.answer(body)
+                raw = data if isinstance(data, bytes) else json.dumps(data).encode()
+                self.send_response(status)
+                for k, v in dict({"Content-Type": "application/json"}, **headers).items():
+                    self.send_header(k, v)
+                self.send_header("Content-Length", str(len(raw)))
+                self.end_headers()
+                try:
+                    self.wfile.write(raw)
+                except OSError:  # the one who asked gave up (a late answer)
+                    pass
+
+            do_GET = do_POST
+
+        self.server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+        self.url = "http://127.0.0.1:%d/graphql" % self.server.server_address[1]
+        threading.Thread(target=self.server.serve_forever, daemon=True).start()
+
+    def close(self):
+        self.server.shutdown()
+        self.server.server_close()
+
+    def answer(self, body):
+        q = json.loads(body)
+        v = q.get("variables") or {}
+        if "mutation" in q["query"].lower():
+            return 400, {}, {"errors": [{"message": "no"}]}
+        if "issues(" in q["query"]:
+            return 200, {}, {"data": {"issues": {"nodes": self.nodes[: v.get("n", 100)]}}}
+        det = self.details.get(v.get("id"))
+        if det is None:
+            return 200, {}, {"data": {"issue": None}}
+        out = {k: det[k] for k in det if k not in ("comments", "history")}
+        for key, on, after in (("comments", v.get("c"), v.get("ca")), ("history", v.get("h"), v.get("ha"))):
+            if on:
+                rows = sorted(det[key], key=lambda x: x["createdAt"], reverse=self.order == "desc")
+                at = int(after or 0)
+                page = rows[at: at + v["n"]]
+                out[key] = {"nodes": page, "pageInfo": {"hasNextPage": at + v["n"] < len(rows), "endCursor": str(at + v["n"])}}
+        return 200, {}, {"data": {"issue": out}}
+
+    def set_detail(self, orca):
+        """The answer of a task in Orca's shape (detail_answer) becomes the answer of Linear's API."""
+        res = orca["result"]
+        det = dict(res["issue"], comments=[dict(c) for c in res["comments"]],
+                   history=[{"id": a["id"], "createdAt": a["createdAt"], "actor": a["actor"], "fromAssignee": a["changes"][0]["from"], "toAssignee": a["changes"][0]["to"]}
+                            for a in res["activity"]])
+        self.details[res["issue"]["identifier"]] = det
+
+
+class Link(unittest.TestCase):
+    """The way to Linear: the key from the keyring, the question, every way that it fails. A made-up secret-tool and a made-up Linear; no real network, no real key."""
 
     def setUp(self):
         self.dir = tempfile.TemporaryDirectory()
         self.addCleanup(self.dir.cleanup)
-        d = self.dir.name
-        for sub in ("Projekti/horvind-admin", "bin"):
-            os.makedirs(os.path.join(d, sub))
-        self.got = os.path.join(d, "got")
-        fake_cli(os.path.join(d, "bin"), "")
-        with open(os.path.join(d, "bin", "claude-desktop"), "w") as f:
-            f.write('#!/bin/sh\necho "$1" >> %s\n' % self.got)
-        with open(os.path.join(d, "bin", "hyprctl"), "w") as f:
-            f.write("#!/bin/sh\necho '[]'\n")
-        for x in ("claude-desktop", "hyprctl"):
-            os.chmod(os.path.join(d, "bin", x), 0o755)
+        self.bin = os.path.join(self.dir.name, "bin")
+        os.makedirs(self.bin)
+        self.store = os.path.join(self.dir.name, "key")
+        self.argv = os.path.join(self.dir.name, "argv")
+        self.keyring(KEY)
+        self.srv = FakeLinear()
+        self.addCleanup(self.srv.close)
+        for p in (mock.patch.object(n, "LINEAR_API", self.srv.url), mock.patch.dict(os.environ, {"PATH": self.bin + ":/usr/bin:/bin"}), mock.patch.object(n, "GATE", n.LinearGate())):
+            p.start()
+            self.addCleanup(p.stop)
 
-    def run_draft(self, *args):
-        env = dict(os.environ, HOME=self.dir.name, PATH=os.path.join(self.dir.name, "bin") + ":/usr/bin:/bin")
-        r = subprocess.run(["bash", SCRIPT, "draft", *args], env=env, capture_output=True, timeout=20)
-        time.sleep(0.8)
-        lines = []
-        if os.path.exists(self.got):
-            with open(self.got) as f:
-                lines = f.read().splitlines()
-        return r.returncode, lines
+    def keyring(self, key=None, mode="ok"):
+        """What the made-up secret-tool does: gives the key, finds none (exit 1, no words), is locked (exit 1 and a complaint) or never answers."""
+        if key is not None:
+            with open(self.store, "w") as f:
+                f.write(key + "\n")
+        body = {"ok": 'echo "$@" >> %s\ncat %s' % (self.argv, self.store), "none": "exit 1", "locked": "echo 'Cannot get secret of a locked collection' >&2\nexit 1", "slow": "sleep 5"}[mode]
+        path = os.path.join(self.bin, "secret-tool")
+        with open(path, "w") as f:
+            f.write("#!/bin/sh\n" + body + "\n")
+        os.chmod(path, 0o755)
 
-    def test_the_link_has_the_folder_and_the_whole_text_encoded(self):
-        text = "H-100 Potencijalna greška #1 & \"x\" $(touch /tmp/pwned) `y`\nhttps://linear.app/horvind/issue/H-100/x"
-        code, links = self.run_draft("H", text)
-        self.assertEqual(code, 0)
-        self.assertEqual(len(links), 1)
-        self.assertRegex(links[0], r"^claude://code/new\?folder=[A-Za-z0-9%._~-]+&q=[A-Za-z0-9%._~-]+$", "every value is encoded")
-        self.assertIn("folder=%s" % urllib.parse.quote(self.dir.name + "/Projekti/horvind-admin", safe=""), links[0])
-        self.assertEqual(urllib.parse.unquote(links[0].split("&q=")[1]), text)
-        self.assertFalse(os.path.exists("/tmp/pwned"), "the title is never run")
+    def why(self, fn, *a):
+        with self.assertRaises(n.LinearError) as c:
+            fn(*a)
+        return c.exception
 
-    def test_only_the_two_teams_and_only_a_folder_that_is_there(self):
-        for args in (("X", "H-1 a"), ("h", "H-1 a"), ("MUL", "MUL-1 a"), ("H",), ("H", ""), ("H", "/etc/passwd"), ("H", "x" * 601)):
-            self.assertEqual(self.run_draft(*args), (1, []), args)
-        self.assertEqual(self.run_draft("H", "x" * 600)[0], 0)
+    def node(self, ident, **over):
+        d = issue(ident, assignee={"id": ME})
+        d.update(over)
+        return d
+
+    def test_the_list_is_asked_with_the_key_in_the_header_only_and_only_reading(self):
+        self.srv.nodes = [self.node("H-1", priority=3), self.node("H-2", priority=1), self.node("H-3", state={"name": "Done", "type": "completed"}),
+                          self.node("H-4", state={"name": "Dup", "type": "duplicate"}), self.node("H-5", state={"name": "No", "type": "canceled"})]
+        self.assertEqual([t["id"] for t in n.fetch_linear()], ["H-2", "H-1"], "most urgent first; completed, canceled and duplicate are gone")
+        r = self.srv.log[0]
+        self.assertEqual((r["method"], r["path"], r["headers"]["Authorization"]), ("POST", "/graphql", KEY), "the key as it is, without Bearer")
+        q = json.loads(r["body"])
+        self.assertNotIn("mutation", q["query"].lower())
+        self.assertNotIn(KEY, r["body"], "never in the body")
+        self.assertNotIn(KEY, r["path"], "never in the address")
+        with open(self.argv) as f:
+            self.assertEqual(f.read().split(), ["lookup", "service", "otok", "account", "linear"])
+        self.assertIn("isMe", q["query"], "the tasks of the owner of the key")
+        for s in ("completed", "canceled", "duplicate"):
+            self.assertIn(s, q["query"])
+
+    def test_the_key_is_asked_of_the_keyring_once_and_kept_in_memory_only(self):
+        n.fetch_linear(); n.fetch_linear()
+        with open(self.argv) as f:
+            self.assertEqual(len(f.read().splitlines()), 1)
+        self.assertEqual(len(self.srv.log), 2)
+
+    def test_no_key_is_no_key_and_nothing_is_asked_of_linear(self):
+        for mode in ("none", "locked", "slow"):
+            self.keyring(mode=mode)
+            with mock.patch.object(n, "SECRET_WAIT", 1):
+                self.assertEqual(self.why(n.fetch_linear).why, "nokey", mode)
+        self.assertEqual(self.srv.log, [])
+        os.environ["PATH"] = "/nonexistent"
+        self.assertEqual(self.why(n.fetch_linear).why, "nokey", "no secret-tool at all")
+
+    def test_a_locked_keyring_is_not_remembered_as_no_key(self):
+        self.keyring(mode="locked")
+        self.assertEqual(self.why(n.fetch_linear).why, "nokey")
+        self.keyring(KEY)  # unlocked
+        self.srv.nodes = [self.node("H-1")]
+        self.assertEqual([t["id"] for t in n.fetch_linear()], ["H-1"])
+
+    def test_a_key_that_is_not_a_plain_word_is_no_key(self):
+        for bad in ("short", "has space in it 12345", "line\nbreak-123456789", "\u010dir_ilica_12345678"):
+            self.keyring(bad)
+            self.assertEqual(self.why(n.fetch_linear).why, "nokey", bad)
+        self.assertEqual(self.srv.log, [])
+
+    def test_a_key_that_linear_does_not_take_is_refused_and_asked_of_the_keyring_again(self):
+        auth = {"errors": [{"message": "Authentication required", "extensions": {"type": "authentication error", "code": "AUTHENTICATION_ERROR"}}]}
+        for status in (401, 403, 400, 200):
+            n.GATE.key = None
+            self.srv.script = [(status, {}, auth)]
+            self.assertEqual(self.why(n.fetch_linear).why, "refused", status)
+            self.assertIsNone(n.GATE.key, "a refused key is not kept")
+        self.srv.script = [(401, {}, b"not even json")]
+        self.assertEqual(self.why(n.fetch_linear).why, "refused")
+        self.srv.nodes = [self.node("H-1")]
+        self.keyring("lin_api_ANOTHER0KEY0AFTER0A0CHANGE00")
+        self.assertEqual([t["id"] for t in n.fetch_linear()], ["H-1"])
+        self.assertEqual(self.srv.log[-1]["headers"]["Authorization"], "lin_api_ANOTHER0KEY0AFTER0A0CHANGE00")
+
+    def test_a_limit_is_waited_out_and_nothing_is_asked_meanwhile(self):
+        e = self.why_of([(429, {"Retry-After": "7"}, {"errors": []})])
+        self.assertEqual((e.why, e.wait), ("limited", 7))
+        asked = len(self.srv.log)
+        self.assertEqual(self.why(n.fetch_linear).why, "limited")
+        self.assertEqual(len(self.srv.log), asked, "not a request while Linear says wait")
+        self.assertGreater(self.why(n.fetch_linear).wait, 0)
+        n.GATE.until = 0
+        e = self.why_of([(400, {"Retry-After": "30"}, {"errors": [{"message": "x", "extensions": {"code": "RATELIMITED", "type": "ratelimited"}}]})])
+        self.assertEqual((e.why, e.wait), ("limited", 30), "Linear says it also as an error of the answer")
+        n.GATE.until = 0
+        e = self.why_of([(429, {}, b"")])
+        self.assertEqual((e.why, e.wait), ("limited", n.LINEAR_EVERY), "no word of how long: the usual time")
+        n.GATE.until = 0
+        e = self.why_of([(429, {"X-RateLimit-Requests-Reset": str(int((time.time() + 40) * 1000))}, b"")])
+        self.assertTrue(30 <= e.wait <= 41, e.wait)
+        n.GATE.until = 0
+        self.assertEqual(self.why_of([(429, {"Retry-After": "999999"}, b"")]).wait, 3600, "at most an hour")
+
+    def why_of(self, script):
+        self.srv.script = script
+        return self.why(n.fetch_linear)
+
+    def test_no_answer_or_not_a_whole_one_is_a_failure_never_an_empty_list(self):
+        whole = {"data": {"issues": {"nodes": [self.node("H-1")]}}}
+        for what, script in (("500", [(500, {}, {"data": {"issues": {"nodes": []}}})]), ("html", [(200, {}, b"<html>")]), ("empty body", [(200, {}, b"")]),
+                             ("not an object", [(200, {}, [])]), ("errors with data", [(200, {}, dict(whole, errors=[{"message": "boom"}]))]),
+                             ("errors alone", [(200, {}, {"errors": [{"message": "boom"}]})]), ("no data", [(200, {}, {})]),
+                             ("data null", [(200, {}, {"data": None})]), ("no nodes", [(200, {}, {"data": {"issues": {}}})]), ("nodes not a list", [(200, {}, {"data": {"issues": {"nodes": "x"}}})]),
+                             ("graphql error with 400", [(400, {}, {"errors": [{"message": "Syntax Error"}]})])):
+            self.assertEqual(self.why_of(script).why, "network", what)
+        with mock.patch.object(n, "LINEAR_BYTES", 50):
+            self.srv.script = [(200, {}, whole)]
+            self.assertEqual(self.why(n.fetch_linear).why, "network", "an answer that is too big")
+        self.srv.nodes = []
+        self.assertEqual(n.fetch_linear(), [], "an empty list that Linear really gave is a whole answer")
+
+    def test_no_connection_and_a_late_answer_are_the_network(self):
+        with mock.patch.object(n, "LINEAR_API", "http://127.0.0.1:1/graphql"):
+            self.assertEqual(self.why(n.fetch_linear).why, "network")
+        slow = FakeLinear()
+        self.addCleanup(slow.close)
+        orig = slow.answer
+        slow.answer = lambda body: (time.sleep(3), orig(body))[1]
+        with mock.patch.object(n, "LINEAR_API", slow.url), mock.patch.object(n, "LINEAR_WAIT", 1):
+            self.assertEqual(self.why(n.fetch_linear).why, "network")
+
+    def test_a_redirect_is_refused_and_the_key_goes_nowhere_else(self):
+        other = FakeLinear()
+        self.addCleanup(other.close)
+        for code in (301, 302, 307, 308):
+            self.srv.script = [(code, {"Location": other.url}, b"")]
+            self.assertEqual(self.why(n.fetch_linear).why, "network", code)
+        self.assertEqual(other.log, [], "the other address was never asked, so it never saw the key")
+
+    def test_the_key_is_in_no_error_and_no_trace(self):
+        import traceback
+        cases = [[(401, {}, {"errors": [{"extensions": {"code": "AUTHENTICATION_ERROR"}}]})], [(429, {"Retry-After": "5"}, b"")], [(500, {}, b"x")], [(302, {"Location": "http://127.0.0.1:1/"}, b"")]]
+        for script in cases:
+            self.srv.script = list(script)
+            n.GATE.until = 0
+            try:
+                n.fetch_linear()
+            except n.LinearError as e:
+                text = "".join(traceback.format_exception(type(e), e, e.__traceback__)) + repr(e) + str(e) + repr(vars(e))
+                self.assertNotIn(KEY, text)
+                self.assertNotIn("Authorization", text)
+        with mock.patch.object(n, "linear_opener", side_effect=RuntimeError("boom")):
+            e = self.why(n.fetch_linear)
+        self.assertEqual(e.why, "network", "whatever goes wrong inside is the network, and says nothing more")
+        self.assertNotIn(KEY, "".join(traceback.format_exception(type(e), e, e.__traceback__)))
+
+    def test_a_task_answered_with_things_that_are_not_a_task_is_left_out_not_the_list(self):
+        self.srv.nodes = [self.node("H-1"), {"identifier": "bad id"}, "x", None, self.node("H-2", url="https://evil.example/x")]
+        got = n.fetch_linear()
+        self.assertEqual([(t["id"], t["url"]) for t in got], [("H-2", ""), ("H-1", "https://linear.app/horvind/issue/H-1/naslov")])
+
+    def comments(self, count, user="u-ana"):
+        start = NOW + 1
+        return [{"id": "c%03d" % i, "body": "b%d" % i, "createdAt": iso(start + i), "user": person(user)} for i in range(count)]
+
+    def api_detail(self, ident, comments=(), history=()):
+        det = dict(detail_answer(ident)["result"]["issue"], comments=list(comments), history=list(history))
+        self.srv.details[ident] = det
+        return det
+
+    def test_the_details_have_the_shape_the_rest_of_the_code_knows_whichever_the_source(self):
+        orca = detail_answer("H-7", creator=OTHER, created=NOW - 500, comments=[("c1", OTHER, NOW + 10, "tekst"), ("c2", ME, NOW + 20, "moje")], assigns=[("a1", THIRD, NOW + 5, ME)])
+        self.srv.set_detail(orca)
+        got, want = n.fetch_linear_issue("H-7"), n.parse_linear_issue(orca, "H-7")
+        for d in (got, want):
+            d["comments"].sort(key=lambda c: c["id"])
+        self.assertEqual(got, want, "the same ids, people, times and words from Linear's API as from Orca (the order of the comments is Linear's)")
+        r = json.loads(self.srv.log[0]["body"])
+        self.assertNotIn("mutation", r["query"].lower())
+        self.assertEqual(r["variables"]["id"], "H-7")
+        self.assertEqual(self.srv.log[0]["headers"]["Authorization"], KEY)
+
+    def test_the_real_shape_of_an_assignment_is_the_one_that_is_read(self):
+        """Taken from a real answer of 20.12.2026. (H-101: karlo gave it to damir): Linear's history with fromAssignee and toAssignee, the actor, the id of the entry."""
+        self.api_detail("H-101", history=[{"id": "2a43e3bd-3730-49b8-a5a8-6c6766430f89", "createdAt": "2026-12-15T07:19:48.848Z", "actor": {"id": "0c94bb4f", "name": "Karlo Čičko", "displayName": "karlo"},
+                                          "fromAssignee": {"id": "0c94bb4f", "name": "Karlo Čičko", "displayName": "karlo"}, "toAssignee": {"id": "07aff9ea", "name": "Damir Leko", "displayName": "damir"}},
+                                         {"id": "state", "createdAt": "2026-12-16T07:19:48.848Z", "actor": {"id": "07aff9ea", "displayName": "damir"}, "fromAssignee": None, "toAssignee": None}])
+        d = n.fetch_linear_issue("H-101")
+        self.assertEqual(len(d["assigns"]), 1, "an entry of the history that is no change of the assignee is no assignment")
+        a = d["assigns"][0]
+        self.assertEqual((a["id"], a["by"]["id"], a["by"]["name"], a["to"], int(a["at"])), ("2a43e3bd-3730-49b8-a5a8-6c6766430f89", "0c94bb4f", "karlo", {"07aff9ea", "damir", "damir leko"}, 1797319188))
+
+    def test_an_assignment_by_somebody_else_is_news_and_one_by_himself_is_not(self):
+        both = lambda ident, who: self.api_detail(ident, history=[{"id": "h-" + ident, "createdAt": iso(NOW + 30), "actor": person(who), "fromAssignee": None, "toAssignee": person(ME)}])
+        both("H-1", THIRD)
+        both("H-2", ME)
+        w = n.LinearWatch(lambda i: Fut(n.fetch_linear_issue(i, NOW)), {"since": NOW, "me": {"horvind": ME}, "me_name": {"horvind": "dm"}, "seen": {}, "told": []})
+        w.reading([listed("H-1", updated=NOW + 31), listed("H-2", updated=NOW + 31)], NOW + 40)
+        ev = w.poll(1.0, NOW + 41) + w.poll(2.0, NOW + 41)  # asked, then answered
+        self.assertEqual([(e["job"]["kind"], e["job"]["ident"], e["job"]["author"]) for e in ev], [("linearnew", "H-1", "ivo.ivic")], "his own assignment of H-2 is no card")
+
+    def test_more_comments_than_one_page_none_is_lost(self):
+        for order in ("desc", "asc"):
+            self.srv.order = order
+            self.api_detail("H-1", comments=self.comments(130))
+            d = n.fetch_linear_issue("H-1")  # no `since`: all that there is
+            self.assertEqual(sorted(c["id"] for c in d["comments"]), ["c%03d" % i for i in range(130)], order)
+            self.assertEqual(len(self.srv.log), 3, "3 pages of 50 for 130 comments, in either order")
+            self.srv.log.clear()
+            d = n.fetch_linear_issue("H-1", NOW + 120.5)  # a comment is new only when it is after `since`: the newest page is enough when the order is the usual one
+            self.assertTrue({"c125", "c129"} <= {c["id"] for c in d["comments"]}, order)
+            self.srv.log.clear()
+
+    def test_a_new_comment_behind_a_full_page_is_never_hidden_and_what_cannot_be_reached_is_no_answer(self):
+        self.api_detail("H-1", comments=self.comments(130))
+        got = n.fetch_linear_issue("H-1", NOW + 1)
+        self.assertEqual(len(got["comments"]), 130, "since is before all of them: the pages go to the end")
+        with mock.patch.object(n, "LINEAR_PAGES", 2):
+            self.assertIsNone(n.fetch_linear_issue("H-1", NOW), "130 comments all newer than since do not fit 2 pages of 50: not a whole answer, and so no silence about the rest")
+        with mock.patch.object(n, "LINEAR_PAGES", 2):
+            got = n.fetch_linear_issue("H-1", NOW + 110.5)
+            self.assertIsNotNone(got, "the page that shows a comment older than since is as far as it needs to go")
+            self.assertIn("c129", [c["id"] for c in got["comments"]])
+
+    def test_the_history_is_paged_too_and_an_assignment_behind_the_first_page_is_found(self):
+        hist = [{"id": "h%03d" % i, "createdAt": iso(NOW + 100 + i), "actor": person(OTHER), "fromAssignee": None, "toAssignee": person(THIRD)} for i in range(60)]
+        hist.append({"id": "mine", "createdAt": iso(NOW + 5), "actor": person(THIRD), "fromAssignee": None, "toAssignee": person(ME)})
+        self.api_detail("H-1", history=hist)
+        got = n.fetch_linear_issue("H-1", NOW)
+        self.assertIn("mine", [a["id"] for a in got["assigns"]])
+        self.assertEqual(len(got["assigns"]), 61)
+
+    def test_a_task_that_is_not_there_or_has_a_wrong_name_is_no_answer(self):
+        self.assertIsNone(n.fetch_linear_issue("H-404"))
+        self.assertIsNone(n.fetch_linear_issue("--help"))
+        self.assertIsNone(n.fetch_linear_issue("h-5"))
+        self.api_detail("H-6")
+        self.srv.details["H-5"] = self.srv.details["H-6"]
+        self.assertIsNone(n.fetch_linear_issue("H-5"), "the answer is for another task")
+        self.srv.script = [(200, {}, {"data": {"issue": {"identifier": "H-1"}}})]
+        self.assertIsNone(n.fetch_linear_issue("H-1"), "no comments in the answer")
+        self.srv.script = [(401, {}, {"errors": [{"extensions": {"code": "AUTHENTICATION_ERROR"}}]})]
+        self.assertIsNone(n.fetch_linear_issue("H-1"))
+        self.assertIsNone(n.GATE.key, "also here a refused key is dropped")
+
+    def test_the_old_state_of_orca_times_means_the_same_and_tells_nothing_false(self):
+        """A state saved by 1.80.x (since, seen by the updatedAt of the list, told) with the list of Linear: nothing is asked, nothing is told again, only new things are."""
+        saved = {"since": NOW, "me": {"horvind": ME}, "me_name": {"horvind": "dm"}, "seen": {"H-1": NOW - 1000, "H-2": NOW - 1000}, "told": ["comment:H-1:c1", "new:H-2:created"]}
+        self.srv.nodes = [self.node("H-1", updatedAt=iso(NOW - 1000)), self.node("H-2", updatedAt=iso(NOW - 1000))]
+        self.srv.set_detail(detail_answer("H-1", comments=[("c1", OTHER, NOW + 10, "told before"), ("c2", OTHER, NOW + 20, "new")]))
+        w = n.LinearWatch(lambda i: Fut(n.fetch_linear_issue(i, w.since)), saved)
+        w.reading(n.fetch_linear(), NOW + 60)
+        self.assertEqual((w.poll(1.0, NOW + 61), len(self.srv.log)), ([], 1), "the same updatedAt: no question about the details, so no event")
+        self.srv.nodes = [self.node("H-1", updatedAt=iso(NOW + 30)), self.node("H-2", updatedAt=iso(NOW - 1000))]
+        w.reading(n.fetch_linear(), NOW + 70)
+        ev = w.poll(2.0, NOW + 71) + w.poll(3.0, NOW + 71)
+        self.assertEqual([e["job"]["text"] for e in ev], ["new"], "what was told stays told; what is new is told")
+        self.assertEqual(w.me_of("multiforge"), "", "the saved id is of the workspace it was told in; the list says the rest")
+
+
+class Why(unittest.TestCase):
+    """Linear (the list held) and why a reading failed."""
+
+    def setUp(self):
+        self.results = []
+        self.asked = 0
+
+        def ask():
+            self.asked += 1
+            return Fut(self.results.pop(0))
+        self.lin = n.Linear(ask)
+
+    def task(self, i):
+        return {"id": "H-%d" % i, "number": i, "title": "t", "url": "", "team": "H", "state": "started", "stateName": "", "priority": 1, "updated": 0}
+
+    def step(self, mono, now=None):
+        self.lin.update(mono, now or 1000.0 + mono)
+
+    def test_why_is_empty_after_a_good_reading_and_tells_the_reason_after_a_bad_one_and_the_list_stays(self):
+        self.results = [[self.task(1)], n.LinearError("refused"), n.LinearError("nokey"), n.LinearError("limited", 500), RuntimeError("x"), None, [self.task(1), self.task(2)]]
+        self.step(0); self.step(1)
+        self.assertEqual((self.lin.view()["why"], len(self.lin.issues), self.lin.at), ("", 1, 1001.0))
+        for why, mono in (("refused", 1000), ("nokey", 2000), ("limited", 3000), ("network", 4000), ("network", 5000)):
+            self.step(mono); self.step(mono + 1)
+            self.assertEqual(self.lin.view()["why"], why, mono)
+            self.assertEqual(([t["id"] for t in self.lin.issues], self.lin.at), (["H-1"], 1001.0), "the last list and the time it was read stay")
+        self.step(6000); self.step(6001)
+        self.assertEqual((self.lin.view()["why"], len(self.lin.issues), self.lin.at), ("", 2, 7001.0))
+
+    def test_without_a_key_or_with_a_refused_one_it_is_asked_rarely_but_the_overview_opening_asks(self):
+        for why in ("nokey", "refused"):
+            self.asked, self.results, self.lin = 0, [n.LinearError(why)] * 5, n.Linear(lambda: (setattr(self, "asked", self.asked + 1), Fut(self.results.pop(0)))[1])
+            self.step(0); self.step(1)
+            for t in range(130, 600, 130):
+                self.step(t)
+            self.assertEqual(self.asked, 1, "no question every two minutes (%s)" % why)
+            self.step(n.LINEAR_SLOW + 2)
+            self.assertEqual(self.asked, 2, "but once in a while")
+            self.step(n.LINEAR_SLOW + 3)
+            self.lin.poke(n.LINEAR_SLOW + 100)
+            self.step(n.LINEAR_SLOW + 101)
+            self.assertEqual(self.asked, 3, "and when the overview opens")
+
+    def test_a_limit_is_waited_out(self):
+        self.results = [n.LinearError("limited", 900), [self.task(1)]]
+        self.step(0); self.step(1)
+        self.step(500)
+        self.assertEqual(self.asked, 1)
+        self.step(902)
+        self.assertEqual(self.asked, 2)
+
+    def test_a_network_failure_is_asked_again_as_usual(self):
+        self.results = [None, [self.task(1)]]
+        self.step(0); self.step(1); self.step(n.LINEAR_EVERY + 1)
+        self.assertEqual(self.asked, 2)
+
+    def test_an_unknown_reason_is_the_network(self):
+        self.results = [n.LinearError("something")]
+        self.step(0); self.step(1)
+        self.assertEqual(self.lin.view()["why"], "network")
 
 
 # ---- 1.80.0, part 2: what happens to the tasks (LinearWatch), its rows in the trail, and its details through Orca ----
@@ -695,70 +997,45 @@ class Rows(unittest.TestCase):
         self.assertEqual(len([r for r in self.t.read() if r["kind"].startswith("linear")]), 5)
 
 
-class Details(unittest.TestCase):
-    def setUp(self):
-        self.dir = tempfile.TemporaryDirectory()
-        self.addCleanup(self.dir.cleanup)
-        self.runtime = os.path.join(self.dir.name, "orca-runtime.json")
-        with open(self.runtime, "w") as f:
-            json.dump({"pid": os.getpid()}, f)
-        for p in (mock.patch.object(n, "ORCA_RUNTIME", self.runtime), mock.patch.dict(os.environ, {"PATH": self.dir.name + ":/usr/bin:/bin"})):
-            p.start()
-            self.addCleanup(p.stop)
-
-    def test_it_asks_for_comments_and_activity_and_reads_only(self):
-        log = os.path.join(self.dir.name, "args")
-        fake_cli(self.dir.name, 'echo "$@" > %s\ncat <<\'EOF\'\n%s\nEOF' % (log, json.dumps(detail_answer("H-5"))))
-        got = n.fetch_linear_issue("H-5")
-        self.assertEqual((got["title"], got["creator"]["id"]), ("Naslov", OTHER))
-        with open(log) as f:
-            said = f.read().split()
-        self.assertEqual(said[:3], ["linear", "issue", "H-5"])
-        self.assertTrue({"--comments", "--activity", "--json"} <= set(said))
-        self.assertFalse({"create", "update", "comment", "close", "set", "save-issue"} & set(said))
-
-    def test_closed_orca_a_strange_identifier_bad_json_and_a_late_answer_are_no_answer(self):
-        log = os.path.join(self.dir.name, "called")
-        fake_cli(self.dir.name, "touch %s" % log)
-        self.assertIsNone(n.fetch_linear_issue("--help"))
-        self.assertIsNone(n.fetch_linear_issue("h-5"))
-        os.remove(self.runtime)
-        self.assertIsNone(n.fetch_linear_issue("H-5"))
-        self.assertFalse(os.path.exists(log), "Orca closed: the CLI is not called")
-        with open(self.runtime, "w") as f:
-            json.dump({"pid": os.getpid()}, f)
-        fake_cli(self.dir.name, "echo 'not json'")
-        self.assertIsNone(n.fetch_linear_issue("H-5"))
-        fake_cli(self.dir.name, "sleep 5\necho '{}'")
-        with mock.patch.object(n, "LINEAR_DETAIL_WAIT", 1):
-            self.assertIsNone(n.fetch_linear_issue("H-5"))
-
-
 class Whole(unittest.TestCase):
-    """news.py as a process, with a made-up Orca: the list and the tasks are files that the test changes."""
+    """news.py as a process, with a made-up Linear and a made-up keyring: the list and the tasks are what the test sets in the made-up Linear."""
 
-    RUN = ("import sys; sys.path.insert(0, %r); from otok import load; n = load('news'); n.LINEAR_EVERY, n.LINEAR_MIN, n.LINEAR_RETRY = 1, 0, 1; n.main()"
+    RUN = ("import sys; sys.path.insert(0, %r); from otok import load; n = load('news'); n.LINEAR_EVERY, n.LINEAR_MIN, n.LINEAR_RETRY, n.LINEAR_SLOW = 1, 0, 1, 2; n.LINEAR_API = %%r; n.main()"
            % os.path.dirname(os.path.abspath(__file__)))
 
     def setUp(self):
         self.dir = tempfile.TemporaryDirectory()
         self.addCleanup(self.dir.cleanup)
         d = self.dir.name
-        os.makedirs(os.path.join(d, ".config/orca"))
         os.makedirs(os.path.join(d, "bin"))
-        self.procs = []
+        self.home = os.path.join(d, "home")
+        os.makedirs(self.home)
+        self.argv = os.path.join(d, "argv")
+        self.store = os.path.join(d, "key")  # outside the home of the process: that is where the key is looked for afterwards
+        self.keyring(KEY)
+        self.srv = FakeLinear()
+        self.addCleanup(self.srv.close)
+        self.procs, self.out, self.err = [], [], []
         self.addCleanup(lambda: [self.stop(p) for p in self.procs])
-        fake_cli(os.path.join(d, "bin"), 'if [ "$2" = list ]; then cat "$HOME/list.json"; else cat "$HOME/issue-$3.json" 2>/dev/null || echo \'{"ok":false}\'; fi')
+
+    def keyring(self, key):
+        if key is not None:
+            with open(self.store, "w") as f:
+                f.write(key + "\n")
+        path = os.path.join(self.dir.name, "bin", "secret-tool")
+        with open(path, "w") as f:
+            f.write('#!/bin/sh\necho "$@" >> %s\n[ -s %s ] && cat %s || exit 1\n' % (self.argv, self.store, self.store))
+        os.chmod(path, 0o755)
 
     def put(self, name, data):
-        with open(os.path.join(self.dir.name, name), "w") as f:
-            json.dump(data, f)
+        if name == "list.json":
+            self.srv.nodes = data["result"]["issues"]
+        else:
+            self.srv.set_detail(data)
 
     def start(self):
-        d = self.dir.name
-        self.put(".config/orca/orca-runtime.json", {"pid": os.getpid()})
-        p = subprocess.Popen([sys.executable, "-B", "-c", self.RUN], stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
-                             env=dict(os.environ, HOME=d, PATH=os.path.join(d, "bin") + ":/usr/bin:/bin"))
+        p = subprocess.Popen([sys.executable, "-B", "-c", self.RUN % self.srv.url], stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                             env=dict(os.environ, HOME=self.home, PATH=os.path.join(self.dir.name, "bin") + ":/usr/bin:/bin"))
         self.procs.append(p)
         return p
 
@@ -769,14 +1046,19 @@ class Whole(unittest.TestCase):
                 p.wait(5)
             except subprocess.TimeoutExpired:
                 p.kill()
-        p.stdout.close()
+        if not p.stdout.closed:
+            self.err.append(p.stderr.read().decode("utf-8", "replace"))
+            p.stdout.close()
+            p.stderr.close()
 
     def until(self, p, ok, wait=15):
         import select
         end, seen = time.monotonic() + wait, []
         while time.monotonic() < end:
             if select.select([p.stdout], [], [], 1)[0]:
-                got = json.loads(p.stdout.readline())
+                line = p.stdout.readline()
+                self.out.append(line.decode("utf-8", "replace"))
+                got = json.loads(line)
                 seen.append(got)
                 if ok(got):
                     return got
@@ -793,7 +1075,7 @@ class Whole(unittest.TestCase):
         self.put("list.json", answer(task(1, now - 100)))
         p = self.start()
         got = self.until(p, lambda g: g["linear"]["issues"])
-        self.assertEqual((got["events"], got["trail"]), ([], []), "the first reading is quiet")
+        self.assertEqual((got["events"], got["trail"], got["linear"]["why"]), ([], [], ""), "the first reading is quiet")
         time.sleep(2.5)
         self.put("issue-H-9.json", detail_answer("H-9", creator=OTHER, created=later))
         self.put("issue-H-1.json", detail_answer("H-1", comments=[("c1", OTHER, later, "pogledaj"), ("c0", ME, later + 1, "moje")]))
@@ -819,9 +1101,13 @@ class Whole(unittest.TestCase):
         import select
         while time.monotonic() < end:
             if select.select([p.stdout], [], [], 1)[0]:
-                quiet.append(json.loads(p.stdout.readline()))
+                line = p.stdout.readline()
+                self.out.append(line.decode("utf-8", "replace"))
+                quiet.append(json.loads(line))
         self.assertEqual([e for g in [got] + quiet for e in g["events"]], [])
         self.assertTrue(all(g["trail"] == [] for g in quiet))
+        self.stop(p)
+        self.assertNoKey()
 
     def test_a_failed_details_call_is_made_up_for_and_does_not_hold_back_the_list(self):
         now = time.time()
@@ -831,12 +1117,47 @@ class Whole(unittest.TestCase):
         p = self.start()
         self.until(p, lambda g: g["linear"]["issues"])
         time.sleep(2.5)
-        self.put("list.json", answer(task(1, now - 100), task(9, later + 8)))  # no issue-H-9.json yet: the call fails
+        self.put("list.json", answer(task(1, now - 100), task(9, later + 8)))  # nothing about H-9 yet: the call has no answer
         got = self.until(p, lambda g: len(g["linear"]["issues"]) == 2)
         self.assertEqual(got["events"], [], "the list is there, nothing wrong is told")
         self.put("issue-H-9.json", detail_answer("H-9", creator=OTHER, created=later))
         got = self.until(p, lambda g: g["events"], wait=20)
         self.assertEqual([e["job"]["ident"] for e in got["events"]], ["H-9"])
+
+    def test_no_key_then_a_key_and_a_refused_one_say_why_and_keep_the_list(self):
+        task = issue("H-1", assignee={"id": ME}, updatedAt=iso(time.time() - 100))
+        self.put("list.json", answer(task))
+        with open(self.store, "w"):
+            pass  # an empty store: the made-up secret-tool finds nothing
+        p = self.start()
+        got = self.until(p, lambda g: g["linear"]["why"] == "nokey")
+        self.assertEqual((got["linear"]["issues"], got["linear"]["at"]), ([], 0))
+        self.assertEqual(self.srv.log, [], "Linear was not asked")
+        self.keyring(KEY)
+        self.say(p, "poke")
+        got = self.until(p, lambda g: g["linear"]["issues"])
+        self.assertEqual(got["linear"]["why"], "")
+        at = got["linear"]["at"]
+        self.srv.script = [(401, {}, {"errors": [{"extensions": {"code": "AUTHENTICATION_ERROR"}}]})] * 3
+        got = self.until(p, lambda g: g["linear"]["why"] == "refused")
+        self.assertEqual(([t["id"] for t in got["linear"]["issues"]], got["linear"]["at"]), (["H-1"], at), "the last list and its time stay")
+        self.stop(p)
+        self.assertNoKey()
+
+    def assertNoKey(self):
+        """The key is nowhere but in the header: not in what the process wrote, not in its errors, not in a file of its home, not in an argument."""
+        self.assertTrue(self.srv.log, "Linear was asked")
+        for r in self.srv.log:
+            self.assertEqual(r["headers"]["Authorization"], KEY)
+            self.assertNotIn(KEY, r["body"] + r["path"])
+        for text in self.out + self.err:
+            self.assertNotIn(KEY, text)
+        for root, _, files in os.walk(self.home):
+            for f in files:
+                with open(os.path.join(root, f), "rb") as h:
+                    self.assertNotIn(KEY.encode(), h.read(), f)
+        with open(self.argv) as f:
+            self.assertNotIn(KEY, f.read())
 
 
 if __name__ == "__main__":

@@ -56,8 +56,9 @@ Item {
       property int orbsMost: 2
       property var openPrs: []
       property string prsView: "cards"
+      property string linearView: "cards"
       property string todayView: "cards"
-      function togglePrsView() { prsView = prsView === "rows" ? "cards" : "rows"; return prsView }
+      function setView(list, name) { var v = name === "rows" ? "rows" : "cards"; if (list === "linear") linearView = v; else prsView = v; return v }
       function toggleTodayView() { todayView = todayView === "rows" ? "cards" : "rows"; return todayView }
       property var openedPrs: []
       property var openedNotes: []
@@ -193,11 +194,11 @@ Item {
       compare(svc.prsView, "cards")
       compare(svc.todayView, "cards")
       prefsOf(svc).loaded()
-      compare(svc.togglePrsView(), "rows")
+      compare(svc.setView("prs", "rows"), "rows")
       compare(svc.prsView, "rows")
       compare(svc.todayView, "cards", "Danas se ne mijenja")
       compare(svc.toggleTodayView(), "rows")
-      compare(svc.togglePrsView(), "cards")
+      compare(svc.setView("prs", "cards"), "cards")
       compare(svc.todayView, "rows", "PR-ovi se ne dira Danas")
       svc.destroy()
     }
@@ -205,10 +206,10 @@ Item {
       var svc = loadRealService(), f = prefsOf(svc)
       f.loaded()
       svc.toggleLimitsMode()
-      svc.togglePrsView()
+      svc.setView("prs", "rows")
       svc.toggleTodayView()
       svc.toggleQuiet()
-      compare(JSON.parse(f.text()), { limitsMode: "used", quiet: true, prsView: "rows", todayView: "rows" })
+      compare(JSON.parse(f.text()), { limitsMode: "used", quiet: true, prsView: "rows", linearView: "cards", todayView: "rows" })
       svc.destroy()
     }
     function test_03_a_new_shell_reads_what_was_saved() {
@@ -234,14 +235,14 @@ Item {
     function test_05_a_click_before_the_file_is_read_loses_nothing() {
       var svc = loadRealService(), f = prefsOf(svc)
       verify(!svc.prefsReady)
-      svc.togglePrsView()  // cards -> rows, before the saved choice is read
+      svc.setView("prs", "rows")  // cards -> rows, before the saved choice is read
       compare(f.text(), "", "ništa se ne piše prije čitanja: bilo bi pregaženo")
       f._content = '{"limitsMode":"used","quiet":true,"prsView":"cards","todayView":"rows"}'
       f.loaded()
       compare(svc.prsView, "rows", "klik pobjeđuje spremljeno")
       compare(svc.todayView, "rows", "druga strana je čitana")
       compare(svc.limitsMode, "used"); verify(svc.hushed)
-      compare(JSON.parse(f.text()), { limitsMode: "used", quiet: true, prsView: "rows", todayView: "rows" })
+      compare(JSON.parse(f.text()), { limitsMode: "used", quiet: true, prsView: "rows", linearView: "cards", todayView: "rows" })
       svc.destroy()
     }
     function test_06_a_click_before_a_missing_file_is_saved_when_it_fails() {
@@ -254,14 +255,14 @@ Item {
     }
     function test_07_demo_saves_nothing() {
       var svc = service(true), f = prefsOf(svc)
-      svc.togglePrsView()
+      svc.setView("prs", "rows")
       compare(f.text(), "")
       svc.destroy()
     }
 
     // ---------- which PR is the big one ----------
     function big(s) { var b = findAllByName(s.view, "prBig"); return b.length ? b[0] : null }
-    function smalls(s) { return findAllByName(s.view, "prCard") }
+    function smalls(s) { return findAllByName(s.view, "prCard").concat(findAllByName(s.view, "prRow")) }
     function bigOf(list) { var s = setup({ openPrs: list }, []); wait(40); var b = big(s), n = b ? b.modelData.url.split("/").pop() : ""; gone(s); return n }
 
     function test_10_big_pr_rule_one_is_Damirs_first_with_failing_checks() {
@@ -291,7 +292,8 @@ Item {
       var s = setup({ openPrs: prs(3), prsView: "rows" }, []); wait(40)
       compare(big(s), null)
       compare(smalls(s).length, 3)
-      compare(smalls(s)[0].width, findByName(s.view, "prsList").width - 2 * findByName(s.view, "prsList").out, "male su cijele širine")
+      compare(findAllByName(s.view, "prRow").length, 3, "redci, ne male kartice")
+      compare(smalls(s)[0].width, findByName(s.view, "prsList").width - 2 * findByName(s.view, "prsList").out, "redci su cijele širine")
       gone(s)
     }
 
@@ -309,13 +311,14 @@ Item {
             band(s, withBand)
             var tag = (withBand ? "traka " : "bez trake ") + mode + " " + n + " PR-ova"
             compare(s.view.prMost, withBand ? 4 : 5, tag + ": najviše kartica")
-            var h = cardH(s), list = findByName(s.view, "prsList"), listed = mode === "cards" ? n - 1 : n
+            // The rows of the view "Redci" are lower and closer than the small cards (1.81.0, seven of them in the area).
+            var h = mode === "rows" ? 21 : cardH(s), gap = mode === "rows" ? 2 : 6, list = findByName(s.view, "prsList"), listed = mode === "cards" ? n - 1 : n
             var shown = Math.min(s.view.prShown, listed)
-            var stack = shown > 0 ? shown * h + (shown - 1) * 6 : 0
+            var stack = shown > 0 ? shown * h + (shown - 1) * gap : 0
             compare(list.height, mode === "cards" ? Math.max(stack, 126) : stack, tag + ": visina popisa")
             compare(areaOf(s).height, list.height, tag + ": visina područja")
             if (n >= 4 || mode === "cards") compare(findByName(s.view, "prsList").rows, s.view.prShown)
-            if (s.view.prShown === s.view.prMost) verify(list.height <= (withBand ? 162 : 216), tag + ": najviše " + list.height)
+            if (s.view.prShown === s.view.listMost) verify(list.height <= (withBand ? 162 : 216), tag + ": najviše " + list.height)
             if (mode === "cards") {
               compare(big(s).height, areaOf(s).height, tag + ": velika je visoka kao područje")
               compare(big(s).width, n === 1 ? areaOf(s).width : 202, tag + ": širina velike")
@@ -333,9 +336,9 @@ Item {
       var s = setup({ openPrs: prs(20), prsView: "rows" }, [])
       band(s, true)
       var list = findByName(s.view, "prsList")
-      compare(list.height, 162)
+      compare(list.height, 159, "sedam redaka od 21 i šest razmaka od 2")
       verify(list.most > 0)
-      verify(!list.layer.enabled, "stanu 4 cijele kartice: ne blijedi")
+      verify(!list.layer.enabled, "stanu 7 cijelih redaka: ne blijedi")
       mouseWheel(list, 100, 40, 0, -60); wait(40)
       verify(list.contentY > 0, "kotačić pomiče popis")
       verify(list.layer.enabled, "odrezana kartica na dnu: blijedi")
@@ -368,7 +371,7 @@ Item {
       verify(b !== null)
       compare(b.width, 28); compare(b.height, 26)
       compare(b.Accessible.role, Accessible.Button)
-      compare(b.Accessible.name, "Otvoreni PR-ovi · klik mijenja prikaz")
+      compare(b.Accessible.name, "Otvoreni PR-ovi · klik bira prikaz")
       var circle = findByName(s.view, "prsHeadCircle")
       compare(circle.width, 26); compare(circle.height, 26)
       near(circle.mapToItem(s.view, 13, 13).x, sign.mapToItem(s.view, sign.contentWidth / 2, 0).x, 1, "krug je na sredini znaka")
@@ -378,11 +381,12 @@ Item {
       compare(String(circle.color), String(Util.alpha(Commons.Color.popups.text, 0.16)))
       compare(sign.mapToItem(s.view, 0, 0).x, x0, "ikona se ne pomiče")
       var tip = findByName(findByName(s.view, "prsPart"), "headTip")
-      compare(tip.opacity, 1); compare(tip.text, "Otvoreni PR-ovi · klik mijenja prikaz")
+      compare(tip.opacity, 1); compare(tip.text, "Otvoreni PR-ovi · klik bira prikaz")
       gone(s)
     }
     function near(a, b, eps, what) { verify(Math.abs(a - b) <= eps, what + ": " + a + " ≠ " + b) }
-    function test_31_a_click_changes_only_its_side_goes_to_the_top_and_closes_the_bubble() {
+    function pick(s, name) { var b = findByName(s.view, name); mouseClick(b, 13, 13); wait(250) }
+    function test_31_a_click_on_a_view_changes_only_its_list_goes_to_the_top_and_closes_the_bubble() {
       var s = setup({ openPrs: prs(20) }, [])
       band(s, true)
       var list = findByName(s.view, "prsList")
@@ -391,12 +395,14 @@ Item {
       s.view.jobOpen = "neki-posao"
       mouseMove(headButton(s), 14, 13); wait(450)
       mouseClick(headButton(s), 14, 13); wait(250)
+      compare(s.otok.prsView, "cards", "klik na ikonu samo otvara kapsulu")
+      compare(findByName(findByName(s.view, "prsPart"), "headTip").opacity, 0, "oblačić se zatvorio")
+      pick(s, "viewRowsMouse")
       compare(s.otok.prsView, "rows")
       compare(s.otok.todayView, "cards", "Danas se ne mijenja")
       compare(list.contentY, 0, "popis je na vrhu")
-      compare(findByName(findByName(s.view, "prsPart"), "headTip").opacity, 0, "oblačić se zatvorio")
       compare(s.view.jobOpen, "neki-posao", "koraci desno se ne diraju s PR-ovima")
-      mouseClick(headButton(s), 14, 13); wait(250)
+      pick(s, "viewCardsMouse")
       compare(s.otok.prsView, "cards")
       gone(s)
     }
@@ -417,7 +423,9 @@ Item {
       var s = setup({ openPrs: prs(3) }, [])
       wait(40)
       var area = areaOf(s)
-      mouseClick(headButton(s), 14, 13)
+      mouseClick(headButton(s), 14, 13); wait(250)
+      compare(s.otok.prsView, "cards", "ikona sama ne mijenja prikaz")
+      mouseClick(findByName(s.view, "viewRowsMouse"), 13, 13)
       verify(area.opacity < 1 || s.otok.prsView === "rows")
       var seen = false
       for (var i = 0; i < 20; i++) { wait(10); if (area.opacity > 0 && area.opacity < 1) seen = true }
@@ -450,9 +458,9 @@ Item {
       var cards = smalls(s), tip = findByName(s.view, "rowTip")
       mouseMove(cards[0], 60, 12); mouseMove(cards[0], 64, 12); wait(450)
       compare(tip.opacity, 1)
-      compare(tip.text, "Provjere su prošle", "Damirov PR: samo stanje")
+      compare(tip.text, "horvind-admin\nProvjere su prošle", "Damirov PR: repozitorij, pa stanje (redak ga nema)")
       mouseMove(cards[1], 60, 12); mouseMove(cards[1], 64, 12); wait(450)
-      compare(tip.text, longTitle + "\nProvjere su prošle", "cijeli naslov pa stanje")
+      compare(tip.text, longTitle + "\nhorvind-admin\nProvjere su prošle", "cijeli naslov, repozitorij, stanje")
       mouseMove(cards[2], 60, 12); mouseMove(cards[2], 64, 12); wait(450)
       compare(tip.text, longTitle + "\nhorvind-admin · provjere su pale", "Karlov PR: s repozitorijem")
       verify(tip.x >= s.view.pad && tip.x + tip.width <= s.view.width - s.view.pad, "unutar pregleda")
@@ -782,6 +790,7 @@ Item {
       compare(list.contentY, 0); compare(s.view.jobOpen, "")
       compare(findByName(findByName(s.view, "timelinePart"), "headTip").opacity, 0)
       mouseClick(headButton(s), 14, 13); wait(250)
+      mouseClick(findByName(s.view, "viewRowsMouse"), 13, 13); wait(250)
       compare(s.otok.prsView, "rows"); compare(s.otok.todayView, "rows", "Danas se ne mijenja s PR-ovima")
       mouseClick(todayBtn(s), 14, 13); wait(250)
       compare(s.otok.todayView, "cards")
@@ -984,18 +993,20 @@ Item {
         })
       })
     }
-    function test_66_the_number_of_a_wide_pr_is_body_small_in_a_field_that_grows_with_it() {
-      var s = setup({ prsView: "rows", openPrs: [pr(1000), pr(7)] }, []); wait(60)
-      var cards = findAllByName(s.view, "prCard")
-      compare(cards.length, 2)
-      cards.forEach(function(c) {
-        var num = findByName(c, "prNumber"), tag = findByName(c, "prTagBox")
+    function test_66_the_number_of_a_pr_row_is_body_small_and_the_title_starts_after_four_digits() {
+      var s = setup({ prsView: "rows", openPrs: [pr(1000), pr(7, { author: "karlocicko" })] }, []); wait(60)
+      var rows = findAllByName(s.view, "prRow")
+      compare(rows.length, 2)
+      var at = []
+      rows.forEach(function(c) {
+        var num = findByName(c, "prNumber"), title = findByName(c, "prTitle"), tail = findByName(c, "prTail")
         compare(num.font.pixelSize, Style.font.bodySmall)
-        compare(num.width, Math.max(30, num.implicitWidth))
-        near(num.x + num.width, c.width - 11, 0.5, "desni rub broja")
-        verify(tag.x + tag.width + 8 <= num.x + 0.5, "oznaka je lijevo od broja, " + (tag.x + tag.width) + " / " + num.x)
-        verify(findByName(c, "prTitle").width >= 0)
+        near(num.x, 30, 0.5, "broj počinje isto u svakom retku")
+        verify(num.x + num.implicitWidth + 8 <= title.x + 0.5, "naslov je desno od broja, " + (num.x + num.implicitWidth) + " / " + title.x)
+        verify(title.x + title.width + (tail.width > 0 ? 8 : 0) <= c.width - 9 - tail.width + 0.5, "naslov ne ulazi u znakove desno")
+        at.push(title.x)
       })
+      compare(at[0], at[1], "naslovi počinju na istoj crti")
       gone(s)
     }
     function test_67_the_card_stays_lit_while_the_mouse_is_on_the_cross() {

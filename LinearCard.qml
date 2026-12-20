@@ -4,11 +4,11 @@ import qs.Commons as Commons
 import "LinearInk.js" as LI
 
 // The card of Linear's news (1.80.0, sketch 14): a new task of Damir's, a comment on his task, or several of them at once.
-// One new task: the author's circle with a plus, the identifier, the title, the sign of its importance and state, the round buttons x and Kreni
-// (only for the teams H and MUL). One comment: the author's circle with a bubble, the identifier, up to two lines of it, x. Several (nobody looked
+// One new task: the author's circle with a plus, the identifier, the title, the sign of its importance and state, the round buttons x and Linear's mark
+// (which opens the task in Linear). One comment: the author's circle with a bubble, the identifier, up to two lines of it, x. Several (nobody looked
 // at the earlier ones): the circle of the newest author with how many there are, up to three lines (importance and title), newest first, x for all.
 // Words other than the identifier, the title and the comment are only in the bubble under the mouse. Everything somebody else wrote is plain text.
-// Service.qml has what the buttons do (openLinear, linearDismiss, linearDismissAll, linearGo); the line along the edge and the wash are the row's (IslandRow.qml).
+// Service.qml has what the buttons do (openLinear, linearDismiss, linearDismissAll); the line along the edge and the wash are the row's (IslandRow.qml).
 Item {
   id: card
   property var otok: null
@@ -22,9 +22,7 @@ Item {
   readonly property real face: Style.space(48)
   readonly property real textX: inset + face + Style.space(13)
   readonly property real button: Style.space(36)
-  readonly property bool goable: !many && !comment && !!otok && !!otok.linearGoable && otok.linearGoable(taskOf(job))
   readonly property var lineRows: jobs.slice(0, most).map(function(j) { return { id: j.key, job: j } })
-  function taskOf(j) { return { id: j.ident, number: j.number, title: j.title, url: j.url, team: j.team, state: j.state, stateName: j.stateName, priority: j.priority } }
   function prioWord(p) { return ["Bez važnosti", "Hitno", "Visoka važnost", "Srednja važnost", "Niska važnost"][Math.max(0, Math.min(4, p || 0))] }
   function signWords(j) { return [prioWord(j.priority), String(j.stateName || "")].filter(function(t) { return t !== "" }).join(" \u00B7 ") }
   function dismiss() { if (many) otok.linearDismissAll(); else otok.linearDismiss(job) }
@@ -68,6 +66,7 @@ Item {
   component Round: Rectangle {
     id: btn
     property string glyph
+    property bool logo: false  // Linear's mark in place of the glyph
     property string words
     property color ground: Util.alpha(Commons.Color.popups.text, 0.12)
     property color over: Util.alpha(Commons.Color.popups.text, 0.22)
@@ -82,7 +81,8 @@ Item {
     Accessible.role: Accessible.Button
     Accessible.name: words
     Accessible.onPressAction: btn.clicked()
-    Plain { anchors.centerIn: parent; elide: Text.ElideNone; font.pixelSize: Style.space(18); color: btn.ink; text: btn.glyph }
+    Plain { visible: !btn.logo; anchors.centerIn: parent; elide: Text.ElideNone; font.pixelSize: Style.space(18); color: btn.ink; text: btn.glyph }
+    LinearSign { visible: btn.logo; anchors.centerIn: parent; kind: "logo"; size: Style.space(18); tone: btn.ink }
     MouseArea {
       id: mouse
       anchors.fill: parent
@@ -148,7 +148,7 @@ Item {
     }
   }
 
-  // A new task: its importance and state on the left, x and Kreni on the right.
+  // A new task: its importance and state on the left, x and Linear's mark on the right.
   Item {
     id: footer
     objectName: "linearFooter"
@@ -169,12 +169,11 @@ Item {
       anchors { right: parent.right; verticalCenter: parent.verticalCenter }
       Round { objectName: "linearClose"; glyph: "\u{F0156}"; words: "Zatvori"; onClicked: card.dismiss() }
       Round {
-        objectName: "linearGo"
-        visible: card.goable
-        glyph: "\u{F040A}"; words: "Kreni"
-        ground: LI.ink.go; over: LI.ink.goOver; ink: LI.ink.goSign
-        Accessible.name: "Kreni " + String(card.job.ident || "")
-        onClicked: { card.otok.trailSeen(card.job); card.otok.linearGo(card.taskOf(card.job)) }
+        objectName: "linearOpenButton"
+        logo: true; words: "Otvori u Linearu"
+        ground: LI.ink.lilac; over: LI.ink.card; ink: LI.ink.onLilac
+        Accessible.name: "Otvori " + String(card.job.ident || "") + " u Linearu"
+        onClicked: card.otok.openLinear(card.job)
       }
     }
   }
