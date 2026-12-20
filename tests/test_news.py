@@ -1542,6 +1542,32 @@ def kreading(karlo=(), mine=()):
     return got
 
 
+class LinearQuery(unittest.TestCase):
+    """Otok 1.80.0: the question to GitHub also gives the branch of each pull request, and the merged ones, only to mark a task of Linear."""
+    def test_the_question_has_branches_and_merged_ones(self):
+        self.assertIn("headRefName", n.QUERY)
+        self.assertIn("merged:search", n.QUERY)
+        self.assertIn("is:pr is:merged author:@me", n.QUERY)
+        self.assertIn("merged:search", n.COMBINED, "the combined question has them too")
+
+    def test_the_merged_ones_are_only_of_the_two_teams_repos(self):
+        # of the last 50 merged, 49 were of omarchy-otok, so a task of horvind-admin had no pull request
+        line = [l for l in n.QUERY.splitlines() if l.startswith("merged:search")][0]
+        self.assertIn("repo:karlocicko/horvind-admin", line)
+        self.assertIn("repo:karlocicko/multiforge", line)
+        self.assertIn("merged", n.KARLO_ALIASES, "an error there is that part only")
+
+    def test_the_news_gives_the_heads_and_the_list_is_the_same(self):
+        node = {"number": 1, "title": "t", "url": URL, "headRefName": "damir/h-1-x", "createdAt": "2026-12-06T10:00:00Z", "updatedAt": "2026-12-06T10:00:00Z",
+                "isDraft": False, "mergeable": "MERGEABLE", "author": {"login": "damir"}, "reviewThreads": {"nodes": []}, "commits": {"nodes": []}}
+        d = {"data": {"search": {"nodes": [node]}, "merged": {"nodes": [dict(node, url=URL.replace("/7", "/8"), headRefName="damir/h-2-y")]}, "others": {"nodes": []}}}
+        with mock.patch.object(n, "graphql", return_value=d):
+            prs, karlo, heads = n.fetch_news_heads()
+            self.assertEqual([p["url"] for p in prs], [URL], "a merged one is no row")
+            self.assertEqual(heads, {"open": [("damir/h-1-x", URL)], "merged": [("damir/h-2-y", URL.replace("/7", "/8"))]})
+            self.assertEqual(len(n.fetch_news()), 2, "fetch_news is what it was")
+
+
 class KarloParse(unittest.TestCase):
     def test_both_lists_and_who_made_them(self):
         got = n.parse_karlo(kanswer([knode(5)], [knode(6)]))

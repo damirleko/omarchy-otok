@@ -155,6 +155,7 @@ BarWidget {
     blind: root.blindOn
     trailCount: root.trailOn ? root.otok.trailRows.length : 0
     trailAvatar: root.trailAvatar
+    trailLinear: root.trailLinear
     trailTone: root.trailOn ? root.otok.kindTone(root.otok.trailRows[0].kind) : "transparent"
     trailInk: root.otok ? root.otok.filledInk : "#0F1215"
     cut: pill.color
@@ -245,6 +246,7 @@ BarWidget {
   readonly property bool trailOn: !!otok && otok.trailRows.length > 0
   readonly property real trailFrom: Math.max(0, tail.trailFrom)  // its place in the tail starts here
   readonly property real hitEnd: trailOn ? trailFrom : blindOn ? dotFrom : room  // what the rest of the capsule takes ends here
+  readonly property bool trailLinear: trailOn && otok.trailRows.every(function(r) { return String(r.kind).indexOf("linear") === 0 })  // all Linear's: its logo
   readonly property string trailAvatar: {
     if (!trailOn) return ""
     var rows = otok.trailRows

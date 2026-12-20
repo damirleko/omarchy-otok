@@ -32,6 +32,12 @@ Item {
   readonly property bool karlo: kind.indexOf("karlo") === 0 && kind !== "karlolist"
   readonly property bool karlos: kind === "karlolist"
   readonly property bool karloAny: karlo || karlos
+  // Linear's (1.80.0): a new task (linearnew) or a comment (linearcomment) is one card each, `linearlist` is one card with a line for each of several
+  // (Island.linearRows). LinearCard.qml draws all three; the line along the edge is its lilac.
+  readonly property bool linear: kind === "linearnew" || kind === "linearcomment"
+  readonly property bool linears: kind === "linearlist"
+  readonly property bool linearAny: linear || linears
+  readonly property bool ownCard: karloAny || linearAny  // a card of its own: the row of the others (`top`) is not drawn
   function karloWord(k, n) {
     var w = { karloopen: ["otvoren", "otvorena", "otvorenih"], karlomerged: ["spojen", "spojena", "spojenih"], karloapproved: ["odobren", "odobrena", "odobrenih"],
       karlochanges: ["traži izmjene", "traže izmjene", "traži izmjene"], karloclosed: ["zatvoren", "zatvorena", "zatvorenih"] }[k]
@@ -55,8 +61,8 @@ Item {
     else if (j.conflict === true) out.push({ glyph: "\u{F0026}", text: "sukob", tone: otok.ink(Commons.Color.urgent) })
     return out
   }
-  readonly property bool result: alone && (kind === "mainok" || kind === "mainfail" || karloAny)  // the card is all green or all red (1.78.0), or the color of Karlo's event
-  readonly property color resultTone: karloAny ? otok.kindTone(job.kind) : otok.ink(kind === "mainok" ? Qt.color("#3FB950") : Commons.Color.urgent)  // as the result of tests on ActivityCard
+  readonly property bool result: alone && (kind === "mainok" || kind === "mainfail" || karloAny || linearAny)  // the card is all green or all red (1.78.0), or the color of Karlo's event
+  readonly property color resultTone: karloAny || linearAny ? otok.kindTone(job.kind) : otok.ink(kind === "mainok" ? Qt.color("#3FB950") : Commons.Color.urgent)  // as the result of tests on ActivityCard
   readonly property bool pr: kind.indexOf("pr") === 0 || kind.indexOf("main") === 0 || karloAny  // also the result of the checks on main (1.78.0)
   readonly property bool clickable: !karlos && (alert || pr || kind === "work" || kind === "sum" || (!many && (kind === "start" || kind === "done")))
   readonly property bool alert: kind === "need" || kind === "error"
@@ -66,7 +72,7 @@ Item {
       : kind === "limit" ? Commons.Color.warning : kind === "prnew" ? prInk : Commons.Color.accent
   readonly property string said: many ? "" : String(job.said || "")
   readonly property bool hovered: hover.hovered
-  readonly property bool canPeek: hovered && !many && !big && !pr && kind !== "limit" && !showExtra
+  readonly property bool canPeek: hovered && !many && !big && !pr && !linearAny && kind !== "limit" && !showExtra
   onCanPeekChanged: if (canPeek) otok.peekAt(job); else if (hovered) otok.unpeek(); else otok.passBy(job)
   onJobChanged: if (canPeek) otok.peekAt(job)
   // What a click on its mark does.
@@ -108,7 +114,7 @@ Item {
   readonly property real wanted: Math.max(
       inset + faces.width + Style.space(11) + Math.max(title.implicitWidth, line.visible && !big ? line.implicitWidth : 0) + Style.space(10) + end.width + Style.space(overview ? 5 : 12),
       buttons.visible || decision.visible ? extra.anchors.leftMargin + (decision.visible ? decision : buttons).implicitWidth + extra.anchors.rightMargin : 0)
-  height: karlo ? kcard.height : karlos ? klist.height : top.height + (showExtra ? extra.implicitHeight + Style.space(overview ? 8 : replying ? 9 : 12) : 0)
+  height: linearAny ? lcard.height : karlo ? kcard.height : karlos ? klist.height : top.height + (showExtra ? extra.implicitHeight + Style.space(overview ? 8 : replying ? 9 : 12) : 0)
   Behavior on height { NumberAnimation { duration: Style.duration(220); easing.type: Easing.OutCubic } }
 
   HoverHandler { id: hover }
@@ -131,7 +137,7 @@ Item {
     }
     Rectangle {
       objectName: "rowResultLine"
-      visible: !row.karlos
+      visible: !row.karlos && !row.linears
       anchors { left: parent.left; right: parent.right; bottom: parent.bottom }
       height: Style.space(3); color: row.resultTone
     }
@@ -160,7 +166,7 @@ Item {
 
   Item {
     id: top
-    visible: !row.karloAny
+    visible: !row.ownCard
     width: parent.width
     height: Math.max(Style.space(row.replying ? 40 : 48), texts.implicitHeight + Style.space(row.replying ? 10 : 18))
 
@@ -185,7 +191,7 @@ Item {
       spacing: -Style.space(12)
       Repeater {
         id: rowFaces
-        model: row.karloAny ? [] : row.group ? row.otok.toolFaces(row.jobs) : row.jobs.slice(0, 3)
+        model: row.ownCard ? [] : row.group ? row.otok.toolFaces(row.jobs) : row.jobs.slice(0, 3)
         // Claude in T3 Code: the face of Claude, and a small T3 in its corner (of the last face, the others lie under the next).
         Item {
           id: slot
@@ -257,7 +263,7 @@ Item {
         color: row.otok.dim(0.8)
         wrapMode: Text.Wrap
         maximumLineCount: row.group ? 1 : row.big && !row.overview ? 3 : 2
-        text: row.karloAny ? "" : row.group ? row.otok.olderLine(row.jobs) : row.many || row.kind === "sum" ? row.otok.names(row.jobs) : row.kind === "done" && row.big ? row.otok.doneAbout(row.job) : row.big || row.askShown ? row.job.where || row.job.text
+        text: row.ownCard ? "" : row.group ? row.otok.olderLine(row.jobs) : row.many || row.kind === "sum" ? row.otok.names(row.jobs) : row.kind === "done" && row.big ? row.otok.doneAbout(row.job) : row.big || row.askShown ? row.job.where || row.job.text
             : row.kind === "start" ? row.otok.startText(row.job, 40) : row.job.text
       }
     }
@@ -361,6 +367,18 @@ Item {
         }
       }
     }
+  }
+
+  // A new task or a comment of Linear's, or several of them (1.80.0).
+  LinearCard {
+    id: lcard
+    objectName: "linearCardItem"
+    visible: row.linearAny
+    otok: row.otok
+    jobs: row.linearAny ? row.jobs : []
+    inset: row.inset
+    live: row.live
+    width: parent.width
   }
 
   // One event of Karlo (1.79.0): who and what, the title of the pull request, how big, and for an approved one the checks and a conflict.

@@ -9,6 +9,7 @@ import qs.Commons as Commons
 import "Notes.js" as N
 import "Bar.js" as Bar
 import "Activities.js" as AC
+import "LinearInk.js" as LI
 
 // What the island shows and when. One copy for all monitors: watch.py reports what
 // happens in Orca, Island.qml draws the open island, BarWidget.qml the small one.
@@ -31,8 +32,8 @@ Item {
   readonly property color micColor: light ? "#C25A00" : "#F0A35E"
   readonly property color camColor: light ? "#2F8A3C" : "#7FD18B"
   // A notification of the system: an ordinary one 8 s, an urgent one until it is closed (Damir, 14.12.2026.).
-  readonly property var holdMs: ({ start: 6000, pr: 7000, limit: 8000, note: 8000, alert: 10000, sum: 10000, list: 10000, live: 10000, all: 15000, trail: 12000, urgent: 86400000 })
-  readonly property var rank: ({ start: 1, pr: 3, limit: 4, note: 4.5, alert: 5, sum: 5, list: 6, live: 6, all: 6, trail: 6, urgent: 7 })
+  readonly property var holdMs: ({ start: 6000, pr: 7000, limit: 8000, note: 8000, alert: 10000, sum: 10000, list: 10000, live: 10000, all: 15000, trail: 12000, linear: 12000, urgent: 86400000 })
+  readonly property var rank: ({ start: 1, pr: 3, limit: 4, note: 4.5, alert: 5, sum: 5, list: 6, live: 6, all: 6, trail: 6, linear: 3, urgent: 7 })
 
   property var active: []
   property var wait: []       // needs Damir, until he clicks it or answers in Orca
@@ -197,6 +198,17 @@ Item {
   property string prsView: "cards"
   property string todayView: "cards"
   property bool prsViewTouched: false
+  // Otok 1.80.0: which of the two lists the upper left part shows (the pull requests or Linear's tasks); anything else that is read is "prs".
+  property string listKind: "prs"
+  property bool listKindTouched: false
+  function setList(kind) {
+    var k = kind === "linear" ? "linear" : "prs"
+    if (k === listKind) return listKind
+    listKindTouched = true
+    listKind = k
+    savePrefs()
+    return listKind
+  }
   property bool todayViewTouched: false
   property bool savePending: false
   function viewName(v) { return v === "rows" ? "rows" : "cards" }
@@ -215,7 +227,7 @@ Item {
   function savePrefs() {
     if (demo) return
     if (!prefsReady) { savePending = true; return }
-    prefsFile.setText(JSON.stringify({ limitsMode: limitsMode, quiet: hushed, prsView: prsView, todayView: todayView }))
+    prefsFile.setText(JSON.stringify(Object.assign({ limitsMode: limitsMode, quiet: hushed, prsView: prsView, todayView: todayView }, listKind === "linear" ? { listKind: listKind } : {})))
   }
   function sendLimitsMode() {
     if (news.running && (prefsReady || limitsModeTouched)) news.write("mode " + limitsMode + "\n")
@@ -238,6 +250,7 @@ Item {
         }
         if (d && !root.prsViewTouched) root.prsView = root.viewName(d.prsView)
         if (d && !root.todayViewTouched) root.todayView = root.viewName(d.todayView)
+        if (d && !root.listKindTouched) root.listKind = d.listKind === "linear" ? "linear" : "prs"
       } catch (e) {}
       root.flushPrefs()
     }
@@ -499,6 +512,8 @@ Item {
   property var mains: []  // merged ones whose checks on main run (1.78.0): { key, number, repo, title, url, done, total, since }, a card in the big overview only
   property var openPrs: []  // every open one, Karlo's too, for the overview
   property var lastNews: ({})
+  property var linearTasks: []  // Linear's tasks (1.80.0), as news.py reads them: [{ id, number, title, url, team, state, stateName, priority, updated, pr: { url, kind } | null }]
+  property real linearAt: 0  // ms since 1970 of the last good reading (0: never)
   property bool openKnown: false  // the last news came with the list of open pull requests
   function takeNews(n) {
     // The list first: queue may show a card at once, and it is judged by the list its own news came with.
@@ -511,7 +526,38 @@ Item {
     mains = Array.isArray(n.main) ? n.main.filter(function(m) {
       return !!m && typeof m === "object" && typeof m.key === "string" && m.key.indexOf("main:") === 0 && isFinite(m.number) && typeof m.url === "string"
     }).slice(0, 20) : []
+    if (n.linear && typeof n.linear === "object") {
+      // The same tasks again (every news carries them) are not a new list: the overview would make its cards anew and scroll to the top.
+      var tasks = Array.isArray(n.linear.issues) ? n.linear.issues.filter(linearShaped).slice(0, 100) : []
+      if (JSON.stringify(tasks) !== JSON.stringify(linearTasks)) linearTasks = tasks
+      linearAt = isFinite(n.linear.at) ? Number(n.linear.at) : 0
+    }
     closeEmpty()
+  }
+  function linearIdOk(s) { return typeof s === "string" && /^[A-Z][A-Z0-9]{0,9}-[0-9]{1,6}$/.test(s) }
+  function linearShaped(t) {
+    return !!t && typeof t === "object" && linearIdOk(t.id) && typeof t.title === "string"
+  }
+  // What a click on a task may open: only a task of Linear, with its own identifier in the address.
+  function linearUrlOk(u) {
+    return /^https:\/\/linear\.app\/[A-Za-z0-9_-]{1,64}\/issue\/[A-Z][A-Z0-9]{0,9}-[0-9]{1,6}(\/[A-Za-z0-9._~%-]{0,200})?$/.test(String(u || ""))
+  }
+  function linearOpenUrl(task) {
+    if (!demo && task && linearUrlOk(task.url)) Quickshell.execDetached(["xdg-open", task.url])
+  }
+  function linearOpen(task) {
+    linearOpenUrl(task)
+    close()
+  }
+  // "Kreni": a draft of a session of Claude in the folder of the task's team (H: horvind-admin, MUL: multiforge), with the identifier, the title and the
+  // address. The title is somebody else's text: it only travels as an argument of the script (never as code), and nothing is sent by itself.
+  function linearGoable(task) { return !!task && (task.team === "H" || task.team === "MUL") && linearShaped(task) }
+  function linearGo(task) {
+    if (!demo && linearGoable(task)) {
+      var text = task.id + " " + String(task.title).replace(/[\u0000-\u001f\u007f\u00ad\u061c\u180e\u200b-\u200f\u2028-\u202e\u2060-\u206f\ufeff]+/g, " ").trim() + (linearUrlOk(task.url) ? "\n" + task.url : "")
+      Quickshell.execDetached(["bash", script("claude-window.sh"), "draft", task.team, text])
+    }
+    close()
   }
   function limitTint(left) { return left <= 5 ? Commons.Color.urgent : left <= 20 ? Commons.Color.warning : Commons.Color.accent }
   // Something to list: who asks, who works, pull requests and music. The limits are not a list (1.72.0): they are the rings of the overview.
@@ -525,15 +571,19 @@ Item {
   // only by a click on it, on its x, or on "Sve pogledano". A card that expires, is replaced, is covered by a list, by the lock, by
   // fullscreen or by a recording, a card that waits (Ne ometaj) or is dropped as too old, and a restart of the bar all find it kept.
   // What is on a card or about to be is not counted twice (trailRows).
-  readonly property var trailKinds: ["karloopen", "karlomerged", "karloapproved", "karlochanges", "karloclosed", "prconf", "mainok", "mainfail"]
+  // Linear's two (1.80.0) share the trail with GitHub's: a row of its own for a task ("linear:H-102", news.py writes it), counted apart (trailMostLinear).
+  readonly property var linearKinds: ["linearnew", "linearcomment"]
+  readonly property var trailKinds: ["karloopen", "karlomerged", "karloapproved", "karlochanges", "karloclosed", "prconf", "mainok", "mainfail"].concat(linearKinds)
   property var trail: []  // as news.py sent it: [{ id, kind, number, repo, url, title, text, made, at, avatar, ... }], newest first
   property var trailGone: ({})  // "id|kind|made" -> true: the row of that event taken away here, until news.py's own list no longer has it (its older line may still come)
   property var unsentTrail: []  // lines for news.py that wait for it, in order (as unsentPrs)
-  readonly property int trailMost: 20
+  readonly property int trailMost: 20  // rows of GitHub's
+  readonly property int trailMostLinear: 10  // rows of Linear's: neither pushes the other out
   // "owner/repo#number", as news.py makes it: the job's own fields, else the address of the pull request; the owner always from the address
   // (that of a pull request, or of a page of checks on github.com).
   function trailId(j) {
     if (!j) return ""
+    if (isLinear(j)) return linearIdent(j) !== "" ? "linear:" + linearIdent(j) : ""
     var u = String(j.url || "")
     var o = /^https:\/\/github\.com\/([A-Za-z0-9-]+)\/([A-Za-z0-9._-]{1,60})(?:\/|$)/.exec(u)
     var m = /^https:\/\/github\.com\/[^/\s]+\/[A-Za-z0-9._-]+\/pull\/([0-9]+)$/.exec(u)
@@ -542,6 +592,10 @@ Item {
     return n > 0 && r !== "" && o ? o[1] + "/" + r + "#" + n : ""
   }
   function trailKind(j) { return !!j && trailKinds.indexOf(j.kind) >= 0 }
+  function isLinear(j) { return !!j && linearKinds.indexOf(j.kind) >= 0 }
+  function linearIdent(j) { return j && linearIdOk(j.ident) ? j.ident : "" }
+  // A job of Linear's as news.py makes it (LinearWatch.job); anything else is not drawn.
+  function linearJobOk(j) { return !!j && typeof j === "object" && isLinear(j) && linearIdent(j) !== "" && typeof j.key === "string" && typeof j.title === "string" && linearUrlOk(j.url) }
   // One row is one event of one pull request: the pull request, what it is (kind) and when it happened (made).
   function trailKey(id, kind, made) { return id + "|" + kind + "|" + (Number(made) > 0 ? Number(made) : 0) }
   function rowKey(r) { return trailKey(r.id, r.kind, r.made) }
@@ -551,7 +605,11 @@ Item {
     good.forEach(function(r) { ids[rowKey(r)] = true })
     Object.keys(trailGone).forEach(function(k) { if (ids[k]) keep[k] = true })
     trailGone = keep
-    trail = good.filter(function(r) { return !keep[rowKey(r)] }).slice(0, trailMost)
+    var count = { linear: 0, github: 0 }
+    trail = good.filter(function(r) { return !keep[rowKey(r)] }).filter(function(r) {
+      var k = isLinear(r) ? "linear" : "github"
+      return ++count[k] <= (k === "linear" ? trailMostLinear : trailMost)
+    })
   }
   function trailSend(line) {
     if (demo) return
@@ -584,12 +642,14 @@ Item {
     var same = function(j) { return !!j && trailKind(j) && trailId(j) === id && trailKey(id, j.kind, j.made) === key }
     var g = Object.assign({}, trailGone); g[key] = true; trailGone = g
     trail = trail.filter(function(r) { return rowKey(r) !== key })
-    if (buffer.some(function(e) { return e.k === "pr" && same(e.job) })) buffer = buffer.filter(function(e) { return e.k !== "pr" || !same(e.job) })
-    if (pending.pr && pending.pr.jobs.some(same)) {
-      var p = Object.assign({}, pending), left = p.pr.jobs.filter(function(j) { return !same(j) })
-      if (left.length) p.pr = { jobs: left, at: p.pr.at }; else delete p.pr
+    var own = function(e) { return e.k === "pr" || e.k === "linear" }
+    if (buffer.some(function(e) { return own(e) && same(e.job) })) buffer = buffer.filter(function(e) { return !own(e) || !same(e.job) })
+    ;["pr", "linear"].forEach(function(k) {
+      if (!pending[k] || !pending[k].jobs.some(same)) return
+      var p = Object.assign({}, pending), left = p[k].jobs.filter(function(j) { return !same(j) })
+      if (left.length) p[k] = { jobs: left, at: p[k].at }; else delete p[k]
       pending = p
-    }
+    })
     trailSend("trail seen " + id + " " + kind + " " + (Number(made) > 0 ? Number(made) : 0))
   }
   // He looked at that pull request. An event of the trail is that event; anything else (a line of the overview) is the pull request itself,
@@ -605,18 +665,44 @@ Item {
     closeEmpty()
   }
   function trailAll() {
-    trail.slice().forEach(function(r) { trailDrop(r.id, r.kind, r.made) })
+    // Only the rows the card shows (trailRows): an event that came a moment ago and waits for its card is not taken unseen.
+    trailRows.slice().forEach(function(r) { trailDrop(r.id, r.kind, r.made) })
     closeEmpty()
+  }
+  // All of Linear's that the card in front shows or counts (the x of a card of several): each of its events, one line each with its kind and time, as for
+  // GitHub's. Nothing else: a comment that came a moment ago and has not been on the card yet stays in the trail.
+  // The tasks stay in the list and in Linear; a new comment comes as news again.
+  function linearSeenAll() {
+    var seen = {}, jobs = shown && shown.k === "linear" ? shown.jobs : []
+    jobs.forEach(function(r) {
+      var id = trailId(r), key = trailKey(id, r.kind, r.made)
+      if (id === "" || seen[key]) return
+      seen[key] = true
+      trailDrop(id, r.kind, r.made)
+    })
+  }
+  // What the card of Linear shows: the news that came, and with it every earlier one that nobody looked at (the trail), one for each task,
+  // the newest of it, the newest task first. A row of the trail is made a job (its key is the task and the time of the event).
+  function linearRowJob(r) { return Object.assign({}, r, { key: "linearrow:" + r.ident + "|" + (Number(r.made) > 0 ? Number(r.made) : 0), app: "news", critical: false, since: 0 }) }
+  function linearAllJobs(fresh) {
+    var best = {}
+    var when = function(j) { return Number(j.made) > 0 ? Number(j.made) : 0 }
+    trail.filter(isLinear).map(linearRowJob).concat(fresh).forEach(function(j) {
+      var o = best[j.ident]
+      if (!o || when(j) >= when(o)) best[j.ident] = j
+    })
+    return Object.keys(best).map(function(k) { return best[k] }).sort(function(a, b) { return when(b) - when(a) })
   }
   // The trail as the island shows it: without what is on a card now, or comes to one in a moment (not while Ne ometaj, the lock or
   // fullscreen holds it back: then it is in the trail, which is what the picture is for).
   readonly property var trailRows: {
     var hidden = {}
     var hide = function(j) { var id = trailId(j); if (id !== "" && trailKind(j)) hidden[id] = true }
-    if (shown && shown.k === "pr") shown.jobs.forEach(hide)
+    if (shown && (shown.k === "pr" || shown.k === "linear")) shown.jobs.forEach(hide)
     if (!quiet && !covered) {
-      buffer.forEach(function(e) { if (e.k === "pr") hide(e.job) })
+      buffer.forEach(function(e) { if (e.k === "pr" || e.k === "linear") hide(e.job) })
       if (pending.pr) pending.pr.jobs.forEach(hide)
+      if (pending.linear) pending.linear.jobs.forEach(hide)
     }
     return trail.filter(function(r) { return !hidden[r.id] })
   }
@@ -628,7 +714,8 @@ Item {
   }
   // A row of the trail: its pull request opens and the row goes, the card stays for the others; x only takes it away.
   function trailOpen(row) {
-    if (!demo && prUrlOk(row)) Quickshell.execDetached(["xdg-open", row.url])
+    if (isLinear(row)) linearOpenUrl(row)
+    else if (!demo && prUrlOk(row)) Quickshell.execDetached(["xdg-open", row.url])
     trailSeen(row)
   }
   // How long ago, in one unit: 12 min, 2 h, 3 d. `made` is when it happened; a conflict has only the time it was noted (`at`).
@@ -639,21 +726,21 @@ Item {
   // The sign and color of an event of the trail (and of Karlo's card): the kind says both.
   readonly property color prInk: light ? "#6D4AC8" : "#A78BFA"  // the sign of a pull request that was just made, and of a merged one
   function kindTone(k) {
-    return k === "karlomerged" ? prInk
+    return linearKinds.indexOf(k) >= 0 ? ink(Qt.color(LI.ink.card)) : k === "karlomerged" ? prInk
       : ink(k === "karloopen" ? Qt.color("#58B8F5") : k === "karloapproved" || k === "mainok" ? Qt.color("#3FB950")
         : k === "karlochanges" || k === "prconf" || k === "mainfail" ? Commons.Color.urgent : Qt.color("#9AA0A6"))
   }
   // A cross for what failed or was turned down (as on the card of a red main), a triangle only for a conflict.
   function kindGlyph(k) {
-    return k === "karloopen" ? "\u{F04C2}" : k === "karlomerged" ? "\u{F062D}" : k === "karloapproved" || k === "mainok" ? "\u{F012C}"
+    return k === "linearnew" ? "\u{F0415}" : k === "linearcomment" ? "\u{F017A}" : k === "karloopen" ? "\u{F04C2}" : k === "karlomerged" ? "\u{F062D}" : k === "karloapproved" || k === "mainok" ? "\u{F012C}"
       : k === "prconf" ? "\u{F0026}" : "\u{F0156}"
   }
-  // The one place that says which waiting pull-request news is too old for a card (1.79.0): a new pull request, a green main and a
+  // The one place that says which waiting news is too old for a card (1.79.0): a new pull request, a green main, a Linear event and a
   // Karlo's event (by `made`, the time of what happened) that waited over an hour (Ne ometaj, the lock) is no news any more.
   // A job without a time, a red main, a conflict and the rest are never too old here.
   function tooOldForCard(j, now) {
     var kind = String(j.kind || "")
-    if (kind !== "prnew" && kind !== "mainok" && kind.indexOf("karlo") !== 0) return false
+    if (kind !== "prnew" && kind !== "mainok" && kind.indexOf("karlo") !== 0 && linearKinds.indexOf(kind) < 0) return false
     return j.made > 0 && now - j.made >= 3600000
   }
   // What a click may open: a pull request, or (the card of main) the page of the check that failed, which is only ever on github.com.
@@ -666,6 +753,21 @@ Item {
     seenPr(job)
     trailSeen(job)
     if (!demo && prUrlOk(job)) Quickshell.execDetached(["xdg-open", job.url])
+    close()
+  }
+  // A click on a card of Linear's, or on a line of one of several: the task opens, and only that event is looked at.
+  function openLinear(job) {
+    trailSeen(job)
+    linearOpen(job)
+  }
+  // The x of the card of one event: it is looked at, and nothing is opened.
+  function linearDismiss(job) {
+    trailSeen(job)
+    close()
+  }
+  // The x of the card of several: all of Linear's are looked at.
+  function linearDismissAll() {
+    linearSeenAll()
     close()
   }
   function seenPr(job) {
@@ -812,6 +914,9 @@ Item {
   // One icon for each tool: on the left who is next, beside it the first of ANOTHER tool (from those who wait or work, in that order),
   // and the rest only in the number, which counts everybody who waits or works but those two. (otok 1.62.0)
   readonly property var face: {
+    // While a card of Linear's is open the capsule says it: its logo before the clock, a plus (a new task) or a bubble (a comment) after it.
+    if (shown && shown.k === "linear") return { line: { id: "linear", job: null, icon: "linear", name: "", text: "" }, second: null, idle: false, time: "", more: 0, rotates: false,
+      rhythm: "", rhythmTone: "transparent", checks: "", linear: shown.jobs[0].kind === "linearcomment" ? "linearcomment" : "linearnew" }
     var l = lines
     // Whoever just finished takes the first place, unless somebody needs Damir or a pull request failed.
     var last = l.k === "idle" ? ended : ended && ended.nudge && l.alarm === "" ? ended : null
@@ -864,7 +969,7 @@ Item {
     idle.stop()
     leftField.stop()
     unpeek()
-    if (pending.done || pending.start || pending.note || pending.urgent || pending.alert || pending.sum || pending.limit || pending.pr) later(0)
+    if (pending.done || pending.start || pending.note || pending.urgent || pending.alert || pending.sum || pending.limit || pending.pr || pending.linear) later(0)
   }
   // What waits opens a moment later, so that whoever closes this one does not close that too.
   function close() { soft = false; shown = null; hovered = false; later(0) }
@@ -877,6 +982,8 @@ Item {
         : shown.k === "list" && !(looking ? listRows().length : listHeld()))) close()
   }
   function queue(events) {
+    if (Array.isArray(events) && events.some(function(e) { return !!e && e.k === "linear" && !linearJobOk(e.job) }))
+      events = events.filter(function(e) { return !e || e.k !== "linear" || linearJobOk(e.job) })
     trailAdd(events)
     // What Damir looks at just ended: its row says so, and that is enough.
     var seen = looking && lookJob ? (events || []).find(function(e) { return (e.k === "done" || e.job.kind === "prdone") && e.job.key === root.lookJob.key }) : null
@@ -1061,6 +1168,11 @@ Item {
       newer = newer.filter(function(j) { var o = openPrs.find(function(x) { return x.url === j.url }); return j.kind !== "prconf" || (!o && !openKnown) || (!!o && o.conflict === true) })
       if (newer.length) p.pr = { jobs: newer, at: p.pr.at }; else delete p.pr
     }
+    // Linear's news too (1.80.0): what waited over an hour is only in the trail by the clock.
+    if (p.linear) {
+      var lin = p.linear.jobs.filter(function(j) { return !tooOldForCard(j, now) })
+      if (lin.length) p.linear = { jobs: lin, at: p.linear.at }; else delete p.linear
+    }
     pending = p
     if (calendar && !shown) { if (p.start || p.done || p.note || p.urgent) later(1000); return }
     var screen = dropScreen()
@@ -1068,7 +1180,7 @@ Item {
     // A question of an agent goes through it too and over even that (Damir, 14.12.2026.); the urgent one comes back
     // after it. Only a screen recording holds it.
     var again = !!p.note && p.note.jobs.every(waitsAgain)  // only sticky ones that had their turn: after all the rest
-    var k = !filming && p.alert ? "alert" : p.urgent ? "urgent" : quiet ? "" : p.sum ? "sum" : p.note && !again ? "note" : p.limit ? "limit" : p.pr ? "pr" : p.start && screen === "" && !nudged.running ? "start" : ""
+    var k = !filming && p.alert ? "alert" : p.urgent ? "urgent" : quiet ? "" : p.sum ? "sum" : p.note && !again ? "note" : p.limit ? "limit" : p.pr ? "pr" : p.linear ? "linear" : p.start && screen === "" && !nudged.running ? "start" : ""
     var drops = !!p.done || (!!p.start && screen !== "")
     if (!k && again && !quiet && !drops && !dropping) {
       if (nudged.running) later(300); else k = "note"
@@ -1111,6 +1223,7 @@ Item {
     }
     if (!k) return
     var next = takeQueued(p, k)
+    if (k === "linear") next = linearAllJobs(next)
     pending = p
     open(k, next)
   }
@@ -1629,6 +1742,7 @@ Item {
   function openJob(job) {
     if (job.kind === "need" || job.kind === "error") settle(job, true)
     else if (/^(pr|main|karlo)/.test(String(job.kind || ""))) openPr(job)
+    else if (isLinear(job)) openLinear(job)
     else { go(job); close() }
   }
   function miniClicked(button, screenName, there) {

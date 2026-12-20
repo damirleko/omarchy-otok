@@ -11,8 +11,11 @@ for the limits display mode; "poke" when the overview opened; "sleep" / "wake" w
 Otok 1.79.0: what Karlo (karlocicko) does in karlocicko/horvind-admin is news (KarloWatch), and the news not looked at stays as a trail
 (Trail, the file trail.json). Lines on stdin for the trail: "trail add <job as JSON>", "trail seen <id> [<kind> <made>]", "trail all", "trail read";
 every line of output carries "trail": [rows], newest first.
+Otok 1.80.0: Damir's Linear tasks (Linear, read through Orca's CLI, never written to); every line of output carries "linear": {"issues": [...], "at": ms}. "poke" (the overview opened) asks them sooner.
+A new task of somebody else's and a comment of somebody else's on his open task are events {"k": "linear", "job": ...} (LinearWatch) and rows of the trail ("linear:<identifier>");
+"trail seen linear:H-1 <kind> <made>" takes one row (the one the island showed); "trail all" leaves them alone.
 """
-import fcntl, json, os, re, select, shutil, subprocess, sys, tempfile, time
+import fcntl, json, os, re, select, shutil, subprocess, sys, tempfile, time, unicodedata
 import urllib.error, urllib.request
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime
@@ -52,9 +55,10 @@ URL = r"https://github\.com/[A-Za-z0-9-]+/(?!\.\.?/)[A-Za-z0-9._-]+/pull/[0-9]+"
 # Damir's own everywhere, and Karlo's in the repository they share (Damir, 17.12.2026.): those are only listed.
 OTHERS = "is:pr is:open author:karlocicko repo:karlocicko/horvind-admin"
 QUERY = """query{search(query:"is:pr is:open author:@me sort:updated-desc",type:ISSUE,first:20){...prs}
+merged:search(query:"is:pr is:merged author:@me repo:karlocicko/horvind-admin repo:karlocicko/multiforge sort:updated-desc",type:ISSUE,first:50){nodes{... on PullRequest{number url headRefName}}}
 others:search(query:"%s sort:updated-desc",type:ISSUE,first:20){...prs}}
 fragment prs on SearchResultItemConnection{nodes{... on PullRequest{
-number title url createdAt updatedAt isDraft mergeable author{login} reviewThreads(first:50){nodes{isResolved}}
+number title url headRefName createdAt updatedAt isDraft mergeable author{login} reviewThreads(first:50){nodes{isResolved}}
 commits(last:1){nodes{commit{oid statusCheckRollup{state contexts(first:1){totalCount checkRunCountsByState{state count} statusContextCountsByState{state count}}}}}}}}}""" % OTHERS
 # Checks that are not finished (Otok 1.76.0); every other state of a check run or a status is a finished one.
 RUNNING = ("QUEUED", "IN_PROGRESS", "PENDING", "WAITING", "EXPECTED")
@@ -71,7 +75,7 @@ statusCheckRollup{contexts(first:100){totalCount nodes{__typename ... on CheckRu
 # Otok 1.79.0: Karlo's doings in the repository the two share. Only what karlocicko himself does; asked in the same question as the list
 # of the pull requests (COMBINED), but its failure never holds the list back.
 KARLO, KARLO_REPO = "karlocicko", "karlocicko/horvind-admin"
-KARLO_ALIASES = ("karlo", "mine", "user")  # the fields of KARLO_FIELDS: an error there is Karlo's part only
+KARLO_ALIASES = ("karlo", "mine", "user", "merged")  # the fields of KARLO_FIELDS (and the merged ones, which only mark a Linear task): an error there is that part only
 KARLO_KEEP = 500  # event ids remembered
 KARLO_FIELDS = """karlo:search(query:"is:pr author:%(who)s repo:%(repo)s sort:updated-desc",type:ISSUE,first:15){...kprs}
 mine:search(query:"is:pr author:@me repo:%(repo)s sort:updated-desc",type:ISSUE,first:15){...kprs}
@@ -92,7 +96,7 @@ AVATAR_HOST, AVATAR_MAX, AVATAR_TTL, AVATAR_RETRY = "avatars.githubusercontent.c
 SETTLE_RETRY = 300  # s before a pull request whose state GitHub did not tell is asked about again
 SETTLE_OPEN = 3600  # s before a pull request that GitHub said is still open (and is on no list) is asked about again: it may be merged by now
 TRAIL_MAX = 20  # rows of the trail: the last twenty pull requests
-TRAIL_KINDS = tuple(k for k, _ in KARLO_KINDS.values()) + ("prconf", "mainok", "mainfail")
+TRAIL_KINDS = tuple(k for k, _ in KARLO_KINDS.values()) + ("prconf", "mainok", "mainfail", "linearnew", "linearcomment")
 
 
 def clip(v, n=90):
@@ -549,11 +553,424 @@ def fetch_prs():
     return parse_prs(graphql(QUERY))
 
 
-def fetch_news():
-    """(the open pull requests, what Karlo did) from ONE question to GitHub: (None, None) when it did not answer; the second is None when that part
-    of the answer is not whole. The list of the pull requests is never held back by Karlo's part."""
+def fetch_news_heads():
+    """(the open pull requests, what Karlo did, the branches of Damir's pull requests) from ONE question to GitHub: (None, None, None) when it did not
+    answer; the second is None when that part of the answer is not whole. The list of the pull requests is never held back by Karlo's part."""
     d = graphql(COMBINED, KARLO_ALIASES)
-    return parse_prs(d), parse_karlo(d)
+    return parse_prs(d), parse_karlo(d), parse_heads(d)
+
+
+def fetch_news():
+    return fetch_news_heads()[:2]
+
+
+# Otok 1.80.0: Damir's Linear tasks, read through Orca's CLI (read only: nothing is ever written to Linear). Asked every LINEAR_EVERY s and when the
+# overview opens, but never twice within LINEAR_MIN s. Orca closed, missing, late or answering with something else is no failure: the last list
+# stays, with the time it was read, and Orca is never started for it.
+LINEAR_EVERY, LINEAR_MIN, LINEAR_WAIT, LINEAR_MAX = 120, 60, 15, 100
+ORCA_RUNTIME = HOME + "/.config/orca/orca-runtime.json"
+LINEAR_ID = r"[A-Z][A-Z0-9]{0,9}-[0-9]{1,6}"
+LINEAR_DONE = ("completed", "canceled", "cancelled")  # a finished task is nothing to start
+HEAD_MAX = 200
+LINEAR_KINDS = ("linearnew", "linearcomment")  # what a Linear card says: a new task, a comment of somebody else
+LINEAR_DETAILS, LINEAR_DETAIL_WAIT, LINEAR_RETRY, LINEAR_KEEP, LINEAR_FLOOD = 4, 20, 60, 500, 50  # tasks asked about at once; s to wait for one; s before a task that failed is asked again; event ids remembered; events told at once
+TRAIL_LINEAR_MAX = 10  # rows of the trail that are Linear's: they never push a pull request out of the twenty of TRAIL_MAX, nor the other way round
+
+
+def orca_cli():
+    """Orca's CLI (orca-ide): on the PATH first, then where Orca puts it; None when there is none."""
+    for p in (shutil.which("orca-ide"), HOME + "/.local/bin/orca-ide"):
+        if p and os.path.isfile(p) and os.access(p, os.X_OK):
+            return p
+    return None
+
+
+def orca_runs():
+    """Whether Orca runs: its runtime file names a living process. Costs no CLI call, and the CLI is not asked when it does not."""
+    try:
+        with open(ORCA_RUNTIME) as f:
+            os.kill(int(json.load(f)["pid"]), 0)
+        return True
+    except PermissionError:
+        return True
+    except Exception:
+        return False
+
+
+def linear_ref(v):
+    """An id of Linear (a user), only when it looks like one: letters, digits and dashes."""
+    return str(v) if isinstance(v, str) and re.fullmatch(r"[A-Za-z0-9_-]{1,64}", v) else ""
+
+
+def linear_url(u, ident):
+    """The address of a task, only when it is https://linear.app/<workspace>/issue/<identifier>[/<slug>] and says the identifier it is for."""
+    m = re.fullmatch(r"https://linear\.app/([A-Za-z0-9_-]{1,64})/issue/(" + LINEAR_ID + r")(?:/[A-Za-z0-9._~%-]{0,200})?", str(u or ""))
+    return str(u) if m and m.group(2).lower() == ident.lower() else ""
+
+
+def title_text(v, n=160):
+    """A title of Linear (also the name of a state and a team): control, invisible and direction-turning characters gone, runs of blanks one, cut to n.
+    Markdown stays as it is. A zero width joiner stays between two emoji, so that a compound one (a person at a computer) is not broken."""
+    t = str(v or "")
+
+    def emoji(c):
+        return unicodedata.category(c) in ("So", "Sk") or c == "\ufe0f"
+
+    out = []
+    for i, c in enumerate(t):
+        join = c == "\u200d" and 0 < i < len(t) - 1 and emoji(t[i - 1]) and emoji(t[i + 1])
+        out.append(" " if not join and unicodedata.category(c) in ("Cf", "Zl", "Zp") else c)
+    return clip("".join(out), n)
+
+
+def linear_space(url):
+    """The workspace a task is in (the first part of its address, lower case), "" when the address is none: the id of Damir is the id of one workspace."""
+    m = re.match(r"https://linear\.app/([A-Za-z0-9_-]{1,64})/issue/", str(url or ""))
+    return m.group(1).lower() if m else ""
+
+
+def parse_linear(d):
+    """Orca's answer to `linear list` -> [{"id", "number", "title", "url", "team", "state" (type), "stateName", "priority" (0 to 4), "updated" (s), "assignee" (id, "" when not told)}], most urgent
+    first, then the newer number; None when the answer is not whole (not ok, no list). The title is somebody else's text: it is only cleaned here
+    (control characters and runs of blanks), and every later use takes it as plain text. A task that is not valid is left out, not the list."""
+    try:
+        if not isinstance(d, dict) or d.get("ok") is False:
+            return None
+        res = d.get("result")
+        box = res if "result" in d else d  # the list and its words stand together, in "result" or at the top
+        raw = box.get("issues") if isinstance(box, dict) else None
+        if not isinstance(raw, list):
+            return None
+        # Cut short (truncated, partial, an error of a workspace): the last list stays. "hasMore" alone only says that the page was full: what is there is real,
+        # and a list that waits for a "whole" answer that never comes would freeze for good.
+        for m in (box, d.get("meta"), box.get("meta")):
+            if isinstance(m, dict) and (m.get("truncated") is True or m.get("partial") is True or m.get("workspaceErrors")):
+                return None
+        out, seen = [], set()
+        for i in raw:
+            if not isinstance(i, dict):
+                continue
+            ident = str(i.get("identifier") or "")
+            if not re.fullmatch(LINEAR_ID, ident) or ident in seen:
+                continue
+            state, team = i.get("state") if isinstance(i.get("state"), dict) else {}, i.get("team") if isinstance(i.get("team"), dict) else {}
+            if str(state.get("type") or "").lower() in LINEAR_DONE:
+                continue
+            pr = i.get("priority")
+            seen.add(ident)
+            out.append({"id": ident, "number": int(ident.rsplit("-", 1)[1]), "title": title_text(i.get("title")), "url": linear_url(i.get("url"), ident),
+                        "team": title_text(team.get("key") or ident.rsplit("-", 1)[0], 10), "state": clip(state.get("type"), 20).lower(),
+                        "stateName": title_text(state.get("name"), 40), "priority": pr if isinstance(pr, int) and not isinstance(pr, bool) and 0 <= pr <= 4 else 0,
+                        "updated": epoch(i.get("updatedAt")), "assignee": linear_ref((i.get("assignee") or {}).get("id") if isinstance(i.get("assignee"), dict) else None)})
+        out.sort(key=lambda t: (t["priority"] == 0, t["priority"], -t["number"]))
+        return out[:LINEAR_MAX]
+    except Exception:
+        return None
+
+
+def fetch_linear():
+    """parse_linear of Orca's answer, or None: no CLI, Orca closed, no answer in LINEAR_WAIT s, not JSON, not whole. Never starts Orca."""
+    cli = orca_cli()
+    if cli is None or not orca_runs():
+        return None
+    try:
+        p = subprocess.run(["timeout", str(LINEAR_WAIT), cli, "linear", "list", "--filter", "assigned", "--workspace", "all", "--json"],
+                           capture_output=True, text=True, timeout=LINEAR_WAIT + 5, cwd="/tmp", stdin=subprocess.DEVNULL)
+        return parse_linear(json.loads(p.stdout))
+    except Exception:
+        return None
+
+
+def parse_heads(d):
+    """The branches of Damir's pull requests from the answer of GitHub -> {"open": [(branch, url)], "merged": [(branch, url)]}, or None when it is not there.
+    They only mark a Linear task; the merged ones are on no list and tell nobody anything."""
+    try:
+        data = d["data"]
+        got = lambda nodes: [(clip(n.get("headRefName"), HEAD_MAX), n["url"]) for n in (nodes or []) if isinstance(n, dict) and n.get("headRefName") and re.fullmatch(URL, str(n.get("url")))]
+        # "merged": None when that query failed (not known, which is not none): take_heads keeps the last ones then.
+        return {"open": got((data.get("search") or {}).get("nodes")), "merged": got(data["merged"].get("nodes")) if isinstance(data.get("merged"), dict) else None}
+    except Exception:
+        return None
+
+
+def head_has(head, ident):
+    """Whether a branch name carries a task identifier as a whole: damir/h-102-x is H-102, but not H-10."""
+    return re.search(r"(?<![a-z0-9])" + re.escape(ident.lower()) + r"(?![0-9])", str(head).lower()) is not None
+
+
+def task_pr(ident, heads):
+    """{"url", "kind": "open"|"merged"} of the pull request that a task has, or None. An open one wins over a merged one."""
+    for kind in ("open", "merged"):
+        for head, url in (heads or {}).get(kind) or ():
+            if head_has(head, ident):
+                return {"url": url, "kind": kind}
+    return None
+
+
+class Linear:
+    """The Linear tasks: asked in a thread of their own (`ask` starts the question and gives its future), never behind anything else."""
+
+    def __init__(self, ask, saved=None):
+        saved = saved if isinstance(saved, dict) else {}
+        self.ask, self.future, self.asked_at, self.next_at = ask, None, 0.0, 0.0
+        self.issues = [t for t in (saved.get("issues") or []) if isinstance(t, dict) and re.fullmatch(LINEAR_ID, str(t.get("id")))][:LINEAR_MAX]
+        self.at = float(saved["at"]) if isinstance(saved.get("at"), (int, float)) and not isinstance(saved.get("at"), bool) else 0.0  # s since 1970 of the last good reading
+        self.heads = None
+        self.reads = 0  # how many good readings this process has had: LinearWatch looks at a reading once
+
+    def poke(self, mono):
+        """The overview opened: asked now, unless it was asked a moment ago."""
+        if self.future is None:
+            self.next_at = min(self.next_at, max(mono, self.asked_at + LINEAR_MIN))
+
+    def update(self, mono, now):
+        """Takes the answer that came, asks when it is time. True when what is held changed."""
+        changed = False
+        if self.future is not None and self.future.done():
+            try:
+                got = self.future.result()
+            except Exception:
+                got = None
+            self.future = None
+            if got is not None:
+                changed = got != self.issues
+                self.issues, self.at = got, now
+                self.reads += 1
+        if self.future is None and mono >= self.next_at:
+            self.future, self.asked_at, self.next_at = self.ask(), mono, mono + LINEAR_EVERY
+        return changed
+
+    def take_heads(self, heads):
+        if heads is not None:
+            self.heads = dict(heads, merged=heads["merged"] if heads.get("merged") is not None else (self.heads or {}).get("merged") or [])
+
+    def state(self):
+        return {"issues": self.issues, "at": self.at}
+
+    def view(self):
+        """What the overview gets: the tasks with the pull request each has, and when they were read (ms; 0: never)."""
+        return {"issues": [dict(t, pr=task_pr(t["id"], self.heads)) for t in self.issues], "at": int(self.at * 1000)}
+
+
+def plain_text(v, n=140):
+    """Somebody else's text as plain text for a card: markdown reduced to its words (no pictures, links keep their words), control and invisible
+    characters (also those that turn the direction of the text) gone, runs of blanks one, cut to n. It is only ever shown, never run."""
+    s = str(v or "")[: max(n * 12, 2000)]  # cut first: the patterns below are quadratic on a long run of one character
+    s = re.sub(r"!\[[^\]]*\]\([^)]*\)", " ", s)
+    s = re.sub(r"\[([^\]]*)\]\([^)]*\)", r"\1", s)
+    s = re.sub(r"```[A-Za-z0-9_+-]*", " ", s)
+    s = re.sub(r"(?m)^\s{0,3}#{1,6}\s+", "", s)
+    s = re.sub(r"(?m)^\s*>+\s?", "", s)
+    s = re.sub(r"(?m)^\s*(?:[-*+]|[0-9]+\.)\s+", "", s)
+    s = re.sub(r"\*\*|~~|`", "", s)
+    s = re.sub(r"(?<!\w)[*_]+(?=\S)|(?<=\S)[*_]+(?!\w)", "", s)
+    s = "".join(" " if unicodedata.category(c) in ("Cf", "Zl", "Zp") else c for c in s)
+    return clip(s, n)
+
+
+def initials(name):
+    """Two letters for a person without a picture: "antonijo.belina" -> "AB", "karlo" -> "KA"; "" when the name has no letters."""
+    parts = re.findall(r"[^\W\d_]+", str(name or ""))
+    return ((parts[0][0] + parts[1][0]) if len(parts) > 1 else parts[0][:2] if parts else "").upper()
+
+
+def linear_person(p):
+    """{"id", "name", "kind"} of a user or actor of Linear's answer, or None when it is not one."""
+    if not isinstance(p, dict):
+        return None
+    return {"id": linear_ref(p.get("id")), "name": plain_text(p.get("displayName") or p.get("name"), 40), "kind": str(p.get("kind") or "user").lower()}
+
+
+def assignment(ch):
+    """(whether the change of the activity is an assignment, to whom: the lower case words that name the new assignee, id or name).
+    Orca's change: {"field", "from": {"id", "name"}, "to": {"id", "name"}}; other spellings are read too."""
+    is_assign, to = False, set()
+    if not isinstance(ch, dict):
+        return False, to
+    word = lambda v: str(v.get("id") or v.get("displayName") or v.get("name") or "") if isinstance(v, dict) else str(v or "") if isinstance(v, str) else ""
+    for k, v in ch.items():
+        if str(k).lower() in ("field", "name", "type", "attribute", "property") and "assignee" in str(v).lower():
+            is_assign = True
+    for k, v in ch.items():
+        lk = str(k).lower()
+        if ("assignee" in lk and not lk.startswith("from")) or (is_assign and lk in ("to", "tovalue", "toid", "new", "newvalue")):
+            is_assign = True
+            for x in ([v] if not isinstance(v, dict) else [v.get("id"), v.get("name"), v.get("displayName")]):
+                w = word(x).strip().lower()
+                if w and w not in ("none", "null"):
+                    to.add(w)
+    return is_assign, to
+
+
+def parse_linear_issue(d, ident):
+    """Orca's answer to `linear issue <ident> --comments --activity --json` -> {"title", "url", "state", "stateName", "priority", "team", "created", "updated" (s),
+    "creator", "assignee" (person|None), "comments": [{"id", "by": person|None, "at", "body"}], "assigns": [{"id", "by": person|None, "at", "to": {words}}]},
+    or None when the answer is not whole: not ok, another task, no list of comments, or meta says partial or has errors (a partial answer is never taken as whole).
+    Everything that is somebody's text is only cleaned here. The shape was confirmed live on 20.12.2026.; an assignment in the activity was NOT seen in a real answer."""
+    try:
+        if not isinstance(d, dict) or d.get("ok") is False:
+            return None
+        res = d.get("result") if "result" in d else d
+        iss = res.get("issue") if isinstance(res, dict) else None
+        if not isinstance(iss, dict) or str(iss.get("identifier")) != ident or not isinstance(res.get("comments"), list):
+            return None
+        meta = res.get("meta") if isinstance(res.get("meta"), dict) else {}
+        if meta.get("partial") is True or meta.get("includeErrors"):
+            return None
+        state, team = iss.get("state") if isinstance(iss.get("state"), dict) else {}, iss.get("team") if isinstance(iss.get("team"), dict) else {}
+        pr = iss.get("priority")
+        comments, assigns = [], []
+        for c in res["comments"]:
+            if isinstance(c, dict) and c.get("id") is not None:
+                comments.append({"id": clip(c["id"], 80), "by": linear_person(c.get("user")), "at": epoch(c.get("createdAt")), "body": c.get("body")})
+        for a in res.get("activity") if isinstance(res.get("activity"), list) else []:
+            if not isinstance(a, dict):
+                continue
+            ch = a.get("changes")
+            for x in (ch if isinstance(ch, list) else [ch] if isinstance(ch, dict) else []):
+                is_assign, to = assignment(x)
+                if is_assign:
+                    assigns.append({"id": clip(a.get("id"), 80), "by": linear_person(a.get("actor")), "at": epoch(a.get("createdAt")), "to": to})
+        return {"title": title_text(iss.get("title")), "url": linear_url(iss.get("url"), ident), "state": clip(state.get("type"), 20).lower(), "stateName": title_text(state.get("name"), 40),
+                "priority": pr if isinstance(pr, int) and not isinstance(pr, bool) and 0 <= pr <= 4 else 0, "team": title_text(team.get("key") or ident.rsplit("-", 1)[0], 10),
+                "created": epoch(iss.get("createdAt")), "updated": epoch(iss.get("updatedAt")), "creator": linear_person(iss.get("creator")),
+                "assignee": linear_person(iss.get("assignee")), "comments": comments, "assigns": assigns}
+    except Exception:
+        return None
+
+
+def fetch_linear_issue(ident):
+    """parse_linear_issue of Orca's answer (read only), or None: the same reasons as fetch_linear. Never starts Orca."""
+    cli = orca_cli()
+    if cli is None or not re.fullmatch(LINEAR_ID, str(ident)) or not orca_runs():
+        return None
+    try:
+        p = subprocess.run(["timeout", str(LINEAR_DETAIL_WAIT), cli, "linear", "issue", ident, "--comments", "--activity", "--json"],
+                           capture_output=True, text=True, timeout=LINEAR_DETAIL_WAIT + 5, cwd="/tmp", stdin=subprocess.DEVNULL)
+        return parse_linear_issue(json.loads(p.stdout), ident)
+    except Exception:
+        return None
+
+
+class LinearWatch:
+    """Otok 1.80.0: what happens to Damir's Linear tasks, told as news: a new task (somebody else made it on him or gave it to him) and a comment of
+    somebody else on a task of his that is open. Never what Damir did himself, never at the first reading (that only remembers: since), never twice (told, by the
+    id of the thing itself, kept over a restart), and whatever happened after the first reading is told however long ago the last one was.
+    Who Damir is: the assignee of the tasks of his own list (the list is Orca's filter "assigned"): by id, not by name; learned from the list, and from the
+    task itself when the list does not tell. Nobody is told while that is not known.
+    The details of a task (its comments and activity) are asked only when it is new on the list or its updatedAt is not the one that was last judged, a few at
+    a time in threads of their own; one that fails is asked again after LINEAR_RETRY s and meanwhile tells nothing, so nothing is lost and nothing is told wrongly.
+    A task that leaves the list (finished, cancelled, no longer his) is forgotten, so when it comes back it is new again; the rows it left in the trail stay."""
+
+    def __init__(self, ask, saved=None):
+        saved = saved if isinstance(saved, dict) else {}
+        since, seen, told = saved.get("since"), saved.get("seen"), saved.get("told")
+        self.ask = ask
+        self.since = float(since) if isinstance(since, (int, float)) and not isinstance(since, bool) and since > 0 else None
+        # who Damir is, by workspace (his id differs from one to the other). The first form held one id for all: it is not taken, the next list tells again.
+        self.me = {k: linear_ref(v) for k, v in saved["me"].items() if re.fullmatch(r"[a-z0-9_-]{0,64}", str(k)) and linear_ref(v)} if isinstance(saved.get("me"), dict) else {}
+        self.me_name = {k: plain_text(v, 40) for k, v in saved["me_name"].items() if k in self.me and plain_text(v, 40)} if isinstance(saved.get("me_name"), dict) else {}
+        self.seen = {k: float(v) for k, v in seen.items() if re.fullmatch(LINEAR_ID, str(k)) and isinstance(v, (int, float)) and not isinstance(v, bool)} if isinstance(seen, dict) and self.since else {}
+        self.told = [t for t in told if isinstance(t, str)][-LINEAR_KEEP:] if isinstance(told, list) else []
+        self.issues, self.asking, self.retry = {}, {}, {}  # the list in force; ident -> (future, updated asked for); ident -> monotonic time of the next try
+
+    def state(self):
+        return {"since": self.since, "me": self.me, "me_name": self.me_name, "seen": self.seen, "told": self.told[-LINEAR_KEEP:]}
+
+    def reading(self, issues, now):
+        """A good reading of the list. The first one only remembers."""
+        ids = {t["id"] for t in issues}
+        for space in {linear_space(t["url"]) for t in issues}:
+            mine = [t["assignee"] for t in issues if t.get("assignee") and linear_space(t["url"]) == space]
+            if mine:
+                self.me[space] = max(set(mine), key=mine.count)
+        self.issues = {t["id"]: t for t in issues}
+        if self.since is None:
+            self.since, self.seen = now, {t["id"]: t["updated"] for t in issues}
+            return
+        self.seen = {k: v for k, v in self.seen.items() if k in ids}
+        for k in [k for k in self.asking if k not in ids]:
+            del self.asking[k]
+        self.retry = {k: v for k, v in self.retry.items() if k in ids}
+
+    def me_of(self, space):
+        return self.me.get(space, "")
+
+    def poll(self, mono, now):
+        """Takes the answers that came, asks what is to be asked. Returns the events that were found: [{"k": "linear", "job": ...}], the oldest first."""
+        out = []
+        for ident, (fut, updated) in list(self.asking.items()):
+            if not fut.done():
+                continue
+            del self.asking[ident]
+            try:
+                d = fut.result()
+            except Exception:
+                d = None
+            t = self.issues.get(ident)
+            if t is None:
+                continue
+            got = self.judge(t, d, ident in self.seen) if d is not None else None
+            if got is None:
+                self.retry[ident] = mono + LINEAR_RETRY
+                continue
+            self.seen[ident] = updated
+            out += got
+        if self.since is not None:
+            want = sorted((t for t in self.issues.values() if t["id"] not in self.asking and self.seen.get(t["id"]) != t["updated"] and mono >= self.retry.get(t["id"], 0)),
+                          key=lambda t: -t["updated"])
+            for t in want[: max(0, LINEAR_DETAILS - len(self.asking))]:
+                self.asking[t["id"]] = (self.ask(t["id"]), t["updated"])
+        out.sort(key=lambda e: e["job"]["made"])
+        return out[-LINEAR_FLOOD:]
+
+    def judge(self, t, d, known):
+        """The events of one task from its details, or None when they cannot be judged yet (asked again later)."""
+        space = linear_space(t["url"] or d["url"])
+        if not self.me_of(space) and d["assignee"] and d["assignee"]["id"]:
+            self.me[space] = d["assignee"]["id"]  # a task of his own list is his by Orca's filter
+        if d["assignee"] and d["assignee"]["id"] == self.me_of(space) and d["assignee"]["name"]:
+            self.me_name[space] = d["assignee"]["name"]
+        if not self.me_of(space):
+            return None
+        ident, me, since, my_name = t["id"], self.me_of(space), self.since, self.me_name.get(space, "")
+        is_me = lambda p: bool(p) and (p["id"] == me if p["id"] else my_name != "" and p["name"].lower() == my_name.lower())  # by id; the name only where there is no id
+        comments = sorted(d["comments"], key=lambda c: c["at"])
+        # Finished, cancelled or no longer his: nothing is told, and what is there stays quiet if the task comes back.
+        if d["state"] in LINEAR_DONE or (d["assignee"] and d["assignee"]["id"] and d["assignee"]["id"] != me):
+            self.told = (self.told + [self.cid(ident, c) for c in comments if c["at"] > since and self.cid(ident, c) not in self.told])[-LINEAR_KEEP:]
+            return []
+        found = []
+        if not known:
+            words = {me.lower()} | ({my_name.lower()} if my_name else set())
+            late = [a for a in d["assigns"] if a["to"] & words and a["at"] > since]
+            a = max(late, key=lambda a: a["at"]) if late else None
+            who, eid, made = None, "", 0
+            if a and not is_me(a["by"]):
+                who, eid, made = a["by"], "new:%s:%s" % (ident, a["id"] or int(a["at"])), a["at"]
+            elif not a and d["creator"] and d["creator"]["id"] and not is_me(d["creator"]) and d["created"] > since:
+                who, eid, made = d["creator"], "new:%s:created" % ident, d["created"]
+            if eid and eid not in self.told:
+                found.append((made, eid, "linearnew", who, ""))
+        for c in comments:
+            eid = self.cid(ident, c)
+            if c["at"] <= since or eid in self.told or not c["by"] or not c["by"]["id"] or is_me(c["by"]):
+                continue
+            found.append((c["at"], eid, "linearcomment", c["by"], c["body"]))
+        self.told = (self.told + [e[1] for e in found])[-LINEAR_KEEP:]
+        return [{"k": "linear", "job": self.job(t, d, kind, who, body, made, eid)} for made, eid, kind, who, body in found]
+
+    @staticmethod
+    def cid(ident, c):
+        return "comment:%s:%s" % (ident, c["id"])
+
+    @staticmethod
+    def job(t, d, kind, who, body, made, eid):
+        name = (who or {}).get("name") or ""
+        return {"key": "linear:" + eid, "app": "news", "kind": kind, "ident": t["id"], "number": t["number"], "title": d["title"] or t["title"], "url": t["url"] or d["url"],
+                "priority": d["priority"], "state": d["state"] or t["state"], "stateName": d["stateName"] or t["stateName"], "team": d["team"] or t["team"],
+                "author": name, "initials": initials(name), "avatar": cached_avatar() if name.lower() in ("karlo", "karlocicko") else "",
+                "text": plain_text(body, 140) if kind == "linearcomment" else "", "made": int(made * 1000), "critical": False, "since": 0}
 
 
 def parse_merge(pr, default=""):
@@ -600,7 +1017,11 @@ def parse_karlo(d):
     not whole. A pull request: {"url", "number", "text", "mine" (Damir's), "state", "draft", "created", "updated", "merged" (s), "merged_by", "adds", "dels",
     "files", "check", "done", "total", "conflict" (None: not known), "ready" (s: the last time a draft became ready, 0 if never), "reviews": [{"id", "state", "by", "at"}], "closed": [{"id", "by", "at"}]}."""
     try:
-        if not isinstance(d, dict) or d.get("errors"):
+        # An error in the merged query only (it marks Linear tasks, it is no part of Karlo's) is not Karlo's: any other error is.
+        if not isinstance(d, dict):
+            return None
+        errors = d.get("errors")
+        if errors and not (isinstance(errors, list) and all(isinstance(e, dict) and isinstance(e.get("path"), list) and e["path"][:1] == ["merged"] for e in errors)):
             return None
         data, lists = d["data"], []
         for key, mine in (("karlo", False), ("mine", True)):
@@ -770,6 +1191,17 @@ class KarloWatch:
                 "conflict": p["conflict"] if p["state"] == "OPEN" else None}
 
 
+def trail_trim(rows):
+    """The rows of pull requests (TRAIL_MAX) and those of Linear (TRAIL_LINEAR_MAX) are counted apart, so that neither pushes out the other."""
+    out, n = [], {True: 0, False: 0}
+    for r in rows:
+        lin = r["kind"] in LINEAR_KINDS
+        n[lin] += 1
+        if n[lin] <= (TRAIL_LINEAR_MAX if lin else TRAIL_MAX):
+            out.append(r)
+    return out
+
+
 class Trail:
     """Otok 1.79.0: the news that the card showed and nobody looked at. One row per pull request, its last state, newest first, the last TRAIL_MAX;
     never cleared by time. Kept in its own file, one change at a time under a lock (a command and a reading, or two islands for a moment, may write at once)."""
@@ -781,7 +1213,7 @@ class Trail:
         try:
             with open(self.path) as f:
                 rows = json.load(f)["rows"]
-            return [r for r in rows if isinstance(r, dict) and isinstance(r.get("id"), str) and r.get("kind") in TRAIL_KINDS][:TRAIL_MAX]
+            return trail_trim([r for r in rows if isinstance(r, dict) and isinstance(r.get("id"), str) and r.get("kind") in TRAIL_KINDS])
         except (OSError, ValueError, KeyError, TypeError):
             return []
 
@@ -793,8 +1225,9 @@ class Trail:
                 fcntl.flock(lock, fcntl.LOCK_EX)
                 rows = self.read()
                 new = fn(list(rows))
+                new = trail_trim(new) if new is not None else None
                 if new is not None and new != rows:
-                    write_json(self.path, {"rows": new[:TRAIL_MAX]})
+                    write_json(self.path, {"rows": new})
                 return new is not None and new != rows
         except OSError as e:
             print("otok: trag se ne da spremiti: %s" % e, flush=True, file=sys.stderr)
@@ -805,6 +1238,8 @@ class Trail:
         """The row for a job that the island sends, or None when it is no news for the trail."""
         if not isinstance(job, dict) or job.get("kind") not in TRAIL_KINDS:
             return None
+        if job["kind"] in LINEAR_KINDS:
+            return Trail.linear_row(job)
         number, repo, url = job.get("number"), str(job.get("repo") or ""), str(job.get("url") or "")
         owner = job_slug(job).split("/")[0]
         m = re.fullmatch(URL, url)
@@ -828,6 +1263,23 @@ class Trail:
                 "check": job.get("check") if job.get("check") in ("ok", "fail", "wait") else "", "done": count(job.get("done")), "total": count(job.get("total")),
                 "conflict": job.get("conflict") if isinstance(job.get("conflict"), bool) else None, "critical": job.get("critical") is True,
                 "at": int(time.time() * 1000)}
+
+    @staticmethod
+    def linear_row(job):
+        """The row of a Linear task (one row for a task, the newest thing that happened to it), or None. Its id is "linear:<identifier>"; the address is only
+        the task's own page on linear.app, the picture only Karlo's from the cache, everything else is somebody's text, cleaned."""
+        ident = str(job.get("ident") or "")
+        if not re.fullmatch(LINEAR_ID, ident):
+            return None
+        avatar = str(job.get("avatar") or "")
+        if not (avatar.startswith(CACHE + "/avatar-") and re.fullmatch(r"[A-Za-z0-9._/-]+", avatar) and ".." not in avatar):
+            avatar = ""
+        made, prio = job.get("made"), job.get("priority")
+        return {"id": "linear:" + ident, "kind": job["kind"], "ident": ident, "number": int(ident.rsplit("-", 1)[1]), "team": clip(job.get("team") or ident.rsplit("-", 1)[0], 10),
+                "url": linear_url(job.get("url"), ident), "title": plain_text(job.get("title"), 160), "text": plain_text(job.get("text"), 140),
+                "priority": prio if isinstance(prio, int) and not isinstance(prio, bool) and 0 <= prio <= 4 else 0, "state": clip(job.get("state"), 20).lower(),
+                "stateName": plain_text(job.get("stateName"), 40), "author": plain_text(job.get("author"), 40), "initials": initials(job.get("initials")) if job.get("initials") else "",
+                "avatar": avatar, "made": int(made) if isinstance(made, (int, float)) and not isinstance(made, bool) and made > 0 else 0, "at": int(time.time() * 1000)}
 
     @staticmethod
     def when(row):
@@ -887,7 +1339,8 @@ class Trail:
         self.change(go)
 
     def seen_all(self):
-        self.change(lambda rows: [])
+        """Every row of a pull request goes; Linear's stay (the island takes them one by one, each with its kind and time)."""
+        self.change(lambda rows: [r for r in rows if r["kind"] in LINEAR_KINDS])
 
     def resolve(self, events, prs, ended=()):
         """What mends itself: a conflict that GitHub now says is gone (the row of what came before it is back, if there is one), or whose pull request
@@ -1271,8 +1724,26 @@ def save_mode(mode):
     write_json(PREFS, {"limitsMode": mode})
 
 
-def save(limits, prs, forecast=None, main=None, karlo=None):
-    write_json(STATE, {"limits": limits, "prs": prs, "forecast": forecast or {}, "main": main or {}, "karlo": karlo or {}})
+def load_linear():
+    try:
+        with open(STATE) as f:
+            d = json.load(f)["linear"]
+        return d if isinstance(d, dict) else None
+    except Exception:
+        return None
+
+
+def load_linwatch():
+    try:
+        with open(STATE) as f:
+            d = json.load(f)["linwatch"]
+        return d if isinstance(d, dict) else None
+    except Exception:
+        return None
+
+
+def save(limits, prs, forecast=None, main=None, karlo=None, linear=None, linwatch=None):
+    write_json(STATE, {"limits": limits, "prs": prs, "forecast": forecast or {}, "main": main or {}, "karlo": karlo or {}, "linear": linear or {}, "linwatch": linwatch or {}})
 
 
 def scan_usage(files, stamps):
@@ -1314,6 +1785,10 @@ def main():
     settle = Settle(lambda u: pool_state.submit(fetch_state, u))  # a conflict row whose pull request is on no list that was read
     pool_main = ThreadPoolExecutor(max_workers=2)  # the checks on main after a merge (1.78.0): its own, never behind the list
     watch = MainWatch(lambda u: pool_main.submit(fetch_merge, u), load_main())
+    pool_lin = ThreadPoolExecutor(max_workers=1)  # Linear's tasks through Orca (1.80.0): its own thread, behind nothing
+    linear = Linear(lambda: pool_lin.submit(fetch_linear), load_linear())
+    pool_det = ThreadPoolExecutor(max_workers=LINEAR_DETAILS)  # the details of the tasks (comments, activity): a thread of their own, never behind the list
+    linwatch, lin_reads = LinearWatch(lambda i: pool_det.submit(fetch_linear_issue, i), load_linwatch()), 0
     pool_pic = ThreadPoolExecutor(max_workers=1)  # Karlo's picture (1.79.0): not behind the list either
     karlo, trail, trail_rows, open_now, open_now_read, karlo_ended = KarloWatch(load_karlo()), Trail(), [], [], False, set()  # karlo_ended: Damir's pull requests there that GitHub says are merged or closed
     pic_ask, pic_at, pic_url = None, 0, ""  # the picture being fetched, when it was last asked (monotonic), the address of the picture
@@ -1327,6 +1802,8 @@ def main():
             *lines, buf = (buf + chunk).split(b"\n")
             for line in lines:
                 cmd, _, arg = line.decode("utf-8", "replace").strip().partition(" ")
+                if cmd == "poke" and arg != "new":
+                    linear.poke(time.monotonic())  # the overview opened
                 if cmd == "seen" and checks.told and arg in checks.told:
                     checks.told[arg]["seen"] = True
                     rows = [r for r in rows if r["url"] != arg or r["kind"] != "prfail"]
@@ -1370,9 +1847,10 @@ def main():
         events += limit_events(limits, told, mode)
         events += forecast.update(limits, now, told, mode)
         if has_gh and asked is None and time.monotonic() >= next_at:
-            asked, asked_at = pool.submit(fetch_news), time.monotonic()
+            asked, asked_at = pool.submit(fetch_news_heads), time.monotonic()
         if asked is not None and asked.done():
-            (prs, karlo_got), asked = asked.result(), None
+            (prs, karlo_got, heads), asked = asked.result(), None
+            linear.take_heads(heads)
             gh_since = 0 if prs is not None else gh_since or now
             fresh = prs
             if karlo_got is not None:
@@ -1408,23 +1886,32 @@ def main():
             pic_ask = None
         if pic_url and pic_ask is None and avatar_stale() and time.monotonic() - pic_at >= AVATAR_RETRY:
             pic_ask, pic_at = pool_pic.submit(fetch_avatar, pic_url), time.monotonic()
+        linear.update(time.monotonic(), now)
+        if linear.reads != lin_reads:
+            lin_reads = linear.reads
+            linwatch.reading(linear.issues, now)
+        for e in linwatch.poll(time.monotonic(), now):
+            trail.add(e["job"])  # written to the trail here, as it is found: whatever the island does with the card, it is not lost
+            events.append(e)
         known = karlo_ended | set(gone.ended)
         listed = {p["url"] for p in open_now} if open_now_read else None
         trail.resolve(events, open_now, known | set(settle.update(trail.read(), listed, time.monotonic(), known | set(gone.asking) | set(gone.until))))
         open_now, open_now_read = [], False
         trail_rows = trail.read()
-        state = json.dumps([told, checks.told, forecast.state(), watch.state(), karlo.state()])
+        state = json.dumps([told, checks.told, forecast.state(), watch.state(), karlo.state(), linear.state(), linwatch.state()])
         if state != saved:
-            save(told, checks.told, forecast.state(), watch.state(), karlo.state())
+            save(told, checks.told, forecast.state(), watch.state(), karlo.state(), linear.state(), linwatch.state())
             saved = state
         if not asleep and time.monotonic() - renew_at >= RENEW_EVERY:
             renew, renew_at = renew_blind(now), time.monotonic()
         health = {k: v for k, v in (("prs", {"since": int(gh_since * 1000), "after": GH_BLIND} if gh_since else None),
                                     ("limits", limits_blind(files, now)), ("renew", renew)) if v}
         main_rows = watch.rows(now)
-        view = json.dumps([limits, rows, opened, health, main_rows, trail_rows])
+        linear_view = linear.view()
+        view = json.dumps([limits, rows, opened, health, main_rows, trail_rows, linear_view])
         if events or view != shown:
-            print(json.dumps({"limits": limits, "prs": rows, "open": opened, "events": events, "health": health, "main": main_rows, "trail": trail_rows}), flush=True)
+            print(json.dumps({"limits": limits, "prs": rows, "open": opened, "events": events, "health": health, "main": main_rows, "trail": trail_rows,
+                              "linear": linear_view}), flush=True)
             shown = view
 
 

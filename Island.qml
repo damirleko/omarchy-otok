@@ -78,7 +78,7 @@ PanelWindow {
   function refill() { if (wanted && otok.typingKey === "" && (otok.shown.k === "alert" || otok.browsing)) fill() }
   property var filled: null  // what the rows are of
   function take() { if (!wanted || filled === otok.shown) return false; fill(); return true }
-  function identify(r) { r.id = r.group ? "older" + (r.big ? "!" : "") : r.kind + (r.big ? "!" : "") + r.jobs.map(function(j) { return j.key }).join() }
+  function identify(r) { r.id = r.kind.indexOf("linear") === 0 ? "linear" : r.group ? "older" + (r.big ? "!" : "") : r.kind + (r.big ? "!" : "") + r.jobs.map(function(j) { return j.key }).join() }
   // The one place that cuts a list of rows. What is new comes under the question with its answers open, never between the
   // mouse and its buttons; then the first `most`, the question that is open (in its place) and every permission, whatever `most` says.
   function shape(l, most) {
@@ -112,6 +112,13 @@ PanelWindow {
     var fails = own.filter(function(r) { return r.kind === "prfail" || r.kind === "mainfail" })
     return fails.concat([card], own.filter(function(r) { return fails.indexOf(r) < 0 }))
   }
+  // The rows of a card of Linear's: one task is one event, the newest of it (the jobs come newest first, the trail's too); one event is a card of its own,
+  // more of them are one card with a line for each. The row keeps one id, so that a new event comes into the card that is open (LinearCard.qml).
+  function linearRows(jobs) {
+    var seen = {}
+    var list = jobs.filter(function(j) { if (seen[j.ident]) return false; seen[j.ident] = true; return true })
+    return [{ kind: list.length > 1 ? "linearlist" : list[0].kind, jobs: list }]
+  }
   function fill() {
     var s = otok.shown
     if (!s) return
@@ -137,6 +144,7 @@ PanelWindow {
       if (listed) l = otok.listRows()
       else if (before || noting || trailing) l = []
       else if (s.k === "alert") l = otok.askRows({ big: true })
+      else if (s.k === "linear") l = linearRows(s.jobs)
       else if (s.k === "limit" || s.k === "pr") {
         l = prRows(s.jobs)
         l = l.filter(failed).concat(l.filter(function(r) { return !failed(r) }))  // a failure leads, and the card is red
