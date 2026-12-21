@@ -1,4 +1,5 @@
 import QtQuick
+import Qt.labs.folderlistmodel
 import Quickshell
 import Quickshell.Hyprland
 import Quickshell.Io
@@ -221,11 +222,22 @@ Item {
   // Otok 1.86.0: the view of the limits, chosen in the gauge: "cards" (the big and the small ones), "rows" or "rings".
   property string limitsView: "cards"
   property bool limitsViewTouched: false
+  // Otok 1.87.0: what the place of the quick notes shows, chosen in its pen: "notes", "shots" (the screenshots), "clips" (the clipboard),
+  // "timer" or "none" (the place is gone, the list beside it takes the room).
+  property string jotView: "notes"
+  property bool jotViewTouched: false
   property bool savePending: false
   function viewName(v, linear) { return v === "rows" ? "rows" : linear === true && v === "board" ? "board" : "cards" }
   function limitsViewName(v) { return v === "rows" || v === "rings" ? v : "cards" }
+  function jotViewName(v) { return ["shots", "clips", "timer", "none"].indexOf(v) >= 0 ? v : "notes" }
   // Otok 1.81.0: the view of one list, chosen in the icon of the list ("prs" or "linear"); the other list keeps its own. "limits" is chosen the same way (1.86.0).
   function setView(list, name) {
+    if (list === "jot") {
+      jotViewTouched = true
+      jotView = jotViewName(name)
+      savePrefs()
+      return jotView
+    }
     if (list === "limits") {
       limitsViewTouched = true
       limitsView = limitsViewName(name)
@@ -247,7 +259,7 @@ Item {
   function savePrefs() {
     if (demo) return
     if (!prefsReady) { savePending = true; return }
-    prefsFile.setText(JSON.stringify(Object.assign({ limitsMode: limitsMode, quiet: hushed, prsView: prsView, linearView: linearView, todayView: todayView }, listKind === "linear" ? { listKind: listKind } : {}, limitsView !== "cards" ? { limitsView: limitsView } : {})))
+    prefsFile.setText(JSON.stringify(Object.assign({ limitsMode: limitsMode, quiet: hushed, prsView: prsView, linearView: linearView, todayView: todayView }, listKind === "linear" ? { listKind: listKind } : {}, limitsView !== "cards" ? { limitsView: limitsView } : {}, jotView !== "notes" ? { jotView: jotView } : {})))
   }
   function sendLimitsMode() {
     if (news.running && (prefsReady || limitsModeTouched)) news.write("mode " + limitsMode + "\n")
@@ -273,12 +285,107 @@ Item {
         if (d && !root.linearViewTouched) root.linearView = root.viewName(d.linearView !== undefined ? d.linearView : d.prsView, d.linearView !== undefined)
         if (d && !root.todayViewTouched) root.todayView = root.viewName(d.todayView)
         if (d && !root.limitsViewTouched) root.limitsView = root.limitsViewName(d.limitsView)
+        if (d && !root.jotViewTouched) root.jotView = root.jotViewName(d.jotView)
         if (d && !root.listKindTouched) root.listKind = d.listKind === "linear" ? "linear" : "prs"
       } catch (e) {}
       root.flushPrefs()
     }
     onLoadFailed: { root.prefsReady = true; root.flushPrefs() }
   }
+
+  // ---- the other things the place of the quick notes can show (1.87.0)
+
+  // The screenshots: the five newest in the folder that Omarchy saves them in, watched (no polling) only while they are shown.
+  function shotsDirFrom(omasnap, omarchy, home) {
+    var d = String(omasnap || "") || String(omarchy || "") || String(home || "") + "/Pictures/Screenshots"
+    return d.length > 1 ? d.replace(/\/+$/, "") : d
+  }
+  property string shotsDir: shotsDirFrom(Quickshell.env("OMASNAP_SCREENSHOT_DIR"), Quickshell.env("OMARCHY_SCREENSHOT_DIR"), Quickshell.env("HOME"))
+  property var shots: []  // { path, at }, the newest first
+  FolderListModel {
+    id: shotsFolder
+    folder: !root.demo && root.jotView === "shots" ? "file://" + root.shotsDir : ""
+    showDirs: false
+    nameFilters: ["*.png", "*.jpg", "*.jpeg", "*.webp"]
+    sortField: FolderListModel.Time
+    onCountChanged: shotsRead.restart()
+    onRowsInserted: shotsRead.restart()
+    onRowsRemoved: shotsRead.restart()
+    onStatusChanged: shotsRead.restart()
+  }
+  Timer {
+    id: shotsRead
+    interval: 150  // a new shot is written in a moment: read once it is there
+    onTriggered: {
+      var out = []
+      if (root.jotView === "shots")
+        for (var i = 0; i < shotsFolder.count && out.length < 5; i++)
+          out.push({ path: String(shotsFolder.get(i, "filePath")), at: Number(shotsFolder.get(i, "fileModified")) || 0 })
+      out.sort(function(a, b) { return b.at - a.at })
+      root.shots = out
+    }
+  }
+  function copyShot(path) {
+    var kind = /\.jpe?g$/i.test(path) ? "image/jpeg" : /\.webp$/i.test(path) ? "image/webp" : "image/png"
+    if (!demo) Quickshell.execDetached(["bash", "-c", "wl-copy --type " + kind + " < \"$1\"", "_", path])
+  }
+  function openShot(path) { if (!demo) Quickshell.execDetached(["xdg-open", path]) }
+
+  // The clipboard: the last five texts, only in memory, never on disk nor in a log (clip.py says nothing for a password or
+  // an image). wl-paste watches only while the clipboard is the shown thing, and what it gave goes when it stops.
+  property var clips: []  // { text, at }, the newest first
+  function takeClip(line) {
+    var c
+    try { c = JSON.parse(line) } catch (e) { return }  // never a warning: it could hold the text
+    if (!c || typeof c.text !== "string" || c.text === "") return
+    clips = [{ text: c.text, at: Date.now() }].concat(clips.filter(function(o) { return o.text !== c.text })).slice(0, 5)
+  }
+  function copyClip(text) { if (!demo && text) Quickshell.execDetached(["wl-copy", "--", String(text)]) }
+  Process {
+    id: clipWatch
+    command: ["wl-paste", "--type", "text", "--watch", "python3", "-I", root.script("clip.py")]
+    running: !root.demo && root.jotView === "clips"
+    onRunningChanged: if (!running) root.clips = []
+    stdout: SplitParser { onRead: function(line) { root.takeClip(line) } }
+  }
+
+  // The timer: counts while the overview is closed too, and tells at the end by a notification (the island receives it
+  // when it owns the notifications, else Omarchy shows it). timerEnd is 0 while paused, and timerLeft holds what is left.
+  property double timerTotal: 0
+  property double timerEnd: 0
+  property double timerLeft: 0
+  readonly property bool timerOn: timerTotal > 0
+  readonly property bool timerPaused: timerOn && timerEnd === 0
+  function startTimer(minutes) {
+    var m = Number(minutes)
+    if (!(m > 0) || m > 999) return false
+    timerTotal = Math.round(m * 60000)
+    timerLeft = 0
+    timerEnd = Date.now() + timerTotal
+    return true
+  }
+  function pauseTimer() {
+    if (!timerOn) return
+    if (timerEnd > 0) { timerLeft = Math.max(0, timerEnd - Date.now()); timerEnd = 0 }
+    else { timerEnd = Date.now() + timerLeft; timerLeft = 0 }
+  }
+  function closeTimer() { timerTotal = 0; timerEnd = 0; timerLeft = 0 }
+  function timerWords(ms) { var m = ms / 60000; return (m === Math.round(m) ? String(m) : m.toFixed(1).replace(".", ",")) + " min" }
+  function timerRang() {
+    if (!timerOn) return
+    var total = timerTotal
+    closeTimer()
+    if (!demo) Quickshell.execDetached(["notify-send", "-a", "Otok", "-i", "alarm-symbolic", "-u", "critical", "--", "Štoperica", timerWords(total) + " je prošlo"])
+  }
+  // Once a second while it counts: also right after a suspend, when a single long timer would come late.
+  Timer {
+    id: timerBell
+    running: root.timerEnd > 0
+    interval: 1000
+    repeat: true
+    onTriggered: if (Date.now() >= root.timerEnd) root.timerRang()
+  }
+
   // How long until a limit is whole again.
   function renewsIn(l) {
     var s = (l.resetsAt || 0) - now / 1000
@@ -1502,7 +1609,7 @@ Item {
     // A permission is at the end, where everything reads the newest first: the first one in the card, the overview and the pill.
     root.wait = kept.filter(function(j) { return !j.perm }).concat(kept.filter(function(j) { return !!j.perm }))
     if (olderOpen && !grouped(t).length) olderOpen = false
-    if (typingKey !== "" && typingKey !== "jot" && typingKey !== "search" && !ofDone(typingKey) && !root.wait.some(function(j) { return j.key === root.typingKey })) stopTyping()
+    if (typingKey !== "" && typingKey !== "jot" && typingKey !== "search" && typingKey !== "timer" && !ofDone(typingKey) && !root.wait.some(function(j) { return j.key === root.typingKey })) stopTyping()
     if (replyKey !== "" && !root.wait.some(function(j) { return j.key === root.replyKey })) replyKey = ""
     for (var seen in permSeen) if (!root.wait.some(function(j) { return j.key === seen })) delete permSeen[seen]
     closeEmpty()
@@ -1701,8 +1808,10 @@ Item {
   // ---- quick notes into ~/Work/inbox.md (inbox.py; Brza bilješka, Damir, 14.12.2026.)
 
   property var jots: []  // the newest open ones: [{id, text, at}]
-  function startJot() { if (typingKey !== "jot") { stopTyping(); typingKey = "jot"; typed = ""; idle.restart() } }
-  function startSearch() { if (typingKey !== "search") { stopTyping(); typingKey = "search"; typed = ""; idle.restart() } }
+  function startField(key) { if (typingKey !== key) { stopTyping(); typingKey = key; typed = ""; idle.restart() } }
+  function startJot() { startField("jot") }
+  function startTimerField() { startField("timer") }
+  function startSearch() { startField("search") }
   function jot(text) {
     text = String(text || "").trim()
     if (!text) return
