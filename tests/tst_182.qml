@@ -227,7 +227,7 @@ Item {
       compare(choices(x)[0].value, 1, "otvorila se hitnost")
       gone(x)
     }
-    function test_12_a_click_on_the_rest_of_the_task_still_opens_linear_and_the_sign_does_not() {
+    function test_12_a_click_on_the_rest_of_the_task_opens_its_details_and_the_sign_does_not() {
       var x = setup([task(1), task(2)])
       wait(100)
       click(sign(x, "linearState").mouseArea)
@@ -239,9 +239,11 @@ Item {
       compare(x.s.openedIds.length, 0, "ni prostor između izbora ne otvara Linear")
       compare(sent(x).length, 0)
       click(sign(x, "linearState").mouseArea)
+      compare(x.s.linearDetailId, "")
       mouseClick(task1(x), task1(x).width / 2, task1(x).height / 2 - 6)
       wait(80)
-      compare(x.s.openedIds.length, 1)
+      compare(x.s.openedIds.length, 0, "1.83.0: Linear otvara samo okrugla tipka")
+      compare(x.s.linearDetailId, "H-1", "klik na zadatak otvara detalje")
       gone(x)
     }
     function test_13_rows_have_the_same_strips() {

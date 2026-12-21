@@ -247,12 +247,24 @@ class FakeLinear:
     def __init__(self):
         self.log, self.script, self.nodes, self.details = [], [], [], {}
         self.db, self.teams, self.mutations, self.mut_script, self.on_write = {}, {}, [], [], None  # 1.82.0: the tasks as Linear holds them, the states of the teams, what was written
+        self.descs, self.files = {}, {}  # 1.83.0: ident -> {"description", "updatedAt", "comments": how many}; path -> (status, type, bytes) of a picture
         self.order = "desc"  # "asc": the connections come oldest first (to see that nothing depends on the order being the one that is usual)
         outer = self
 
         class Handler(http.server.BaseHTTPRequestHandler):
             def log_message(self, *a):
                 pass
+
+            def do_GET(self):
+                outer.log.append({"path": self.path, "method": "GET", "headers": dict(self.headers), "body": ""})
+                status, ctype, raw = outer.files.get(self.path, (404, "text/plain", b"no"))
+                self.send_response(status)
+                self.send_header("Content-Type", ctype)
+                if status in (301, 302):
+                    self.send_header("Location", "http://127.0.0.1:1/elsewhere.png")
+                self.send_header("Content-Length", str(len(raw)))
+                self.end_headers()
+                self.wfile.write(raw)
 
             def do_POST(self):
                 body = self.rfile.read(int(self.headers.get("Content-Length") or 0)).decode()
@@ -269,7 +281,6 @@ class FakeLinear:
                 except OSError:  # the one who asked gave up (a late answer)
                     pass
 
-            do_GET = do_POST
 
         self.server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Handler)
         self.url = "http://127.0.0.1:%d/graphql" % self.server.server_address[1]
@@ -287,6 +298,13 @@ class FakeLinear:
             return self.mutate(v)
         if "viewer" in text:
             return 200, {}, {"data": {"viewer": {"id": ME}, "issue": self.db.get(v.get("id"))}}
+        if "description" in text:  # 1.83.0: the details the island shows
+            d = self.descs.get(v.get("id"))
+            if d is None:
+                return 200, {}, {"data": {"issue": None}}
+            return 200, {}, {"data": {"issue": {"identifier": v["id"], "updatedAt": d.get("updatedAt", "2026-12-20T10:00:00.000Z"), "description": d.get("description"),
+                                                "comments": {"nodes": [{"id": "c%d" % i} for i in range(min(d.get("comments", 0), 50))],
+                                                             "pageInfo": {"hasNextPage": d.get("comments", 0) > 50}}}}}
         if "teams(" in text:
             return 200, {}, {"data": teams_data(self.teams)}
         if "issues(" in q["query"]:
@@ -1637,6 +1655,150 @@ class Own(unittest.TestCase):
         d.answers["H-1"] = detail_answer("H-1", state="completed", comments=[("c1", OTHER, NOW + 10, "x")])
         self.assertEqual(d.poll(3), [])
         self.assertIn("comment:H-1:c1", d.w.told)
+
+
+PNG = b"\x89PNG\r\n\x1a\n" + b"\0" * 40
+
+
+class DescText(unittest.TestCase):
+    """1.83.0: the description of a task as the island shows it."""
+
+    def test_markdown_becomes_words_and_lines_stay(self):
+        raw = "## Što treba\n\nPogledaj [ovaj ekran](https://x.y/z) i **brzo** popravi `zbroj`.\n\n\n\n- prvo\n* drugo\n- [x] gotovo\n> citat\n```sql\nselect 1\n```"
+        self.assertEqual(n.desc_text(raw), "Što treba\n\nPogledaj ovaj ekran i brzo popravi zbroj.\n\n• prvo\n• drugo\n• gotovo\ncitat\n\nselect 1")
+
+    def test_lt_and_gt_and_amp_stay_as_they_are(self):
+        self.assertEqual(n.desc_text("a < b & c > d <b>x</b>"), "a < b & c > d <b>x</b>")
+
+    def test_pictures_are_left_out_and_control_characters_go(self):
+        self.assertEqual(n.desc_text("prije ![slika](https://uploads.linear.app/a/b) poslije\x07\u202e kraj"), "prije poslije kraj")
+
+    def test_a_long_one_is_cut_with_an_ellipsis(self):
+        got = n.desc_text("riječ " * 2000)
+        self.assertEqual(len(got), n.LINEAR_DESC)
+        self.assertTrue(got.endswith("…"))
+        self.assertEqual(n.desc_text(None), "")
+
+    def test_only_pictures_of_linear_uploads_each_once(self):
+        u1, u2 = "https://uploads.linear.app/a1/b2/c3", "https://uploads.linear.app/d4/e5"
+        raw = "![a](%s) ![b](https://evil.example/x.png) ![c](%s \"naslov\") ![a again](%s) ![d](https://uploads.linear.app/../x) ![e](http://uploads.linear.app/f)" % (u1, u2, u1)
+        self.assertEqual(n.desc_pictures(raw), [u1, u2])
+
+
+class Detail(Wire):
+    """1.83.0: `linear detail H-1`: the description, the number of comments and the pictures, read only, the key only in the header and only to Linear."""
+
+    def setUp(self):
+        super().setUp()
+        self.cache = tempfile.TemporaryDirectory()
+        self.addCleanup(self.cache.cleanup)
+        up = self.srv.url.replace("/graphql", "/up/")
+        for p in (mock.patch.object(n, "CACHE", self.cache.name), mock.patch.object(n, "LINEAR_UPLOADS", up)):
+            p.start()
+            self.addCleanup(p.stop)
+        self.up = up
+
+    def test_the_description_comments_and_pictures(self):
+        self.srv.files = {"/up/a/1": (200, "image/png", PNG), "/up/a/2": (200, "image/png", b"<html>not a picture</html>"), "/up/a/3": (200, "text/html", PNG),
+                          "/up/a/4": (200, "image/png", PNG + b"\0" * n.LINEAR_PIC_BYTES), "/up/a/5": (302, "image/png", b""), "/up/a/6": (200, "image/jpeg", b"\xff\xd8\xff\xe0" + b"\0" * 20)}
+        pics = "".join("![s](%sa/%d) " % (self.up, i) for i in range(1, 7))
+        self.srv.descs["H-1"] = {"description": "Opis < > " + pics + "![x](https://evil.example/p.png)", "comments": 3}
+        d = n.fetch_linear_detail("H-1")
+        self.assertEqual((d["desc"], d["comments"], d["more"], d["picsAll"]), ("Opis < >", 3, False, 6))
+        self.assertEqual([os.path.splitext(p)[1] for p in d["pics"]], [".png", ".jpg"], "only a real PNG and a real JPEG; not a page, a wrong type, too big or a redirect")
+        for p in d["pics"]:
+            self.assertTrue(p.startswith(os.path.join(self.cache.name, "linear") + "/"))
+            with open(p, "rb") as f:
+                self.assertIn(f.read()[:3], (PNG[:3], b"\xff\xd8\xff"))
+        gets = [r for r in self.srv.log if r["method"] == "GET"]
+        self.assertEqual(sorted(r["path"] for r in gets), ["/up/a/%d" % i for i in range(1, 7)], "nothing from anywhere else")
+        self.assertTrue(all(r["headers"]["Authorization"] == KEY for r in gets))
+        self.assertNotIn("mutation", self.srv.log[0]["body"])
+        for root, _, files in os.walk(self.cache.name):
+            for f in files:
+                with open(os.path.join(root, f), "rb") as fh:
+                    self.assertNotIn(KEY.encode(), fh.read())
+        n.fetch_linear_detail("H-1")
+        self.assertEqual(len([r for r in self.srv.log if r["method"] == "GET"]), 6 + 4, "a picture that is there is not fetched again; the refused ones are asked again")
+
+    def test_more_than_a_page_of_comments_and_no_description(self):
+        self.srv.descs["H-2"] = {"description": None, "comments": 70}
+        d = n.fetch_linear_detail("H-2")
+        self.assertEqual((d["desc"], d["comments"], d["more"], d["pics"]), ("", 50, True, []))
+
+    def test_another_task_or_none_is_no_answer(self):
+        self.assertEqual(self.why(n.fetch_linear_detail, "H-3").why, "network")
+        self.assertEqual(self.why(n.fetch_linear_detail, "h-3; drop").why, "failed")
+        self.keyring(mode="none")
+        n.GATE.key = None
+        self.assertEqual(self.why(n.fetch_linear_detail, "H-3").why, "nokey")
+
+
+class Details(unittest.TestCase):
+    """1.83.0: LinearDetails: asked once per change of the task, only for a task on the list; a failure keeps what was there."""
+
+    def setUp(self):
+        self.asked = []
+
+        def ask(i):
+            f = Fut(None, False)
+            self.asked.append((i, f))
+            return f
+        self.d = n.LinearDetails(ask)
+        self.list = [{"id": "H-1", "updated": 100.0}, {"id": "H-2", "updated": 100.0}]
+
+    def answer(self, k, **o):
+        i, f = self.asked[k]
+        f.v, f._done = dict({"desc": "opis", "comments": 1, "more": False, "pics": [], "picsAll": 0, "updated": 100.0}, **o), True
+
+    def test_asked_once_and_again_only_when_the_task_changed(self):
+        self.d.command("H-1", self.list)
+        self.d.command("H-1", self.list)
+        self.assertEqual([i for i, _ in self.asked], ["H-1"], "not twice while it is asked")
+        self.assertTrue(self.d.view()["H-1"]["busy"])
+        self.answer(0)
+        self.assertTrue(self.d.update(self.list))
+        self.assertEqual(self.d.view()["H-1"], {"desc": "opis", "comments": 1, "more": False, "pics": [], "picsAll": 0, "updated": 100.0, "why": "", "busy": False})
+        self.d.command("H-1", self.list)
+        self.d.update(self.list)
+        self.assertEqual(len(self.asked), 1, "nothing changed: not asked again")
+        self.list[0]["updated"] = 150.0
+        self.d.update(self.list)
+        self.assertEqual(len(self.asked), 2, "the list says it changed: asked again while it is open")
+        self.answer(1, updated=140.0)  # Linear's own time of the task may lag the list's
+        self.d.update(self.list)
+        self.d.update(self.list)
+        self.assertEqual(len(self.asked), 2, "and not again and again")
+
+    def test_more_open_than_are_kept_while_all_are_still_asked_does_not_stop_news(self):
+        many = [{"id": "H-%d" % i, "updated": 100.0} for i in range(1, n.LINEAR_DETAIL_KEEP + 3)]
+        for t in many:
+            self.d.command(t["id"], many)
+        self.d.update(many)  # it raised StopIteration, and news.py stopped
+        self.assertEqual(len(self.d.view()), n.LINEAR_DETAIL_KEEP + 2, "none is dropped while it is asked")
+        for i in range(len(self.asked)):
+            self.answer(i)
+        self.d.update(many)
+        self.assertEqual(len(self.d.view()), n.LINEAR_DETAIL_KEEP)
+
+    def test_only_a_task_on_the_list(self):
+        for x in ("H-9", "nonsense", "h-1"):
+            self.d.command(x, self.list)
+        self.assertEqual(self.asked, [])
+
+    def test_a_failure_keeps_what_was_there_and_says_why(self):
+        self.d.command("H-1", self.list)
+        self.answer(0)
+        self.d.update(self.list)
+        self.list[0]["updated"] = 150.0
+        self.d.update(self.list)
+        i, f = self.asked[1]
+        f.v, f._done = n.LinearError("limited"), True
+        self.d.update(self.list)
+        v = self.d.view()["H-1"]
+        self.assertEqual((v["desc"], v["why"], v["busy"]), ("opis", "limited", False))
+        self.d.command("H-1", self.list)
+        self.assertEqual(len(self.asked), 3, "opening it again after a failure asks again")
 
 
 if __name__ == "__main__":

@@ -539,12 +539,15 @@ Item {
       // The same tasks again (every news carries them) are not a new list: the overview would make its cards anew and scroll to the top.
       var tasks = Array.isArray(n.linear.issues) ? n.linear.issues.filter(linearShaped).slice(0, 100) : []
       if (JSON.stringify(tasks) !== JSON.stringify(linearTasks)) linearTasks = tasks
+      if (linearDetailId !== "" && !tasks.some(function(t) { return t.id === linearDetailId })) linearDetailId = ""  // gone from the list: the list comes back for good
       linearAt = isFinite(n.linear.at) ? Number(n.linear.at) : 0
       var why = n.linear.why
       linearWhy = !why ? "" : ["nokey", "refused", "limited", "network"].indexOf(why) >= 0 ? why : "network"
       var states = linearStatesOf(n.linear.states)
       if (JSON.stringify(states) !== JSON.stringify(linearStates)) linearStates = states
       linearOps = Array.isArray(n.linear.ops) ? n.linear.ops.slice(0, 40) : []
+      var det = linearDetailsOf(n.linear.details)
+      if (JSON.stringify(det) !== JSON.stringify(linearDetails)) linearDetails = det
       linearSettle()
     }
     closeEmpty()
@@ -563,6 +566,32 @@ Item {
   function linearOpen(task) {
     linearOpenUrl(task)
     close()
+  }
+
+  // ---- the details of a task, opened in the overview (1.83.0)
+  //
+  // A click on a task shows its details where its list was; news.py reads them (`linear detail H-101`) and every news carries them (linear.details).
+  property string linearDetailId: ""
+  property var linearDetails: ({})  // { "H-101": { desc, comments, more, pics: [paths], picsAll, why, busy } }
+  function linearDetailOpen(task) {
+    if (!task || !linearIdOk(task.id)) return
+    linearDetailId = task.id
+    if (!demo && news.running) news.write("linear detail " + task.id + "\n")
+  }
+  function linearDetailClose() { linearDetailId = "" }
+  // Only what news.py may say: plain words, counts, and pictures only from its own folder of Linear's pictures.
+  function linearDetailsOf(d) {
+    var out = {}
+    if (!d || typeof d !== "object" || Array.isArray(d)) return out
+    Object.keys(d).slice(0, 40).forEach(function(k) {
+      var v = d[k]
+      if (!linearIdOk(k) || !v || typeof v !== "object") return
+      var n = function(x) { return isFinite(x) && x > 0 ? Math.min(Math.floor(Number(x)), 999) : 0 }
+      out[k] = { desc: typeof v.desc === "string" ? v.desc.slice(0, 4000) : "", comments: n(v.comments), more: v.more === true,
+        pics: Array.isArray(v.pics) ? v.pics.filter(function(p) { return typeof p === "string" && /^\/[A-Za-z0-9._\/-]{1,300}\/\.cache\/otok\/linear\/[0-9a-f]{32}\.(png|jpg|gif|webp)$/.test(p) && p.indexOf("..") < 0 }).slice(0, 8) : [],
+        picsAll: n(v.picsAll), why: ["nokey", "refused", "limited", "network"].indexOf(v.why) >= 0 ? v.why : "", busy: v.busy === true }
+    })
+    return out
   }
 
   // ---- the state and the importance of a task, changed from the overview (1.82.0)
@@ -1072,6 +1101,7 @@ Item {
     var left = noteOn
     noteOn = shown && isNoteKind(shown.k) ? shown.jobs[0] : null  // not isNote: its binding may lag here
     if (left && !(noteOn && noteOn.key === left.key)) { if (noteStays(left)) noteBack(left); else quietLet(left.notes) }  // a summary lets go of all it counted
+    if (!shown || shown.k !== "all") linearDetailId = ""  // a task's details are of the overview that is open (1.83.0)
     if (shown) { filmBack(); dropAbort(); useBack(); if (!looking) { live = false; calm.stop() }; return }
     musicHeld = false
     olderOpen = false  // a closed card or overview opens again with the group shut

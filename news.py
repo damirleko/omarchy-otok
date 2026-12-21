@@ -22,6 +22,8 @@ nothing is written when Linear no longer holds `seen` or the task is no more his
 also "states" ({team id: [{id, name, type, color}]}, backlog to completed; no Canceled, Duplicate, Triage), "ops" ([{op, id, field, to, seen, result, at}]; result is "busy",
 "ok", "changed" (not what was seen: the task carries what is really there), "readonly" (the key may not write), "refused", "limited", "network", "failed" or "nokey";
 kept 30 s) and, in each task, "stateId" and "teamId".
+Otok 1.83.0: `linear detail H-101` (Damir opened the task in the overview) asks its description, how many comments it has and the pictures of the description
+(fetched into ~/.cache/otok/linear/, only from uploads.linear.app); "linear" carries them in "details" ({identifier: {desc, comments, more, pics, picsAll, updated, why, busy}}).
 """
 import fcntl, json, os, re, select, shutil, subprocess, sys, tempfile, threading, time, unicodedata
 import urllib.error, urllib.request
@@ -603,6 +605,12 @@ identifier title url priority createdAt updatedAt state{name type} team{key} cre
 comments(first:$n,after:$ca,orderBy:createdAt) @include(if:$c){nodes{id body createdAt user{id name displayName}} pageInfo{hasNextPage endCursor}}
 history(first:$n,after:$ha,orderBy:createdAt) @include(if:$h){nodes{id createdAt actor{id name displayName} fromAssignee{id displayName} toAssignee{id displayName}} pageInfo{hasNextPage endCursor}}}}"""
 
+# Otok 1.83.0: the details of one task the island shows (its description, how many comments, the pictures of the description), asked only when Damir opens it.
+LINEAR_DETAIL = """query($id:String!){issue(id:$id){identifier updatedAt description comments(first:50){nodes{id} pageInfo{hasNextPage}}}}"""
+LINEAR_UPLOADS = "https://uploads.linear.app/"  # the only place a picture is fetched from (with the key, which Linear asks for there too)
+LINEAR_DESC, LINEAR_PICS, LINEAR_PIC_BYTES, LINEAR_PIC_WAIT, LINEAR_DETAIL_KEEP = 4000, 8, 2 << 20, 15, 20  # characters of a description; pictures; bytes of one; s for one; tasks kept
+LINEAR_PIC_TYPES = {"image/png": "png", "image/jpeg": "jpg", "image/gif": "gif", "image/webp": "webp"}
+
 
 class LinearError(Exception):
     """A reading of Linear that did not work: why (one of LINEAR_WHY) and how many seconds Linear wants to be left alone. It carries nothing else, never the key."""
@@ -1179,6 +1187,143 @@ class LinearWrites:
 
     def view(self):
         return [dict(o) for o in self.ops]
+
+
+def desc_text(v, n=LINEAR_DESC):
+    """The description of a task as plain text for the island (1.83.0): like plain_text, but the lines stay (a list item begins with "• ", at most one empty line
+    between paragraphs) and the pictures are left out (they are shown apart). < and > stay as they are: the island shows it as plain text, never as markup."""
+    s = str(v or "")[: n * 4]
+    s = re.sub(r"!\[[^\]]*\]\([^)]*\)", "", s)
+    s = re.sub(r"\[([^\]]*)\]\([^)]*\)", r"\1", s)
+    s = re.sub(r"(?m)^[ \t]*```.*$", "", s)
+    s = re.sub(r"(?m)^[ \t]{0,3}#{1,6}[ \t]+", "", s)
+    s = re.sub(r"(?m)^[ \t]*>+[ \t]?", "", s)
+    s = re.sub(r"(?m)^[ \t]*[-*+][ \t]+\[[ xX]\][ \t]+", "• ", s)
+    s = re.sub(r"(?m)^[ \t]*[-*+][ \t]+", "• ", s)
+    s = re.sub(r"\*\*|~~|`", "", s)
+    s = re.sub(r"(?<!\w)[*_]+(?=\S)|(?<=\S)[*_]+(?!\w)", "", s)
+    s = "".join(c if c == "\n" else " " if unicodedata.category(c) in ("Cc", "Cf", "Zl", "Zp") else c for c in s.replace("\r\n", "\n"))
+    s = re.sub(r"\n{3,}", "\n\n", "\n".join(re.sub(r"\s+", " ", line).strip() for line in s.split("\n"))).strip()
+    return s if len(s) <= n else s[: n - 1].rstrip() + "…"
+
+
+def desc_pictures(v):
+    """The addresses of the pictures in a description, in order and each once, only those on LINEAR_UPLOADS (anything else is never fetched)."""
+    out = []
+    for u in re.findall(r"!\[[^\]]*\]\((" + re.escape(LINEAR_UPLOADS) + r"[A-Za-z0-9/._-]{1,300})(?:\s+\"[^\"]*\")?\)", str(v or "")):
+        if ".." not in u and u not in out:
+            out.append(u)
+    return out
+
+
+def picture_kind(raw, ctype):
+    """The ending of a picture when what came is one that the island shows (the type Linear says and the first bytes agree), else ""."""
+    ext = LINEAR_PIC_TYPES.get(str(ctype or "").split(";")[0].strip().lower(), "")
+    heads = {"png": raw[:8] == b"\x89PNG\r\n\x1a\n", "jpg": raw[:3] == b"\xff\xd8\xff", "gif": raw[:4] == b"GIF8", "webp": raw[:4] == b"RIFF" and raw[8:12] == b"WEBP"}
+    return ext if heads.get(ext) else ""
+
+
+def fetch_linear_picture(url):
+    """One picture of a description into ~/.cache/otok/linear/ (named by the address, so it is fetched once) -> its path, or None. Only from LINEAR_UPLOADS,
+    with the key in the header and nowhere else, no redirect, at most LINEAR_PIC_BYTES, only PNG, JPEG, GIF or WebP."""
+    if not str(url).startswith(LINEAR_UPLOADS) or ".." in url:
+        return None
+    folder = os.path.join(CACHE, "linear")
+    name = __import__("hashlib").sha256(url.encode()).hexdigest()[:32]
+    for ext in LINEAR_PIC_TYPES.values():
+        if os.path.exists(os.path.join(folder, name + "." + ext)):
+            return os.path.join(folder, name + "." + ext)
+    req = urllib.request.Request(url, headers={"Authorization": linear_key(), "Accept": "image/*", "User-Agent": "otok"})
+    try:
+        with linear_opener().open(req, timeout=LINEAR_PIC_WAIT) as r:
+            raw, ctype = (r.read(LINEAR_PIC_BYTES + 1), r.headers.get("Content-Type")) if r.status == 200 else (b"", "")
+    except Exception:
+        return None
+    finally:
+        del req
+    ext = picture_kind(raw, ctype) if 0 < len(raw) <= LINEAR_PIC_BYTES else ""
+    if not ext:
+        return None
+    os.makedirs(folder, mode=0o700, exist_ok=True)
+    path = os.path.join(folder, name + "." + ext)
+    fd, tmp = tempfile.mkstemp(dir=folder)
+    with os.fdopen(fd, "wb") as f:
+        f.write(raw)
+    os.replace(tmp, path)
+    return path
+
+
+def fetch_linear_detail(ident):
+    """The details of one task for the island -> {"desc", "comments", "more" (more than fit one page), "pics": [paths], "picsAll", "updated"}; LinearError when Linear
+    did not give them. A picture that cannot be fetched is left out; the others stay."""
+    if not re.fullmatch(LINEAR_ID, str(ident)):
+        raise LinearError("failed")
+    iss = linear_call(LINEAR_DETAIL, {"id": ident}, LINEAR_DETAIL_WAIT).get("issue")
+    if not isinstance(iss, dict) or str(iss.get("identifier")) != ident:
+        raise LinearError("network")
+    raw = iss.get("description") if isinstance(iss.get("description"), str) else ""
+    com = iss.get("comments") if isinstance(iss.get("comments"), dict) else {}
+    nodes = com.get("nodes") if isinstance(com.get("nodes"), list) else []
+    urls, pics = desc_pictures(raw), []
+    for u in urls[:LINEAR_PICS]:
+        try:
+            p = fetch_linear_picture(u)
+        except Exception:
+            p = None
+        if p:
+            pics.append(p)
+    return {"desc": desc_text(raw), "comments": len(nodes), "more": (com.get("pageInfo") or {}).get("hasNextPage") is True, "pics": pics, "picsAll": len(urls),
+            "updated": epoch(iss.get("updatedAt"))}
+
+
+class LinearDetails:
+    """Otok 1.83.0: the details of the tasks Damir opened in the overview (`linear detail <identifier>`), each asked in a thread of its own (`ask(ident)` gives its future).
+    Asked again only when the list says the task changed since; kept for the last LINEAR_DETAIL_KEEP tasks opened. `view()`: {identifier: {"desc", "comments", "more",
+    "pics", "picsAll", "updated", "why" ("" or LINEAR_WHY: why the last asking failed; what was there before stays), "busy"}}."""
+
+    def __init__(self, ask):
+        self.ask, self.got, self.asking = ask, {}, {}
+
+    def command(self, ident, issues):
+        t = next((t for t in issues if t["id"] == ident), None) if re.fullmatch(LINEAR_ID, ident) else None
+        if t is None or ident in self.asking:
+            return
+        have = self.got.pop(ident, None)
+        if have is not None:
+            self.got[ident] = have  # the newest opened last
+            if not have["why"] and max(have["updated"], have["seen"]) >= t["updated"]:
+                return
+        self.asking[ident] = self.ask(ident)
+        self.got[ident] = dict(have or {"desc": "", "comments": 0, "more": False, "pics": [], "picsAll": 0, "updated": 0, "why": ""}, busy=True, seen=t["updated"])
+
+    def update(self, issues):
+        """Takes the answers that came; asks again for an opened task the list says changed. True when `view` changed."""
+        changed = False
+        for ident, fut in list(self.asking.items()):
+            if not fut.done():
+                continue
+            del self.asking[ident]
+            try:
+                got = dict(fut.result(), why="", seen=self.got[ident]["seen"])
+            except LinearError as e:
+                got = dict(self.got.get(ident) or {}, why=e.why if e.why in LINEAR_WHY else "network")
+            except Exception:
+                got = dict(self.got.get(ident) or {}, why="network")
+            self.got[ident], changed = dict(got, busy=False), True
+        for t in issues:
+            have = self.got.get(t["id"])
+            if have is not None and not have["busy"] and not have["why"] and t["updated"] > max(have["updated"], have["seen"]):
+                self.command(t["id"], issues)
+                changed = True
+        while len(self.got) > LINEAR_DETAIL_KEEP:
+            old = next((k for k in self.got if k not in self.asking), None)
+            if old is None:
+                break  # all are still asked: none is dropped now
+            del self.got[old]
+        return changed
+
+    def view(self):
+        return {k: {f: x for f, x in v.items() if f != "seen"} for k, v in self.got.items()}
 
 
 def plain_text(v, n=140):
@@ -2269,13 +2414,15 @@ def main():
     linwatch, lin_reads = LinearWatch(lambda i: pool_det.submit(fetch_linear_issue, i, linwatch.since), load_linwatch()), 0
     pool_wr = ThreadPoolExecutor(max_workers=4)  # the writes to Linear (1.82.0): a thread of their own, never behind a reading
     writes = LinearWrites(lambda c, st: pool_wr.submit(linear_set, c, st), linear, lambda i, m: linwatch.own(i, m))
+    pool_dv = ThreadPoolExecutor(max_workers=2)  # the details Damir opened (1.83.0): their own, never behind the list or the watch
+    details = LinearDetails(lambda i: pool_dv.submit(fetch_linear_detail, i))
     pool_pic = ThreadPoolExecutor(max_workers=1)  # Karlo's picture (1.79.0): not behind the list either
     karlo, trail, trail_rows, open_now, open_now_read, karlo_ended = KarloWatch(load_karlo()), Trail(), [], [], False, set()  # karlo_ended: Damir's pull requests there that GitHub says are merged or closed
     pic_ask, pic_at, pic_url = None, 0, ""  # the picture being fetched, when it was last asked (monotonic), the address of the picture
     asleep, again = False, False  # the screen is locked: systemd is not asked; a pull request was made while GitHub was asked
     gh_since, renew, renew_at = 0, None, 0  # when GitHub began not to answer (s); what the renewal said, and when it was asked (monotonic)
     while True:
-        if select.select([0], [], [], 0.2 if gone.holding() or writes.busy() else 2)[0]:
+        if select.select([0], [], [], 0.2 if gone.holding() or writes.busy() or details.asking else 2)[0]:
             chunk = os.read(0, 4096)
             if not chunk:
                 os._exit(0)  # not waiting for GitHub
@@ -2306,6 +2453,8 @@ def main():
                         shown = None  # said again whether or not it changed
                 elif cmd == "linear" and arg.startswith("set "):
                     writes.command(arg[4:], time.monotonic(), time.time())
+                elif cmd == "linear" and arg.startswith("detail "):
+                    details.command(arg[7:].strip(), linear.issues)
                 elif cmd == "sleep":
                     asleep = True
                 elif cmd == "wake" and asleep:
@@ -2370,6 +2519,7 @@ def main():
             pic_ask, pic_at = pool_pic.submit(fetch_avatar, pic_url), time.monotonic()
         linear.update(time.monotonic(), now)
         writes.update(time.monotonic(), now)
+        details.update(linear.issues)
         if linear.reads != lin_reads:
             lin_reads = linear.reads
             linwatch.reading(linear.issues, now)
@@ -2390,7 +2540,7 @@ def main():
         health = {k: v for k, v in (("prs", {"since": int(gh_since * 1000), "after": GH_BLIND} if gh_since else None),
                                     ("limits", limits_blind(files, now)), ("renew", renew)) if v}
         main_rows = watch.rows(now)
-        linear_view = dict(linear.view(), ops=writes.view())
+        linear_view = dict(linear.view(), ops=writes.view(), details=details.view())
         view = json.dumps([limits, rows, opened, health, main_rows, trail_rows, linear_view])
         if events or view != shown:
             print(json.dumps({"limits": limits, "prs": rows, "open": opened, "events": events, "health": health, "main": main_rows, "trail": trail_rows,

@@ -144,6 +144,9 @@ Item {
   readonly property bool rowsMode: linearOn ? linearRows : prsRows
   readonly property bool listFlat: linearOn ? (linearRows || linearBigAt < 0) : prsRows
   function linearById(id) { return linearAll.find(function(t) { return t.id === id }) || null }
+  // 1.83.0: the task whose details are open in place of the list (the big card spread over it); gone with the task.
+  readonly property string detailId: linearOn ? String(otok.linearDetailId || "") : ""
+  readonly property bool detailOn: detailId !== "" && linearById(detailId) !== null
   readonly property var prsModel: linearOn ? (listFlat ? linearAll : linearAll.filter(function(t, i) { return i !== linearBigAt }))
     : prsRows ? (otok.openPrs || []) : (otok.openPrs || []).filter(function(p, i) { return i !== bigPrAt })
   readonly property int prListN: prsModel.length
@@ -668,6 +671,7 @@ Item {
     property real hitHeight: -1  // the mouse is on this much of the top of it (the steps of an open job have their own); -1: all
     readonly property bool hovered: cardMouse.containsMouse
     readonly property bool cardTip: true
+    property bool tipInside: false  // 1.83.0: its bubble stays inside it, over its foot (the big card of Linear: above it are the signs of the lists)
     readonly property bool on: hovered || lit
     default property alias content: inner.data
     signal clicked()
@@ -1105,7 +1109,8 @@ Item {
     property bool above: false  // the strip stands over the sign, not beside it (the big card: beside it, it would cover the round button)
     property alias mouseArea: signMouse
     readonly property string key: String(task.id || "") + "|" + field
-    readonly property bool opened: view.pickKey === key && visible  // a card has the sign of its state twice (big and small), only the shown one opens
+    // A card has the sign of its state twice (big and small), only the shown one opens; while the details are open (1.83.0), only theirs (the list under them is faded, not gone).
+    readonly property bool opened: view.pickKey === key && visible && (!view.detailOn || host.detail === true)
     readonly property bool pending: field === "state" ? !!lv.stateWait : !!lv.prioWait
     readonly property string stateType: String(lv.state || "")
     readonly property int level: Math.max(0, Math.min(4, Math.floor(Number(lv.priority) || 0)))
@@ -1249,10 +1254,12 @@ Item {
     readonly property string prioWord: ["Bez važnosti", "Hitno", "Visoka važnost", "Srednja važnost", "Niska važnost"][prio]
     readonly property string prWord: ({ merged: "PR spojen", conf: "PR ima sukob", open: "PR otvoren" })[prMark] || ""
     property bool cut: false  // the title is cut, so the bubble has it whole
+    property bool detail: false  // 1.83.0: the big card spread over the list, with the details of the task
     ink: prio === 1 ? view.linearInk.urgent : view.linearInk.lilac
-    tipWords: lv.note ? lv.note : [cut ? title : "", [lv.stateName || "", prioWord, prWord].filter(function(t) { return t !== "" }).join(" \u00B7 ")].filter(function(t) { return t !== "" }).join("\n")
+    tipWords: lv.note ? lv.note : detail ? "" : [cut ? title : "", [lv.stateName || "", prioWord, prWord].filter(function(t) { return t !== "" }).join(" \u00B7 ")].filter(function(t) { return t !== "" }).join("\n")
     Accessible.name: ident + " " + title
-    onClicked: view.otok.linearOpen(modelData)
+    // 1.83.0: a click shows the details on the island; Linear itself opens with the round button (a service without details opens Linear, as before).
+    onClicked: if (!detail) { if (view.otok.linearDetailOpen) view.otok.linearDetailOpen(modelData); else view.otok.linearOpen(modelData) }
     // Why a change did not go through: said in the overview's bubble while it stays, and gone with it.
     property string noted: ""
     onLvChanged: {
@@ -1268,7 +1275,12 @@ Item {
     cut: titleMeasure.truncated
     readonly property real titleX: big ? Style.space(12) : Style.space(41)
     readonly property real titleW: big ? width - Style.space(24) : width - titleX - Style.space(11)
-    objectName: big ? "linearBig" : "linearCard"
+    objectName: detail ? "linearDetail" : big ? "linearBig" : "linearCard"
+    tipInside: big
+    readonly property var dv: detail && view.otok.linearDetails ? view.otok.linearDetails[ident] || null : null
+    readonly property var pics: dv ? dv.pics : []
+    property int picAt: -1  // the picture shown over the card; -1: none
+    onPicsChanged: if (picAt >= pics.length) picAt = -1  // fewer pictures after a new reading: back to the details
     Plain {
       id: titleMeasure
       visible: false
@@ -1289,7 +1301,7 @@ Item {
       id: idText
       objectName: "linearId"
       visible: lc.big
-      x: Style.space(12)
+      x: Style.space(lc.detail ? 44 : 12)
       y: Style.space(11)
       width: lc.width - Style.space(24) - Style.space(30)
       font.pixelSize: Style.space(19)
@@ -1305,8 +1317,8 @@ Item {
       width: lc.titleW
       font.pixelSize: Style.font.body
       font.bold: lc.big
-      wrapMode: lc.big ? Text.Wrap : Text.NoWrap
-      maximumLineCount: lc.big ? Math.max(1, Math.min(4, Math.floor((lc.height - y - Style.space(44)) / Math.max(1, Math.ceil(boldBodyFont.height))))) : 1
+      wrapMode: lc.big && !lc.detail ? Text.Wrap : Text.NoWrap
+      maximumLineCount: lc.detail ? 1 : lc.big ? Math.max(1, Math.min(4, Math.floor((lc.height - y - Style.space(44)) / Math.max(1, Math.ceil(boldBodyFont.height))))) : 1
       text: lc.title
     }
     Row {  // under the title of a small card: the state, the identifier, the pull request
@@ -1338,6 +1350,87 @@ Item {
       color: lc.prInk
       elide: Text.ElideNone
     }
+    Chip {  // 1.83.0: back to the list
+      objectName: "linearBack"
+      visible: lc.detail
+      x: Style.space(10); y: Style.space(9)
+      height: Style.space(26)
+      glyph: "\u{F0141}"; tip: "Natrag"; tipLeft: true; tipBelow: true
+      onClicked: view.otok.linearDetailClose()
+    }
+    Row {  // how many comments, left of the importance
+      objectName: "linearComments"
+      visible: lc.detail && !!lc.dv && lc.dv.comments > 0
+      x: lc.width - Style.space(12) - Style.space(20) - Style.space(12) - width
+      y: Style.space(13)
+      spacing: Style.space(4)
+      Plain { text: "\u{F017A}"; font.pixelSize: Style.space(15); color: view.linearInk.card; elide: Text.ElideNone }
+      Plain { objectName: "linearCommentsN"; text: lc.dv ? lc.dv.comments + (lc.dv.more ? "+" : "") : ""; font.pixelSize: Style.font.bodySmall; font.bold: true; color: view.soft; elide: Text.ElideNone }
+    }
+    Flickable {  // the description, in plain words: as many lines as there is room for, the rest on the wheel
+      id: descFlick
+      objectName: "linearDesc"
+      visible: lc.detail
+      x: Style.space(12)
+      y: titleText.y + titleText.height + Style.space(6)
+      width: lc.width - Style.space(30)
+      height: Math.max(0, lc.height - Style.space(10) - Style.space(30) - Style.space(6) - y)
+      clip: true
+      contentHeight: descText.height
+      boundsBehavior: Flickable.StopAtBounds
+      Plain {
+        id: descText
+        objectName: "linearDescText"
+        width: descFlick.width
+        wrapMode: Text.Wrap
+        maximumLineCount: 400
+        font.pixelSize: Style.font.bodySmall
+        color: view.soft
+        text: !lc.dv || (lc.dv.busy && lc.dv.desc === "") ? "\u2026" : lc.dv.desc !== "" ? lc.dv.desc
+          : lc.dv.why ? "Opis se ne da pročitati" : "Bez opisa"
+      }
+    }
+    Rectangle {  // where the wheel is in the description
+      objectName: "linearDescBar"
+      visible: lc.detail && descFlick.contentHeight > descFlick.height + 1
+      x: lc.width - Style.space(8)
+      width: Style.space(3); radius: width / 2
+      height: Math.max(Style.space(8), descFlick.height * descFlick.height / Math.max(1, descFlick.contentHeight))
+      y: descFlick.y + (descFlick.height - height) * descFlick.contentY / Math.max(1, descFlick.contentHeight - descFlick.height)
+      color: Util.alpha(Commons.Color.popups.text, 0.4)
+    }
+    Row {  // the pictures of the description: three, then "+N"
+      objectName: "linearPics"
+      visible: lc.detail && lc.pics.length > 0 && lc.picAt < 0
+      x: Style.space(12) + Style.space(30) + (lc.prSign !== "" ? Style.space(26) : 0)
+      y: lc.height - Style.space(10) - Style.space(30)
+      spacing: Style.space(6)
+      Repeater {
+        model: lc.detail ? lc.pics.slice(0, 3) : []
+        ClippingRectangle {
+          id: thumb
+          required property string modelData
+          required property int index
+          objectName: "linearPic"
+          width: Style.space(54); height: Style.space(30)
+          radius: Style.space(6)
+          color: Util.alpha(Commons.Color.popups.text, 0.08)
+          border.width: thumbMouse.containsMouse ? 2 : 1
+          border.color: thumbMouse.containsMouse ? view.linearInk.card : Util.alpha(Commons.Color.popups.text, 0.18)
+          Image { anchors.fill: parent; source: "file://" + thumb.modelData; fillMode: Image.PreserveAspectCrop; asynchronous: true; sourceSize.width: Style.space(108) }
+          MouseArea { id: thumbMouse; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: lc.picAt = thumb.index }
+        }
+      }
+      Rectangle {
+        objectName: "linearPicsMore"
+        visible: lc.pics.length > 3
+        width: Style.space(30); height: Style.space(30); radius: Style.space(6)
+        color: Util.alpha(Commons.Color.popups.text, moreMouse.containsMouse ? 0.14 : 0.08)
+        border.width: 1; border.color: Util.alpha(Commons.Color.popups.text, 0.14)
+        Plain { anchors.centerIn: parent; text: "+" + (lc.pics.length - 3); font.pixelSize: Style.font.caption; font.bold: true; color: view.soft; elide: Text.ElideNone }
+        MouseArea { id: moreMouse; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: lc.picAt = 3 }
+      }
+    }
     LinearButton {  // the round button of the big card: the task opens in Linear
       objectName: "linearOpenButton"
       visible: lc.big
@@ -1352,6 +1445,31 @@ Item {
       size: Style.space(lc.big ? 24 : 20)
       x: lc.big ? lc.width - Style.space(10) - Style.space(30) - Style.space(8) - width : lc.width - Style.space(8) - width
       y: lc.big ? lc.height - Style.space(10) - Style.space(30) + (Style.space(30) - height) / 2 : (lc.height - height) / 2
+    }
+    Rectangle {  // 1.83.0: one picture over the whole card; ‹ › go through them, the top ‹ back to the details
+      objectName: "linearPicView"
+      visible: lc.detail && lc.picAt >= 0 && lc.picAt < lc.pics.length
+      anchors.fill: parent
+      radius: lc.round
+      color: Qt.darker(Commons.Color.popups.background, 1.4)
+      border.width: 1
+      border.color: Util.alpha(Commons.Color.popups.text, 0.14)
+      MouseArea { anchors.fill: parent; hoverEnabled: true }  // nothing under it takes a click
+      Image {
+        objectName: "linearPicImage"
+        x: Style.space(46); y: Style.space(10)
+        width: parent.width - Style.space(92); height: parent.height - Style.space(20)
+        source: parent.visible ? "file://" + lc.pics[lc.picAt] : ""
+        fillMode: Image.PreserveAspectFit
+        asynchronous: true
+      }
+      Chip { objectName: "linearPicBack"; x: Style.space(10); y: Style.space(9); height: Style.space(26); glyph: "\u{F0141}"; tip: "Natrag"; tipLeft: true; tipBelow: true; onClicked: lc.picAt = -1 }
+      Chip { objectName: "linearPicPrev"; visible: lc.pics.length > 1; x: Style.space(10); y: (parent.height - height) / 2; height: Style.space(26); glyph: "\u{F0141}"; tip: "Prethodna"; tipLeft: true
+        onClicked: lc.picAt = (lc.picAt + lc.pics.length - 1) % lc.pics.length }
+      Chip { objectName: "linearPicNext"; visible: lc.pics.length > 1; x: parent.width - Style.space(10) - width; y: (parent.height - height) / 2; height: Style.space(26); glyph: "\u{F0142}"; tip: "Sljedeća"; tipRight: true
+        onClicked: lc.picAt = (lc.picAt + 1) % lc.pics.length }
+      Plain { objectName: "linearPicCount"; x: parent.width - Style.space(10) - width; y: parent.height - Style.space(12) - height; text: (lc.picAt + 1) + "/" + lc.pics.length
+        font.pixelSize: Style.font.caption; font.bold: true; color: view.soft; elide: Text.ElideNone }
     }
   }
   // The round button with Linear's mark that opens a task in Linear (the big card, and a row on the mouse).
@@ -2264,7 +2382,7 @@ Item {
           }
         }
         Repeater {  // the big card of Linear's list: kept by the identifier of its task
-          model: view.linearBigId ? [view.linearBigId] : []
+          model: view.linearBigId && !view.detailOn ? [view.linearBigId] : []
           Item {
             id: lslot
             required property string modelData
@@ -2281,7 +2399,25 @@ Item {
             }
           }
         }
+        Repeater {  // 1.83.0: the details of a task, the big card spread over the list (the height stays the list's)
+          model: view.detailOn ? [view.detailId] : []
+          Item {
+            id: dslot
+            required property string modelData
+            width: prsArea.width
+            height: prsArea.height
+            TaskCard {
+              big: true
+              detail: true
+              anchors.fill: parent
+              modelData: view.linearById(dslot.modelData) || ({ id: dslot.modelData, title: "" })
+            }
+          }
+        }
         Item {
+          // Hidden by opacity, not visibility: a row that is not visible has no height, and the details keep the height of the list.
+          opacity: view.detailOn ? 0 : 1
+          enabled: !view.detailOn
           x: view.listFlat ? 0 : Style.space(210)
           width: parent.width - x
           height: parent.height
@@ -2891,7 +3027,8 @@ Item {
     lines: !view.tipRow ? 4 : view.tipRow.tipLines > 0 ? view.tipRow.tipLines : view.tipRow.cardTip === true ? 6 : 4
     maxWidth: Math.min(Style.space(280), view.width - 2 * view.pad)
     x: Math.max(view.pad, Math.min(view.tipX, view.width - view.pad - width))
-    y: view.tipY - height - Style.space(3) < 0 ? view.tipY + view.tipH + Style.space(3) : view.tipY - height - Style.space(3)
+    y: view.tipRow && view.tipRow.tipInside === true ? Math.max(view.tipY + Style.space(8), view.tipY + view.tipH - height - Style.space(46))
+      : view.tipY - height - Style.space(3) < 0 ? view.tipY + view.tipH + Style.space(3) : view.tipY - height - Style.space(3)
   }
 
   // The job that is open in "Danas gotovo" (by id, so a new reading does not close it); at most one.

@@ -150,6 +150,11 @@ Item {
       var s = N.snapshot({ appName: "Signal", summary: "<b>Marko</b>", body: "Stižem &amp; nosim<br>ključeve",
         urgency: 2, hints: {}, actions: [{ identifier: "default", text: "" }, { identifier: "reply", text: "Odgovori" }] })
       compare(s.summary, "Marko")
+      // 1.83.0: words between < and > that are no tag stay (it lost "< b & c >" before)
+      compare(N.snapshot({ appName: "x", summary: "Proba: a < b & c > d", body: "x <y> z <i>w</i> 1<2" }).summary, "Proba: a < b & c > d")
+      compare(N.snapshot({ appName: "x", summary: "s", body: "x <y> z <i>w</i> 1<2" }).body, "x <y> z w 1<2")
+      compare(N.snapshot({ appName: "x", summary: "ako je x<b and y>z", body: "<a href=\"https://x.y\">veza</a> <div class='k'>d</div><li>s</li>" }).summary, "ako je x<b and y>z")
+      compare(N.snapshot({ appName: "x", summary: "s", body: "<a href=\"https://x.y\">veza</a> <div class='k'>d</div><li>s</li>" }).body, "veza ds")
       compare(s.body, "Stižem & nosim\nključeve")
       compare(s.urgency, N.CRITICAL)
       compare(s.actions.length, 2)
