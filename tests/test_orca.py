@@ -200,6 +200,34 @@ class Blind(unittest.TestCase):
         self.assertTrue(before - 1000 <= failed[0]["health"]["amp"] <= time.time() * 1000)
         self.assertEqual(snaps[-1]["health"], {})
 
+    def test_amp_removed_while_watching_is_not_installed_and_is_followed_again_when_back(self):
+        a, b = "T-01a26112-c1b5-77c2-b557-fc45ee5228d1", "T-01a26112-c1b5-77c2-b557-fc45ee5228d2"
+        body = '''if [ "$2" = list ]; then
+  now=$(date -u +%%Y-%%m-%%dT%%H:%%M:%%S.000Z)
+  echo "[{\\"id\\": \\"%s\\", \\"updated\\": \\"$now\\"}, {\\"id\\": \\"%s\\", \\"updated\\": \\"$now\\"}]"
+elif [ "$3" = %s ]; then
+  echo '{"meta": {"lastKnownAgentState": {"state": "streaming"}}}'
+else
+  echo '{"meta": {"lastKnownAgentState": {"state": "error"}}}'
+fi
+''' % (a, b, a)
+        self.tool("amp", body)
+        path = self.home + "/.local/bin/amp"
+        snaps = self.watch([(1.5, lambda: os.remove(path)), (0, "poke"), (1.5, ""), (0.3, lambda: self.tool("amp", body)),
+                            (0, "poke"), (1.5, "")])
+        chats = [({j["chat"] for j in s["active"]}, {j["chat"] for j in s["wait"]}) for s in snaps]
+        there, none = ({a}, {b}), (set(), set())
+        self.assertIn(there, chats)
+        after = chats[chats.index(there):]
+        # Gone from the island without a failed call, and back without a restart.
+        self.assertIn(none, after, [s["health"] for s in snaps])
+        gone = len(chats) - len(after) + after.index(none)
+        self.assertEqual(chats[-1], there)
+        self.assertTrue(all(s["health"] == {} for s in snaps), [s["health"] for s in snaps])
+        self.assertFalse([e for s in snaps for e in s["events"] if e["k"] == "done"])
+        self.assertFalse(snaps[gone]["tools"]["installed"]["amp"])
+        self.assertTrue(snaps[-1]["tools"]["installed"]["amp"])
+
 
 class AmpHealth(unittest.TestCase):
     def setUp(self):
