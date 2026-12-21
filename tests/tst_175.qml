@@ -701,7 +701,7 @@ Item {
         compare(findAllByName(s.view, "noteForget").filter(function(c) { return c.visible }).length, 1, "skupina je jedan redak s jednim križićem")
         var cross = findByName(card, "noteForget")
         verify(!cross.enabled && cross.opacity === 0, mode + ": križić se ne vidi bez miša")
-        compare(cross.height, 24)
+        compare(cross.height, 28)
         var words = findByName(card, "entryText"), w0 = words.width
         mouseMove(card, 60, 10); mouseMove(card, 63, 11); wait(300)
         verify(cross.enabled && cross.opacity === 1, mode + ": križić na miš")

@@ -318,7 +318,7 @@ Item {
       var back = findByName(s.view, "jotBack")
       verify(back.visible, "a small pen in the row of the icons")
       compare(back.height, findByName(s.view, "searchButton").height, "as high as the search")
-      compare(back.height, 26)
+      compare(back.height, 28)
       var search = findByName(s.view, "searchButton")
       verify(xLeft(s, "jotBack") < xLeft(s, "searchButton"), "beside PR, Linear and the search")
       click(back)

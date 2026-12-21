@@ -29,7 +29,7 @@ Column {
       Plain { width: parent.width; font.pixelSize: Style.font.body; font.bold: true; wrapMode: Text.Wrap; maximumLineCount: 2; text: line.title }
       Plain { visible: line.text !== ""; width: parent.width; font.pixelSize: Style.font.bodySmall; color: root.otok.dim(0.72); text: line.text }
     }
-    Chip { id: end; anchors { right: parent.right; rightMargin: root.inset; verticalCenter: parent.verticalCenter } height: Style.space(28); glyph: line.glyph; tip: line.button; tipRight: true; tipBelow: true; tint: Commons.Color.urgent; glow: line.strong ? 1 : 0; ink: !line.strong ? Commons.Color.popups.text : root.otok.filledInk; onClicked: line.clicked() }
+    Chip { id: end; anchors { right: parent.right; rightMargin: root.inset; verticalCenter: parent.verticalCenter } glyph: line.glyph; tip: line.button; tipRight: true; tipBelow: true; tint: Commons.Color.urgent; glow: line.strong ? 1 : 0; ink: !line.strong ? Commons.Color.popups.text : root.otok.filledInk; onClicked: line.clicked() }
   }
   Line {
     visible: root.live.rec > 0

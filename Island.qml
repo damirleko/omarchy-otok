@@ -4,6 +4,7 @@ import Quickshell.Hyprland
 import Quickshell.Wayland
 import qs.Commons
 import qs.Commons as Commons
+import "Buttons.js" as B
 
 // The open island. Each screen has one, and it shows on the screen Damir works on (otok.at). The window is
 // always there: making and destroying one for every event may be what froze the bar (Pregled, 7.12.2026.).
@@ -537,12 +538,11 @@ PanelWindow {
       Item {
         width: parent.width; height: Style.space(40)
         Row {
-          x: Style.space(16); y: Style.space(4); spacing: Style.space(4)
-          readonly property real half: (parent.width - 2 * x - spacing * (kids - 1)) / kids
-          readonly property int kids: stuck.view ? (stuck.view.review ? 2 : 3) : 2
-          Chip { visible: !(stuck.job && stuck.job.perm) && !(stuck.view && stuck.view.review); width: parent.half; height: Style.space(26); number: win.otok.keys && stuck.job ? (stuck.job.options || []).length + 1 : ""; text: "Drugo…"; onClicked: { win.otok.startTyping(stuck.job); toEnd.restart() } }
-          Chip { width: stuck.job && stuck.job.perm ? parent.half * 2 + parent.spacing : parent.half; height: Style.space(26); number: stuck.job && stuck.job.perm && win.otok.keys ? win.otok.permOptions.length + 1 : ""; text: stuck.job ? win.otok.openLabel(stuck.job, false) : ""; onClicked: win.otok.openJob(stuck.job) }
-          Chip { objectName: "stuckForward"; visible: !!stuck.view; enabled: !!stuck.view && stuck.view.can; width: parent.half; height: Style.space(26); tint: "#3FB950"; glow: 1; ink: win.otok.filledInk; number: win.otok.keys ? "\u21B5" : ""; text: stuck.view ? stuck.view.label : ""; onClicked: if (Date.now() - win.otok.movedAt > 400) win.otok.forward(stuck.job) }
+          id: stuckRow
+          x: Style.space(16); y: Style.space(4); spacing: Style.space(B.GAP)
+          Chip { id: stuckOwn; visible: !(stuck.job && stuck.job.perm) && !(stuck.view && stuck.view.review); glyph: "\u{F03EB}"; hue: B.OWN; text: "Drugo\u2026"; tipLeft: true; number: win.otok.keys && stuck.job ? (stuck.job.options || []).length + 1 : ""; onClicked: { win.otok.startTyping(stuck.job); toEnd.restart() } }
+          Chip { id: stuckOpen; glyph: "\u{F03CC}"; hue: B.OPEN; text: stuck.job ? win.otok.openLabel(stuck.job, false) : ""; tipLeft: !stuckOwn.visible; number: stuck.job && stuck.job.perm && win.otok.keys ? win.otok.permOptions.length + 1 : ""; onClicked: win.otok.openJob(stuck.job) }
+          Chip { objectName: "stuckForward"; visible: !!stuck.view; enabled: !!stuck.view && stuck.view.can; width: stuckRow.parent.width - 2 * stuckRow.x - stuckOpen.width - stuckRow.spacing - (stuckOwn.visible ? stuckOwn.width + stuckRow.spacing : 0); tint: "#3FB950"; glow: 1; ink: win.otok.filledInk; number: win.otok.keys ? "\u21B5" : ""; text: stuck.view ? stuck.view.label : ""; onClicked: if (Date.now() - win.otok.movedAt > 400) win.otok.forward(stuck.job) }
         }
       }
     }

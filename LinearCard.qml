@@ -2,6 +2,7 @@ import QtQuick
 import qs.Commons
 import qs.Commons as Commons
 import "LinearInk.js" as LI
+import "Buttons.js" as B
 
 // The card of Linear's news (1.80.0, sketch 14): a new task of Damir's, a comment on his task, or several of them at once.
 // One new task: the author's circle with a plus, the identifier, the title, the sign of its importance and state, the round buttons x and Linear's mark
@@ -21,7 +22,7 @@ Item {
   readonly property int most: 3
   readonly property real face: Style.space(48)
   readonly property real textX: inset + face + Style.space(13)
-  readonly property real button: Style.space(36)
+  readonly property real button: Style.space(B.SIZE)
   readonly property var lineRows: jobs.slice(0, most).map(function(j) { return { id: j.key, job: j } })
   function prioWord(p) { return ["Bez važnosti", "Hitno", "Visoka važnost", "Srednja važnost", "Niska važnost"][Math.max(0, Math.min(4, p || 0))] }
   function signWords(j) { return [prioWord(j.priority), String(j.stateName || "")].filter(function(t) { return t !== "" }).join(" \u00B7 ") }
@@ -63,34 +64,13 @@ Item {
 
   height: many ? Math.max(face, lines.height) + Style.space(28) : footer.visible ? footer.y + button + Style.space(14) : Math.max(face, texts.implicitHeight) + Style.space(28)
 
-  component Round: Rectangle {
-    id: btn
-    property string glyph
-    property bool logo: false  // Linear's mark in place of the glyph
-    property string words
-    property color ground: Util.alpha(Commons.Color.popups.text, 0.12)
-    property color over: Util.alpha(Commons.Color.popups.text, 0.22)
-    property color ink: Commons.Color.popups.text
-    property alias area: mouse
-    signal clicked()
-    width: card.button; height: width; radius: width / 2
-    color: mouse.containsMouse ? over : ground
-    scale: mouse.pressed ? 0.94 : 1
-    Behavior on color { ColorAnimation { duration: Style.duration(140) } }
-    Behavior on scale { NumberAnimation { duration: Style.duration(120); easing.type: Easing.OutCubic } }
-    Accessible.role: Accessible.Button
-    Accessible.name: words
-    Accessible.onPressAction: btn.clicked()
-    Plain { visible: !btn.logo; anchors.centerIn: parent; elide: Text.ElideNone; font.pixelSize: Style.space(18); color: btn.ink; text: btn.glyph }
-    LinearSign { visible: btn.logo; anchors.centerIn: parent; kind: "logo"; size: Style.space(18); tone: btn.ink }
-    MouseArea {
-      id: mouse
-      anchors.fill: parent
-      hoverEnabled: true
-      cursorShape: Qt.PointingHandCursor
-      onClicked: btn.clicked()
-    }
-    Tip { open: mouse.containsMouse; anchors { right: parent.right; bottom: parent.top; bottomMargin: Style.space(6) } text: btn.words }
+  // A round button of this card; its words are in the bubble, which ends where it ends.
+  component Round: Chip {
+    property bool logo: false  // Linear's mark, in its own color, in place of the glyph
+    tipRight: true
+    color: !logo ? Util.alpha(Commons.Color.popups.text, hovered ? 0.16 : 0.03) : hovered ? LI.ink.card : LI.ink.lilac
+    border.width: logo ? 0 : 1
+    LinearSign { visible: parent.logo; anchors.centerIn: parent; kind: "logo"; size: parent.height / 2; tone: LI.ink.onLilac }
   }
 
   // The whole card of one event opens its task (under the buttons, so they take their own clicks).
@@ -165,13 +145,12 @@ Item {
     MouseArea { id: signHover; anchors { left: signs.left; right: signs.right; top: parent.top; bottom: parent.bottom } hoverEnabled: true; acceptedButtons: Qt.NoButton }
     Tip { open: signHover.containsMouse; anchors { left: signs.left; bottom: parent.top; bottomMargin: Style.space(6) } text: card.signWords(card.job) }
     Row {
-      spacing: Style.space(10)
+      spacing: Style.space(B.GAP)
       anchors { right: parent.right; verticalCenter: parent.verticalCenter }
-      Round { objectName: "linearClose"; glyph: "\u{F0156}"; words: "Zatvori"; onClicked: card.dismiss() }
+      Round { objectName: "linearClose"; glyph: "\u{F0156}"; tip: "Zatvori"; onClicked: card.dismiss() }
       Round {
         objectName: "linearOpenButton"
-        logo: true; words: "Otvori u Linearu"
-        ground: LI.ink.lilac; over: LI.ink.card; ink: LI.ink.onLilac
+        logo: true; glyph: "\u200B"; tip: "Otvori u Linearu"
         Accessible.name: "Otvori " + String(card.job.ident || "") + " u Linearu"
         onClicked: card.otok.openLinear(card.job)
       }
@@ -183,7 +162,7 @@ Item {
     objectName: "linearClose"
     visible: card.comment
     x: card.width - card.inset - width; y: Math.round((card.height - height) / 2)
-    glyph: "\u{F0156}"; words: "Zatvori"
+    glyph: "\u{F0156}"; tip: "Zatvori"
     onClicked: card.dismiss()
   }
 
@@ -254,7 +233,7 @@ Item {
     objectName: "linearClose"
     visible: card.many
     x: card.width - card.inset - width; y: Math.round((card.height - height) / 2)
-    glyph: "\u{F0156}"; words: "Zatvori"
+    glyph: "\u{F0156}"; tip: "Zatvori"
     onClicked: card.dismiss()
   }
 }

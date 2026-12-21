@@ -3,6 +3,7 @@ import Quickshell.Widgets
 import qs.Commons
 import qs.Commons as Commons
 import "Doing.js" as D
+import "Buttons.js" as B
 
 // One row of the open island: who, what, and a mark. An alert row can be clicked.
 // Under the mouse nothing in it moves: its mark turns into what can be done to it, and what its job
@@ -523,7 +524,7 @@ Item {
         id: steps
         anchors.right: parent.right
         spacing: Style.space(4)
-        Chip { objectName: "back"; visible: !!row.v && row.v.back; glyph: "\u{F0141}"; tip: "Natrag"; tipRight: true; height: Style.space(20); onClicked: row.otok.backward(row.job) }
+        Chip { objectName: "back"; visible: !!row.v && row.v.back; glyph: "\u{F0141}"; tip: "Natrag"; tipRight: true; height: Style.space(B.INLINE); onClicked: row.otok.backward(row.job) }
         Plain {
           objectName: "count"
           visible: !!row.v && !row.v.review && row.v.count > 1
@@ -685,23 +686,22 @@ Item {
           }
         }
       }
-      // Not answers: as a row of their own under them; with several answers or questions the green one goes on.
+      // Not answers: as a row of their own under them, signs with their words in the bubble; with several answers or
+      // questions the green one goes on, and takes the rest of the row.
       Row {
         id: others
         visible: !row.own
         topPadding: Style.space(2)
         width: parent.width
-        spacing: Style.space(4)
+        spacing: Style.space(B.GAP)
         enabled: !row.busy
-        readonly property int kids: (row.v && row.v.review ? 0 : 1) + 1 + (row.v ? 1 : 0)
-        readonly property real each: (width - spacing * (kids - 1)) / kids
-        Chip { objectName: "ownWords"; visible: !(row.v && row.v.review); width: others.each; height: Style.space(26); number: row.otok.keys ? row.options.length + 1 : ""; text: "Drugo…"; onClicked: row.otok.startTyping(row.job) }
-        Chip { width: others.each; height: Style.space(26); text: row.openText; onClicked: row.otok.openJob(row.job) }
+        Chip { id: ownWords; objectName: "ownWords"; visible: !(row.v && row.v.review); glyph: "\u{F03EB}"; hue: B.OWN; text: "Drugo\u2026"; tipLeft: true; number: row.otok.keys ? row.options.length + 1 : ""; onClicked: row.otok.startTyping(row.job) }
+        Chip { id: openChat; glyph: "\u{F03CC}"; hue: B.OPEN; text: row.openText; tipLeft: !ownWords.visible; onClicked: row.otok.openJob(row.job) }
         Chip {
           objectName: "forward"
           visible: !!row.v
           enabled: !!row.v && row.v.can
-          width: others.each; height: Style.space(26)
+          width: others.width - openChat.width - others.spacing - (ownWords.visible ? ownWords.width + others.spacing : 0)
           tint: "#3FB950"; glow: 1; ink: row.otok.filledInk
           number: row.otok.keys ? "\u21B5" : ""
           text: row.v ? row.v.label : ""
@@ -715,13 +715,13 @@ Item {
       objectName: "permButtons"
       visible: row.decides
       topPadding: Style.space(2)
-      spacing: Style.space(6)
+      spacing: Style.space(B.GAP)
       enabled: !row.busy
       PermAnswer { objectName: "permAllow"; visible: row.options.indexOf(text) >= 0; text: row.otok.permOptions[0]; glyph: "\u{F012C}"; tint: "#3FB950"; number: row.otok.keys ? "1" : ""; picked: row.busy && row.picked === text; onClicked: row.otok.click(row.job, text) }
       PermAnswer { objectName: "permRefuse"; text: row.otok.permOptions[1]; glyph: "\u{F0156}"; tint: "#F85149"; number: row.otok.keys ? "2" : ""; picked: row.busy && row.picked === text; onClicked: row.otok.click(row.job, text) }
-      Chip { height: Style.space(30); pad: Style.space(13); number: row.otok.keys ? "3" : ""; text: row.openText; onClicked: row.otok.openJob(row.job) }
-      Chip { visible: row.overview; height: Style.space(30); glyph: "\u{F04B2}"; tip: "Za 10 min"; onClicked: row.otok.snooze(row.job) }
-      Chip { visible: row.overview; height: Style.space(30); glyph: "\u{F012C}"; tip: "Pročitano"; ink: row.otok.dim(0.7); onClicked: row.otok.settle(row.job, false) }
+      Chip { glyph: "\u{F03CC}"; hue: B.OPEN; number: row.otok.keys ? "3" : ""; text: row.openText; onClicked: row.otok.openJob(row.job) }
+      Chip { visible: row.overview; glyph: "\u{F04B2}"; tip: "Za 10 min"; onClicked: row.otok.snooze(row.job) }
+      Chip { visible: row.overview; glyph: "\u{F012C}"; tip: "Pročitano"; ink: row.otok.dim(0.7); onClicked: row.otok.settle(row.job, false) }
     }
     Field {
       visible: row.typing
@@ -758,7 +758,7 @@ Item {
     Row {
       id: buttons
       visible: row.big && !row.group && !row.decides && !row.replying && !row.typing && !row.busy && !row.talked
-      spacing: Style.space(6)
+      spacing: Style.space(B.GAP)
       Rectangle {
         id: main
         objectName: "rowMain"
@@ -766,7 +766,7 @@ Item {
         readonly property color ink: strong ? row.otok.filledInk : Commons.Color.popups.text
         // In the overview every question's buttons start on one line, whatever its first one says (Damir 7.12.2026.).
         width: Math.max(mainRow.implicitWidth + Style.space(26), row.overview && row.kind === "need" ? widest.implicitWidth + Style.space(26) : 0)
-        height: Style.space(30)
+        height: Style.space(B.SIZE)
         Row {
           id: widest  // the longest it says, measured like mainRow
           visible: false
@@ -809,17 +809,16 @@ Item {
           onClicked: if (row.kind === "need" || row.talks) row.otok.startReply(row.to); else row.otok.openJob(row.job)
         }
       }
-      Chip { visible: row.talks; height: main.height; pad: Style.space(13); text: row.openText; onClicked: row.otok.openJob(row.job) }
+      Chip { visible: row.talks; glyph: "\u{F03CC}"; hue: B.OPEN; text: row.openText; onClicked: row.otok.openJob(row.job) }
       Chip {
         visible: row.kind === "done" && !row.many && row.said !== ""
-        height: main.height; pad: Style.space(13)
         glyph: "\u{F018F}"; done: copied.running  // the copy sign, then a check that draws itself
         tip: copied.running ? "Kopirano" : row.talks ? "Kopiraj" : "Kopiraj sažetak"
         onClicked: { row.otok.copy(row.job); copied.restart() }
         Timer { id: copied; interval: 2000 }
       }
-      Chip { visible: row.overview; height: main.height; glyph: "\u{F04B2}"; tip: "Za 10 min"; onClicked: row.otok.snooze(row.job) }
-      Chip { visible: row.overview; height: main.height; glyph: "\u{F012C}"; tip: "Pročitano"; ink: row.otok.dim(0.7); onClicked: row.otok.settle(row.job, false) }
+      Chip { visible: row.overview; glyph: "\u{F04B2}"; tip: "Za 10 min"; onClicked: row.otok.snooze(row.job) }
+      Chip { visible: row.overview; glyph: "\u{F012C}"; tip: "Pročitano"; ink: row.otok.dim(0.7); onClicked: row.otok.settle(row.job, false) }
     }
     Plain {
       visible: row.reply !== "" && !row.busy

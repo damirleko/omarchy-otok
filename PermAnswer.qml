@@ -1,5 +1,6 @@
 import QtQuick
 import qs.Commons
+import "Buttons.js" as B
 
 // One of the two answers to a permission of Claude: filled green or red, with its sign, or the key that does the same.
 Rectangle {
@@ -12,7 +13,7 @@ Rectangle {
   readonly property color ink: "#0D1117"  // dark on both colors, in every theme
   signal clicked()
   width: words.implicitWidth + Style.space(26)
-  height: Style.space(30)
+  height: Style.space(B.SIZE)
   radius: height / 2
   color: mouse.containsMouse ? Qt.lighter(tint, 1.15) : tint
   opacity: enabled || picked ? 1 : 0.35

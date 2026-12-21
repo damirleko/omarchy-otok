@@ -1,6 +1,7 @@
 import QtQuick
 import qs.Commons
 import qs.Commons as Commons
+import "Buttons.js" as B
 
 // One offered answer: as wide as the card, all of them under each other; a long one takes more lines.
 // A number before it (the key that picks it), a line about it
@@ -26,8 +27,8 @@ Rectangle {
   readonly property real glow: picked ? 1 : index === 0 ? 1 - come : 0
   readonly property bool lit: picked || glow > 0.5
   signal clicked()
-  height: Math.max(Style.space(28), words.implicitHeight + Style.space(8))
-  radius: Style.space(13)
+  height: Math.max(Style.space(B.SIZE), words.implicitHeight + Style.space(8))
+  radius: Style.space(B.SIZE) / 2
   color: "transparent"
   opacity: (index === 0 ? 1 : come) * (enabled || picked ? 1 : 0.4)
   transform: Translate { y: answer.index === 0 ? 0 : -Style.space(8) * (1 - answer.come) }
@@ -44,7 +45,7 @@ Rectangle {
     color: Qt.tint(Util.alpha(Commons.Color.popups.text, mouse.containsMouse ? 0.16 : 0.03), Util.alpha(answer.tint, answer.glow))
     Behavior on color { ColorAnimation { duration: Style.duration(140) } }  // like Chip
     border.width: 1
-    border.color: answer.checked ? Util.alpha(answer.tint, 0.8) : Util.alpha(Commons.Color.popups.text, 0.11)
+    border.color: answer.checked ? Util.alpha(answer.tint, 0.8) : Util.alpha(Commons.Color.popups.text, B.LINE)
   }
   Rectangle {
     x: Style.space(5)

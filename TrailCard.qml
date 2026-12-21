@@ -136,16 +136,13 @@ Item {
     }
   }
 
-  // A small button in the middle, as high as 26 and as wide as its words.
-  Rectangle {
+  // In the middle: everything here has been seen.
+  Chip {
     id: button
     objectName: "trailAll"
+    width: Math.ceil(fit)  // whole, so that it stands in the middle
     x: Math.round((parent.width - width) / 2); y: list.y + list.height + Style.space(8)
-    width: Math.ceil(label.implicitWidth) + Style.space(26); height: Style.space(26)
-    radius: height / 2
-    color: Util.alpha(Commons.Color.popups.text, all.containsMouse ? 0.16 : 0.08)
-    Behavior on color { ColorAnimation { duration: Style.duration(140) } }
-    Plain { id: label; anchors.centerIn: parent; elide: Text.ElideNone; font.pixelSize: Style.font.bodySmall; text: "Sve pogledano" }
-    MouseArea { id: all; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: card.otok.trailAll() }
+    text: "Sve pogledano"
+    onClicked: card.otok.trailAll()
   }
 }

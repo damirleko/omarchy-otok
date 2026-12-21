@@ -466,11 +466,11 @@ Item {
       compare(sent(x).filter(function(w) { return w.indexOf("trail seen") === 0 }).length, 2)
       done(x)
     }
-    function test_11_all_seen_is_a_small_button_26_high_as_wide_as_its_words_in_the_middle() {
+    function test_11_all_seen_is_a_small_button_28_high_as_wide_as_its_words_in_the_middle() {
       var x = open([trow("karlomerged", 613), trow("karloopen", 614), trow("prconf", 7)])
       var rowsBefore = x.s.trail.slice()
       var b = one(x, "trailAll"), card = x.isl.rows ? find(x.isl, "trailList")[0] : null
-      compare(b.height, 26)
+      compare(b.height, 28)
       var label = find(b, "")[0]
       verify(b.width > 60 && b.width < 160, "široko koliko riječi: " + b.width)
       var parent = b.parent
