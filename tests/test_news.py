@@ -159,6 +159,12 @@ class Limits(unittest.TestCase):
                 self.assertEqual(n.load_mode(), "used")
                 n.save_mode("left")
                 self.assertEqual(n.load_mode(), "left")
+                # 1.82.1: ⇄ changes only limitsMode; what the shell saved next to it (Ne ometaj, the views, Linear's list) stays.
+                with open(n.PREFS, "w") as f:
+                    json.dump({"limitsMode": "left", "quiet": True, "prsView": "rows", "listKind": "linear"}, f)
+                n.save_mode("used")
+                with open(n.PREFS) as f:
+                    self.assertEqual(json.load(f), {"limitsMode": "used", "quiet": True, "prsView": "rows", "listKind": "linear"})
             finally:
                 n.PREFS = old
 
