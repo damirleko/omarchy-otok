@@ -247,7 +247,7 @@ Item {
       verify(!opened(s), "pregled se zatvorio")
       gone(s)
     }
-    function test_04_a_view_is_chosen_at_once_the_current_one_is_marked_and_the_capsule_stays() {
+    function test_04_a_view_is_chosen_at_once_the_current_one_is_marked_and_the_capsule_closes() {
       var s = open({ listKind: "linear" }, tasks(3))
       click(tab(s))
       var cards = findByName(s.view, "viewCards"), rows = findByName(s.view, "viewRows")
@@ -255,7 +255,8 @@ Item {
       pick(s, "Rows")
       compare(s.otok.linearView, "rows"); compare(s.otok.prsView, "cards", "PR-ovi se ne mijenjaju")
       compare(rows.current, true); compare(cards.current, false)
-      verify(opened(s), "kapsula ostaje dok se ne klikne ikona")
+      verify(!opened(s), "kapsula se zatvara nakon izbora (1.89.0)")
+      click(tab(s))
       pick(s, "Cards")
       compare(s.otok.linearView, "cards")
       gone(s)

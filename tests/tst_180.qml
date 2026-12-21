@@ -231,6 +231,8 @@ Item {
       compare(s.otok.prsView, "cards", "PR-ovi imaju svoj prikaz")
       compare(findAllByName(s.view, "linearRow").length, 4, "sve su redci")
       verify(!big(s), "nema velike kartice")
+      verify(findByName(s.view, "listCapsule").width < 40, "kapsula se zatvorila nakon izbora (1.89.0)")
+      click(tab)
       click(findByName(s.view, "viewCardsMouse"))
       compare(s.otok.linearView, "cards")
       verify(big(s))
