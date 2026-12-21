@@ -219,15 +219,15 @@ Item {
       compare(findByName(big, "cardName").text, "Max", "uz znak Claudea")
       verify(findByName(big, "cardMark").visible)
       compare(big.width, 202)
-      compare(big.height, 126)
+      compare(big.height, 104)
       compare(minis.map(function(c) { return findByName(c, "miniName").text }), ["Pro", "", ""], "Pro uz znak, Gemini i Google samo znak")
       compare(minis.map(function(c) { return findByName(c, "miniMark").kind }), ["claude", "gemini", "google"])
       compare(minis.map(function(c) { return c.shownTip.split("\n")[0] }), ["Claude Pro", "Gemini", "Google"], "ime je u oblačiću")
-      minis.forEach(function(c) { compare(c.height, 38) })
-      compare(minis[1].mapToItem(s.view, 0, 0).y - minis[0].mapToItem(s.view, 0, 0).y, 38 + 6)
+      minis.forEach(function(c) { compare(c.height, 30) })
+      compare(minis[1].mapToItem(s.view, 0, 0).y - minis[0].mapToItem(s.view, 0, 0).y, 30 + 7)
       var area = findByName(s.view, "limitsArea")
-      compare(area.height, 126)
-      compare(minis[2].mapToItem(area, 0, 0).y + minis[2].height, 126, "tri male kartice čine područje")
+      compare(area.height, 104)
+      compare(minis[2].mapToItem(area, 0, 0).y + minis[2].height, 104, "tri male kartice čine područje")
       gone(s)
     }
     function test_a_changed_percent_keeps_the_bars_the_cards_and_their_hover_and_the_fill_animates() {
@@ -515,7 +515,7 @@ Item {
       var shownBars = m.filter(function(x) { return x.visible })
       compare(shownBars.length, 1)
       compare(shownBars[0].short, "5h")
-      compare(big.height, Style.space(126), "velika kartica ostaje iste visine")
+      compare(big.height, Style.space(104), "velika kartica ostaje iste visine")
       for (var i = 0; i < m.length; i++) verify(findByName(m[i], "limitBeat").beating === false, "nijedan Beat ne kuca, ni skriveni")
       var five5 = shownBars[0]
       s.otok.limits = [five("max", "Claude Max", true), week("max", "Claude Max", true)]
@@ -523,7 +523,7 @@ Item {
       var m2 = metersOf(bigOf(s.view))
       compare(m2.filter(function(x) { return x.visible }).length, 2)
       verify(m2.indexOf(five5) >= 0, "traka 5h je isti objekt")
-      compare(bigOf(s.view).height, Style.space(126))
+      compare(bigOf(s.view).height, Style.space(104))
       gone(s)
     }
     function test_a_limit_nearly_gone_beats_only_while_the_card_is_on_screen() {
@@ -615,8 +615,8 @@ Item {
       compare(minis.length, 3)
       var xs = minis.map(function(c) { return c.mapToItem(s.view, 0, 0).x })
       verify(Math.max.apply(null, xs) > Math.min.apply(null, xs) + 50, "dva stupca: " + xs)
-      minis.forEach(function(c) { compare(c.height, 38) })
-      compare(findByName(s.view, "limitsArea").height, 126)
+      minis.forEach(function(c) { compare(c.height, 30) })
+      compare(findByName(s.view, "limitsArea").height, 104)
       gone(s)
     }
     function test_a_claude_account_that_is_not_active_is_a_small_card_when_there_is_no_active_one() {
@@ -637,12 +637,12 @@ Item {
 
     function rows(view) { return findAllByName(view, "jotRow") }
     function test_the_first_note_is_a_big_card_of_126_the_others_38_and_the_area_is_always_126() {
-      ;[[0, 0], [1, 126], [2, 126], [3, 126], [4, 126], [5, 126]].forEach(function(c) {
+      ;[[0, 0], [1, 104], [2, 104], [3, 104], [4, 104], [5, 104]].forEach(function(c) {
         var s = setup({ limits: day(), jots: jots(c[0]) }, [])
         wait(40)
         compare(rows(s.view).length, c[0], c[0] + " bilješki")
-        rows(s.view).forEach(function(r, i) { compare(r.height, r.big ? c[1] : 38, c[0] + " bilješki: visina") })
-        compare(findByName(s.view, "jotArea").height, 126, c[0] + " bilješki: područje")
+        rows(s.view).forEach(function(r, i) { compare(r.height, r.big ? c[1] : 30, c[0] + " bilješki: visina") })
+        compare(findByName(s.view, "jotArea").height, 104, c[0] + " bilješki: područje")
         gone(s)
       })
     }
@@ -672,7 +672,7 @@ Item {
       for (var i = 0; i < 12; i++) mouseWheel(s.view, spot.x, spot.y, 0, -120)
       near(list.contentY, list.most, 0.5, "do kraja")
       verify(findByName(s.view, "listTrack").visible || findAllByName(list, "listTrack").length > 0, "tanka oznaka")
-      compare(snap(s.view).areaJ, 126, "područje ostaje")
+      compare(snap(s.view).areaJ, 104, "područje ostaje")
       gone(s)
     }
     // The list of the notes scrolled to its end, with the wheel.
@@ -839,13 +839,13 @@ Item {
       var s = setup({ limits: day(), jots: jots(3), demoMusic: null, music: player() }, [])
       wait(80)
       same(s, "uz glazbu")
-      compare(snap(s.view).areaL, 126)
+      compare(snap(s.view).areaL, 104)
       var prs = []
       for (var k = 0; k < 9; k++) prs.push({ url: "https://github.com/o/r/pull/" + (k + 1), repo: "r", text: "PR " + k, kind: "pr" })
       s.otok.openPrs = prs
       wait(120)
       same(s, "uz 9 PR-ova")
-      compare(snap(s.view).areaJ, 126)
+      compare(snap(s.view).areaJ, 104)
       gone(s)
     }
     function test_more_than_three_small_cards_keep_the_two_parts_level_and_nothing_overlaps() {
@@ -857,8 +857,8 @@ Item {
       var sn = snap(s.view)
       near(sn.jotY, sn.limY, 0.5, "sklopljen redak: počinju u istoj visini")
       verify(sn.limH > sn.jotH, "limiti su viši za redak „više limita”")
-      compare(sn.areaL, 126)
-      compare(sn.areaJ, 126)
+      compare(sn.areaL, 104)
+      compare(sn.areaJ, 104)
       verify(row.mapToItem(s.view, 0, 0).y >= area.mapToItem(s.view, 0, area.height).y - 0.5, "redak je ispod područja kartica")
       mouseClick(row, row.width / 2, row.height / 2)
       wait(80)
@@ -869,7 +869,7 @@ Item {
       verify(rest.mapToItem(s.view, 0, 0).y >= row.mapToItem(s.view, 0, row.height).y - 0.5, "limiti viška su ispod retka")
       verify(after.limY + after.limH <= after.h + 0.5, "limiti ne izlaze iz pregleda")
       verify(after.jotY + after.jotH <= after.h + 0.5, "bilješke ne izlaze iz pregleda")
-      compare(findByName(s.view, "jotArea").height, 126)
+      compare(findByName(s.view, "jotArea").height, 104)
       gone(s)
     }
     function test_the_pull_requests_and_the_line_of_the_day_keep_their_rows() {

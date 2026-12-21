@@ -456,7 +456,7 @@ Item {
       var b = overviewComp.createObject(root, { otok: early, rows: work(2) })
       wait(150)
       compare(a.prShown, b.prShown, "PR-ovi nakon otvaranja")
-      compare(notesOf(a).area, 126)
+      compare(notesOf(a).area, 104)
       compare(notesOf(a).cards, notesOf(b).cards, "isti broj bilješki")
       verify(a.prShown >= a.prMost)
       a.destroy(); b.destroy(); late.destroy(); early.destroy()
@@ -500,7 +500,7 @@ Item {
       var b = overviewComp.createObject(root, { otok: early, rows: work(2) })
       wait(150)
       compare(a.prShown, b.prShown, "PR-ovi uračunati nakon tipkanja")
-      compare(notesOf(a).area, 126)
+      compare(notesOf(a).area, 104)
       compare(notesOf(a).cards, notesOf(b).cards, "isti broj bilješki")
       verify(a.prsCounted)
       a.destroy(); b.destroy(); late.destroy(); early.destroy()
@@ -606,13 +606,13 @@ Item {
       wait(150)
       verify(view.settled, "ustaljeno i bez PR-ova")
       var rowsShown = view.tlRows, notes = notesOf(view)
-      compare(notes.area, 126)
+      compare(notes.area, 104)
       verify(notes.fieldY > 0 && notes.cards > 0, "polje i kartice postoje: " + JSON.stringify(notes))
       for (var k = 0; k < 4; k++) {
         view.rows = work(k % 2 ? 0 : 3)
         wait(120)
         var now = notesOf(view)
-        compare(now.area, 126, "područje bilješki ne skače")
+        compare(now.area, 104, "područje bilješki ne skače")
         compare(now.cards, notes.cards, "broj bilješki ne skače")
         compare(now.fieldY, notes.fieldY, "polje bilješke stoji")
       }
@@ -711,8 +711,8 @@ Item {
       compare(rows.length, 3)
       rows.forEach(function(r) {
         // From 1.74.0 the first note is the big card (126, up to four lines); the others are small, one line.
-        if (r.big) compare(r.height, Style.space(126))
-        else { compare(findByName(r, "jotText").lineCount, 1, "jedan redak"); compare(r.height, Style.space(38)) }
+        if (r.big) compare(r.height, Style.space(104))
+        else { compare(findByName(r, "jotText").lineCount, 1, "jedan redak"); compare(r.height, Style.space(30)) }
         verify(!findAllByName(r, "entryText").length)
       })
       var tick = findByName(rows[0], "jotTick")
@@ -953,7 +953,7 @@ Item {
       compare(view.prShown, prs, "PR-ovi se vrate")
       compare(view.tlExtra, line, "crta dana se vrati")
       var back = notesOf(view)
-      compare(back.area, 126, "područje bilješki je isto")
+      compare(back.area, 104, "područje bilješki je isto")
       compare(back.cards, notes.cards, "bilješke se vrate")
       compare(back.fieldY, notes.fieldY, "polje bilješke stoji")
       verify(Math.abs(view.leftGapH - gap) < 1.5, "razmak " + view.leftGapH + " umjesto " + gap)

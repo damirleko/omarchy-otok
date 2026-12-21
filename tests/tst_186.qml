@@ -185,7 +185,8 @@ Item {
       var m = shown(row, "limitMeter").sort(function(a, b) { return a.x - b.x })
       compare(m.map(function(x) { return x.shown }), [40, 79])
       compare(findByName(m[0], "meterLabel").text, "Week")
-      verify(!findByName(m[1], "meterLabel").visible)
+      compare(findByName(m[1], "meterLabel").text, "5h", "the 5h in a row says its name (1.90.0)")
+      verify(findByName(m[1], "meterLabel").visible)
       verify(findByName(row, "rowTime").text.indexOf("2d 6h") >= 0, findByName(row, "rowTime").text)
       var names = cards(s).map(function(c) { return findByName(c, "rowName").text })
       compare(names, ["Max", "Pro", "Gemini", "Google"])
@@ -219,11 +220,11 @@ Item {
         ;["rows", "rings", "cards"].forEach(function(v) {
           s.otok.limitsView = v; wait(60)
           compare(part.implicitHeight, height, n + " " + v)
-          compare(findByName(s.view, "limitsArea").height, 126)
+          compare(findByName(s.view, "limitsArea").height, 104)
           var area = findByName(s.view, "limitsArea")
           cards(s).forEach(function(c) {
             var p = c.mapToItem(area, 0, 0)
-            verify(p.x >= 0 && p.x + c.width <= area.width + 0.5 && p.y >= 0 && p.y + c.height <= 126.5, n + " " + v + " inside")
+            verify(p.x >= 0 && p.x + c.width <= area.width + 0.5 && p.y >= 0 && p.y + c.height <= 104.5, n + " " + v + " inside")
           })
           compare(cards(s).length, Math.min(n, 4), "the same accounts in every view")
         })

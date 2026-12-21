@@ -315,7 +315,7 @@ Item {
             var h = mode === "rows" ? 21 : cardH(s), gap = mode === "rows" ? 2 : 6, list = findByName(s.view, "prsList"), listed = mode === "cards" ? n - 1 : n
             var shown = Math.min(s.view.prShown, listed)
             var stack = shown > 0 ? shown * h + (shown - 1) * gap : 0
-            compare(list.height, mode === "cards" ? Math.max(stack, 126) : stack, tag + ": visina popisa")
+            compare(list.height, mode === "cards" ? Math.max(stack, 104) : stack, tag + ": visina popisa")
             compare(areaOf(s).height, list.height, tag + ": visina područja")
             if (n >= 4 || mode === "cards") compare(findByName(s.view, "prsList").rows, s.view.prShown)
             if (s.view.prShown === s.view.listMost) verify(list.height <= (withBand ? 162 : 216), tag + ": najviše " + list.height)
@@ -574,8 +574,8 @@ Item {
             var h = withBand ? 36 : 38, most = withBand ? 162 : 216
             if (n === 0) { verify(!findByName(s.view, "timelinePart").visible, tag + ": bez događaja nema odjeljka"); gone(s); return }
             var col = mode === "cards" ? n - 1 : n, st = stackOf(col, h, most)
-            compare(tarea(s).height, mode === "cards" ? Math.max(126, st.h) : st.h, tag + ": visina područja")
-            compare(tl(s).height, mode === "cards" ? Math.max(126, st.h) : st.h, tag + ": visina popisa")
+            compare(tarea(s).height, mode === "cards" ? Math.max(104, st.h) : st.h, tag + ": visina područja")
+            compare(tl(s).height, mode === "cards" ? Math.max(104, st.h) : st.h, tag + ": visina popisa")
             if (mode === "cards") {
               compare(dbig(s).height, tarea(s).height, tag + ": velika je visoka kao područje")
               compare(dbig(s).width, n === 1 ? tarea(s).width : 202, tag + ": širina velike")
@@ -646,7 +646,7 @@ Item {
       compare(dbig(s).job.text, "Posao a")
       compare(names(s), ["tlPause", "doneJob"])
       compare(cardsOf(s)[0].y, 0); compare(cardsOf(s)[1].y, 22)
-      compare(tarea(s).height, 126)
+      compare(tarea(s).height, 104)
       gone(s)
     }
     function test_07_the_open_small_card_grows_inside_the_list_one_is_open_and_a_step_opens_its_chat() {

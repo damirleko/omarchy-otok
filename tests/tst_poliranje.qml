@@ -985,7 +985,7 @@ Item {
       // number of them never makes the card taller. There is no "jotMore" holder, the rows are one repeater.
       verify(!findByName(view, "jotMore"))
       compare(shown.length, otok.jots.length)
-      compare(findByName(view, "jotArea").height, 126)
+      compare(findByName(view, "jotArea").height, 104)
       // Five notes, a taller right side (Amp orbs, runner and many limits): all five are rows, in order, and tick off like the others.
       var five = otok.jots.concat([{ id: "2025-11-29 09:05 peta", text: "peta", at: "2025-11-29 09:05" }])
       var amp = function(n, exec) { return { key: "amp:t" + n, app: "amp", chat: "t" + n, exec: exec, name: "Amp", avatar: "", text: "x", since: 1765642000000 } }
@@ -998,7 +998,7 @@ Item {
       var tall = overviewComp.createObject(root, { otok: roomy })
       wait(50)
       compare(findAllByName(tall, "jotRow").length, 5)
-      compare(findByName(tall, "jotArea").height, 126)
+      compare(findByName(tall, "jotArea").height, 104)
       findAllByName(tall, "jotTick")[4].clicked()
       compare(roomy.ticked, ["2025-11-29 09:05 peta"])
       // The PRs that come later do not move the field of the note.

@@ -850,7 +850,7 @@ Item {
     property var entry: null  // not `clip`: that is Item's own
     property bool copied: false
     width: parent ? parent.width : 0
-    height: Style.space(22)
+    height: Style.space(18)
     Accessible.role: Accessible.Button
     Accessible.name: "Kopiraj ponovno"
     Rectangle {
@@ -941,7 +941,7 @@ Item {
     }
     MouseArea { id: tickMouse; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: tick.clicked() }
   }
-  // One quick note as a card like the cards of the limits (1.74.0). The newest is the big card (202 x 126, the yellow of the notes,
+  // One quick note as a card like the cards of the limits (1.74.0). The newest is the big card (202 x 104, the yellow of the notes,
   // bold words in up to four lines, the ring below); the others are small (38, gray, the ring where the ring of a limit is, one
   // line). While the mouse is on a card, when it was written is in it (dim), and "Gotovo" in its place while the mouse is on the
   // ring; a small card gives that room to the date only then, so its words are never short for nothing. A note that does not
@@ -952,7 +952,7 @@ Item {
     property bool big: false
     objectName: "jotRow"
     width: parent ? parent.width : 0
-    height: Style.space(big ? 126 : 38)
+    height: Style.space(big ? 104 : 30)
     z: jotAim.hovered ? 20 : 0  // its bubble over the cards under it
     readonly property string said: jotRow.note ? view.jotWhen(jotRow.note.at) : ""
     readonly property real dateRoom: Math.max(whenText.implicitWidth, doneText.implicitWidth) + Style.space(8)
@@ -3029,7 +3029,7 @@ Item {
       }
       Item { width: 1; height: Style.space(5) }
       // The open PRs as cards (1.75.0): the big one and the small ones beside it, or small ones only. The area is as high as its
-      // cards, the big one as the small ones are (at least 126 beside them), up to 162 under a row of cards and 216 without it.
+      // cards, the big one as the small ones are (at least 104 beside them), up to 162 under a row of cards and 216 without it.
       Component {
         id: prRow
         PrCard {
@@ -3160,7 +3160,7 @@ Item {
             keep: Math.min(view.prShown, view.prListN)  // never an empty row
             gap: view.listLines ? view.lineGap : Style.space(6)
             fadeOnCut: true
-            minHeight: view.listFlat ? 0 : Style.space(126)
+            minHeight: view.listFlat ? 0 : Style.space(104)
             model: !view.listGate ? [] : view.listLinear ? keyedLinear : view.prsModel
             row: view.listLinear ? (view.listLines ? linearLine : linearRow) : (view.listLines ? prLine : prRow)
           }
@@ -3293,7 +3293,7 @@ Item {
         id: jotArea
         objectName: "jotArea"
         width: parent.width
-        height: Style.space(126)
+        height: Style.space(104)
         visible: !view.jotGone
         Repeater {
           model: view.jotView === "notes" && view.jotCount > 0 ? 1 : 0
@@ -3306,13 +3306,13 @@ Item {
         Item {
           x: Style.space(210)
           width: parent.width - x
-          height: Style.space(126)
+          height: Style.space(104)
           visible: view.jotView === "notes" && view.jotCount > 1
           ScrollList {
             id: jotList
             objectName: "jotList"
-            fixed: Style.space(126)
-            gap: Style.space(6)
+            fixed: Style.space(104)
+            gap: Style.space(7)  // three of 30 and two gaps make the 104 of the big card
             fades: false
             model: view.jotsFiltered.slice(1, view.notesMost)
             row: JotRow { required property var modelData; note: modelData }
@@ -3328,9 +3328,9 @@ Item {
             shot: modelData
             big: index === 0
             x: big ? 0 : Style.space(210) + ((index - 1) % 2) * (colW + Style.space(6))
-            y: big ? 0 : Math.floor((index - 1) / 2) * Style.space(66)
+            y: big ? 0 : Math.floor((index - 1) / 2) * Style.space(55)
             width: big ? (view.jotShots.length > 1 ? Style.space(202) : jotArea.width) : colW
-            height: Style.space(big ? 126 : 60)
+            height: Style.space(big ? 104 : 49)
           }
         }
         Hint {
@@ -3342,7 +3342,7 @@ Item {
         Column {
           visible: view.jotView === "clips"
           width: parent.width
-          spacing: Style.space(4)
+          spacing: Style.space(3)  // five of 18 make 102 of the 104
           Repeater {
             model: view.jotClips
             ClipRow { required property var modelData; entry: modelData }
@@ -3469,11 +3469,11 @@ Item {
   onTlBigIdChanged: if (jobOpen !== "") Qt.callLater(function() { tlList.contentY = 0 })
   readonly property bool tlBigOpen: !!tlBig && tlBig.kind === "job" && jobOpen === tlBig.id && (jobById(tlBig.id) ? (jobById(tlBig.id).steps || []).length > 1 : false)
   // The area of the day is as high as its cards (and the pauses between them), up to 162 under a row of cards and 216 without it; the
-  // big card beside a list is at least 126 high (as the notes and the limits), and 157 while its steps are open: the five of them.
+  // big card beside a list is at least 104 high (as the notes and the limits), and 157 while its steps are open: the five of them.
   readonly property real tlMost: Style.space(bandH > 0 ? 162 : 216)
   // As high as the PRs at the left (four or five whole cards) while more cards wait behind a pause, so the next one is under the edge
   // and fades; when all of them fit, as high as they are.
-  readonly property real tlMin: tlCounted > tlRows ? prMost * prCardH + (prMost - 1) * Style.space(6) : todayRows || !tlBig ? 0 : tlBigOpen ? Math.min(tlMost, Style.space(157)) : Style.space(126)
+  readonly property real tlMin: tlCounted > tlRows ? prMost * prCardH + (prMost - 1) * Style.space(6) : todayRows || !tlBig ? 0 : tlBigOpen ? Math.min(tlMost, Style.space(157)) : Style.space(104)
   // How many cards of the list fit in the most (counted from the kinds of the rows, as the list counts the heights of its rows).
   readonly property int tlRows: {
     var gap = Style.space(6), line = Style.space(16), total = 0, kids = 0, n = 0, waiting = []
@@ -3809,7 +3809,7 @@ Item {
         id: limitsArea
         objectName: "limitsArea"
         width: parent.width
-        height: Style.space(126)
+        height: Style.space(104)
         Repeater {
           model: view.bigGroup && view.limitsView === "cards" ? 1 : 0
           LimitCard {
@@ -3826,7 +3826,7 @@ Item {
           x: view.bigGroup ? Style.space(210) : 0
           width: parent.width - x
           columns: view.bigGroup ? 1 : 2
-          rowSpacing: Style.space(6)
+          rowSpacing: Style.space(7)  // three of 30 and two gaps make the 104 of the big card
           columnSpacing: Style.space(6)
           Repeater {
             model: view.limitsView === "cards" ? view.shownMinis.length : 0
@@ -3855,7 +3855,7 @@ Item {
             id: rowsColumn
             width: parent.width
             spacing: Style.space(view.shownGroups.length > 3 ? 4 : 6)
-            readonly property real rowHeight: Math.max(Style.space(28), Math.min(Style.space(38), (limitsArea.height - (view.shownGroups.length - 1) * spacing) / Math.max(1, view.shownGroups.length)))
+            readonly property real rowHeight: Math.max(Style.space(22), Math.min(Style.space(38), (limitsArea.height - (view.shownGroups.length - 1) * spacing) / Math.max(1, view.shownGroups.length)))
             Repeater {
               model: view.limitsView === "rows" ? view.shownGroups.length : 0
               LimitCard {
