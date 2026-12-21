@@ -2,8 +2,9 @@ import QtQuick
 import Quickshell.Widgets
 import qs.Commons
 import qs.Commons as Commons
+import "Buttons.js" as B
 
-// A small button with a word or two, or with a sign only (`glyph`): then it is round and its words are
+// The button of the island (Buttons.js): with a word or two, or with a sign only (`glyph`): then it is round and its words are
 // the tip, said while the mouse is on it (Damir, 12.12.2026.: less text, more signs). With an `image` (the logo of an
 // app) it is round too, and the glyph is only there until the image is.
 Rectangle {
@@ -11,7 +12,7 @@ Rectangle {
   property string text
   property string glyph: ""
   property string image: ""  // a picture in the circle: Amp, Claude, Orca
-  property string tip: ""
+  property string tip: round ? text : ""  // a round one with words says them here
   property bool done: false  // the sign is a check that draws itself
   property bool tipRight: false  // the tip ends where the button ends, for one at the right edge
   property bool tipLeft: false  // the tip begins where the button begins, for one at the left edge
@@ -19,7 +20,9 @@ Rectangle {
   property bool bubble: true  // false: the tip is only the name of the button, someone else says it (a card that clips its bubble)
   signal clicked()
   property color tint: "transparent"
-  property color ink: Commons.Color.popups.text
+  property string hue: ""  // the color of its meaning (Buttons.js), for a round one
+  // On a light theme the raw color is too weak to read: the sign is darker there, like otok.ink().
+  property color ink: hue === "" ? Commons.Color.popups.text : Commons.Color.background.hslLightness > 0.5 ? Qt.darker(hue, 1.7) : hue
   property real pad: Style.space(8)
   property string number: ""  // the key that does the same
   property real glow: 0  // how much of the tint it has
@@ -27,19 +30,22 @@ Rectangle {
   readonly property bool pictured: image !== "" && picture.status === Image.Ready
   readonly property real fit: round ? height : Math.min(label.implicitWidth + 2 * pad + (number !== "" ? Style.space(20) : 0), Style.space(300))
   width: fit
-  height: Style.space(24)
+  height: Style.space(B.SIZE)
   radius: height / 2
   opacity: enabled ? 1 : 0.5
   readonly property bool hovered: mouse.containsMouse
   z: hovered ? 10 : 0  // its tip over the buttons next to it
+  Accessible.role: Accessible.Button
   Accessible.name: round ? tip : text
-  color: Qt.tint(Util.alpha(Commons.Color.popups.text, mouse.containsMouse ? 0.16 : 0.03), Util.alpha(tint, glow))
+  Accessible.onPressAction: chip.clicked()
+  color: hue !== "" ? Util.alpha(hue, mouse.containsMouse ? B.WASH_HOVER : B.WASH)
+    : Qt.tint(Util.alpha(Commons.Color.popups.text, mouse.containsMouse ? 0.16 : 0.03), Util.alpha(tint, glow))
   // Like the main button: it lights up softly and gives a little under the click.
   scale: mouse.pressed ? 0.96 : pictured && hovered ? 1.08 : 1
   Behavior on color { ColorAnimation { duration: Style.duration(140) } }
   Behavior on scale { NumberAnimation { duration: Style.duration(120); easing.type: Easing.OutCubic } }
   border.width: 1
-  border.color: Util.alpha(Commons.Color.popups.text, 0.16)
+  border.color: hue !== "" ? Util.alpha(hue, B.EDGE) : Util.alpha(Commons.Color.popups.text, B.LINE)
   Plain {
     id: sign
     anchors.centerIn: parent
@@ -73,13 +79,17 @@ Rectangle {
     color: chip.ink
     text: chip.text
   }
-  // The key in a circle, like the answers above it.
+  // The key in a circle, like the answers above it; on a round button at its lower right corner.
   Rectangle {
+    objectName: "chipKey"
     visible: chip.number !== ""
-    x: Style.space(5); anchors.verticalCenter: parent.verticalCenter
-    width: Style.space(16); height: width; radius: width / 2
-    color: Util.alpha(chip.ink, 0.12)
-    Plain { anchors.centerIn: parent; font.pixelSize: Style.font.caption; font.bold: true; color: chip.ink; text: chip.number }
+    x: chip.round ? chip.width - width + Style.space(3) : Style.space(5)
+    y: chip.round ? chip.height - height + Style.space(2) : (chip.height - height) / 2
+    width: Style.space(chip.round ? 13 : 16); height: width; radius: width / 2
+    color: chip.round ? Qt.rgba(Commons.Color.popups.background.r, Commons.Color.popups.background.g, Commons.Color.popups.background.b, 1) : Util.alpha(chip.ink, 0.12)
+    border.width: chip.round ? 1 : 0
+    border.color: chip.border.color
+    Plain { anchors.centerIn: parent; elide: Text.ElideNone; font.pixelSize: Style.font.caption * (chip.round ? 0.85 : 1); font.bold: true; color: chip.round ? Commons.Color.popups.text : chip.ink; text: chip.number }
   }
   MouseArea {
     id: mouse

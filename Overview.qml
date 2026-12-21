@@ -8,6 +8,7 @@ import "Notes.js" as N
 import "Timeline.js" as TL
 import "Activities.js" as AC
 import "LinearInk.js" as LI
+import "Buttons.js" as B
 
 // Overview card (1.70.0): on top, over both sides, a card for each thing that goes on (the recording, the music, the agents
 // that work, the reminders); under them, on the left, who asks, the open pull requests and the quick notes; on the right
@@ -1720,7 +1721,6 @@ Item {
       objectName: "linearBack"
       visible: lc.detail
       x: Style.space(10); y: Style.space(9)
-      height: Style.space(26)
       glyph: "\u{F0141}"; tip: "Natrag"; tipLeft: true; tipBelow: true
       onClicked: view.otok.linearDetailClose()
     }
@@ -1801,8 +1801,7 @@ Item {
       id: branchButton
       objectName: "linearBranchButton"
       visible: lc.big && lc.branch !== ""
-      height: Style.space(30)
-      x: lc.width - Style.space(10) - Style.space(30) - Style.space(8) - width
+      x: lc.width - Style.space(10) - Style.space(B.SIZE) - Style.space(8) - width
       y: lc.height - Style.space(10) - height
       glyph: "\u{F062C}"
       tip: "Kopiraj granu"
@@ -1816,7 +1815,6 @@ Item {
     LinearButton {  // the round button of the big card: the task opens in Linear
       objectName: "linearOpenButton"
       visible: lc.big
-      size: Style.space(30)
       x: lc.width - Style.space(10) - width
       y: lc.height - Style.space(10) - height
       task: lc.modelData
@@ -1825,8 +1823,8 @@ Item {
       visible: lc.lv.undo !== ""
       task: lc.modelData; field: lc.lv.undo
       size: Style.space(lc.big ? 24 : 20)
-      x: lc.big ? lc.width - Style.space(10) - Style.space(30) - Style.space(8) - (branchButton.visible ? branchButton.width + Style.space(8) : 0) - width : lc.width - Style.space(8) - width
-      y: lc.big ? lc.height - Style.space(10) - Style.space(30) + (Style.space(30) - height) / 2 : (lc.height - height) / 2
+      x: lc.big ? lc.width - Style.space(10) - Style.space(B.SIZE) - Style.space(8) - (branchButton.visible ? branchButton.width + Style.space(8) : 0) - width : lc.width - Style.space(8) - width
+      y: lc.big ? lc.height - Style.space(10) - Style.space(B.SIZE) + (Style.space(B.SIZE) - height) / 2 : (lc.height - height) / 2
     }
     Rectangle {  // 1.83.0: one picture over the whole card; ‹ › go through them, the top ‹ back to the details
       objectName: "linearPicView"
@@ -1845,10 +1843,10 @@ Item {
         fillMode: Image.PreserveAspectFit
         asynchronous: true
       }
-      Chip { objectName: "linearPicBack"; x: Style.space(10); y: Style.space(9); height: Style.space(26); glyph: "\u{F0141}"; tip: "Natrag"; tipLeft: true; tipBelow: true; onClicked: lc.picAt = -1 }
-      Chip { objectName: "linearPicPrev"; visible: lc.pics.length > 1; x: Style.space(10); y: (parent.height - height) / 2; height: Style.space(26); glyph: "\u{F0141}"; tip: "Prethodna"; tipLeft: true
+      Chip { objectName: "linearPicBack"; x: Style.space(10); y: Style.space(9); glyph: "\u{F0141}"; tip: "Natrag"; tipLeft: true; tipBelow: true; onClicked: lc.picAt = -1 }
+      Chip { objectName: "linearPicPrev"; visible: lc.pics.length > 1; x: Style.space(10); y: (parent.height - height) / 2; glyph: "\u{F0141}"; tip: "Prethodna"; tipLeft: true
         onClicked: lc.picAt = (lc.picAt + lc.pics.length - 1) % lc.pics.length }
-      Chip { objectName: "linearPicNext"; visible: lc.pics.length > 1; x: parent.width - Style.space(10) - width; y: (parent.height - height) / 2; height: Style.space(26); glyph: "\u{F0142}"; tip: "Sljedeća"; tipRight: true
+      Chip { objectName: "linearPicNext"; visible: lc.pics.length > 1; x: parent.width - Style.space(10) - width; y: (parent.height - height) / 2; glyph: "\u{F0142}"; tip: "Sljedeća"; tipRight: true
         onClicked: lc.picAt = (lc.picAt + 1) % lc.pics.length }
       Plain { objectName: "linearPicCount"; x: parent.width - Style.space(10) - width; y: parent.height - Style.space(12) - height; text: (lc.picAt + 1) + "/" + lc.pics.length
         font.pixelSize: Style.font.caption; font.bold: true; color: view.soft; elide: Text.ElideNone }
@@ -1857,7 +1855,7 @@ Item {
   // The round button with Linear's mark that opens a task in Linear (the big card, and a row on the mouse).
   component LinearButton: Rectangle {
     id: lb
-    property real size: Style.space(30)
+    property real size: Style.space(B.SIZE)
     property var task: null
     readonly property bool containsMouse: lbMouse.containsMouse
     width: size; height: size; radius: size / 2
@@ -2523,7 +2521,6 @@ Item {
       visible: dc.kind === "note"
       x: dc.tall ? dc.width - Style.space(12) - width : dc.width - Style.space(8) - width
       y: dc.tall ? dc.height - Style.space(12) - height : (dc.headH - height) / 2
-      height: Style.space(24)
       enabled: dc.onMouse  // not a click where it cannot be seen
       opacity: dc.onMouse ? 1 : 0
       glyph: "\u{F0156}"
@@ -2936,7 +2933,6 @@ Item {
           visible: view.jotGone
           x: listHead.tabsEnd + Style.space(5)
           anchors.verticalCenter: parent.verticalCenter
-          height: Style.space(26)  // as the search beside it
           glyph: "\u{F03EB}"
           ink: view.signInk.jot
           tip: view.jotPick ? "" : "Zapiši \u00B7 klik bira prikaz"
@@ -2948,7 +2944,6 @@ Item {
           visible: !view.searchOpen && !view.searching
           x: listHead.afterTabs + Style.space(6)
           anchors.verticalCenter: parent.verticalCenter
-          height: Style.space(26)
           glyph: "\u{F0349}"
           tip: "Traži"
           tipBelow: true
@@ -3022,7 +3017,7 @@ Item {
             Chip {
               objectName: "searchClear"
               anchors.verticalCenter: parent.verticalCenter
-              height: Style.space(20)
+              height: Style.space(B.INLINE)
               border.width: 0
               glyph: "\u{F0156}"
               tip: "Očisti"
@@ -3410,17 +3405,15 @@ Item {
           }
           Row {
             anchors { right: parent.right; rightMargin: Style.space(16); verticalCenter: parent.verticalCenter }
-            spacing: Style.space(8)
+            spacing: Style.space(B.GAP)
             Chip {
               objectName: "timerPause"
-              height: Style.space(30)
               glyph: view.otok.timerPaused ? "\u{F040A}" : "\u{F03E4}"
               tip: view.otok.timerPaused ? "Nastavi" : "Pauza"
               onClicked: view.otok.pauseTimer()
             }
             Chip {
               objectName: "timerClose"
-              height: Style.space(30)
               glyph: "\u{F0156}"
               tip: "Zatvori"
               tipRight: true
@@ -3690,7 +3683,6 @@ Item {
           objectName: "clearNotes"
           visible: view.noteGroups.length > 0
           anchors { right: parent.right; verticalCenter: parent.verticalCenter }
-          height: Style.space(24)
           glyph: "\u{F0A7A}"  // a bin: takes away the notifications, never the jobs
           tip: "Obriši obavijesti"
           tipRight: true
@@ -3773,7 +3765,6 @@ Item {
           id: modeToggle
           objectName: "limitsModeToggle"
           anchors { right: parent.right; verticalCenter: parent.verticalCenter }
-          height: Style.space(24)
           glyph: "\u200B"  // round chip; custom Shape avoids font-glyph fallback
           tip: view.otok.limitsUsed ? "Prikaz: potrošeno" : "Prikaz: ostalo"
           tipRight: true
@@ -4090,7 +4081,7 @@ Item {
       id: quickRow
       objectName: "quickRow"
       x: view.pad; anchors.verticalCenter: parent.verticalCenter
-      spacing: Style.space(8)
+      spacing: Style.space(B.GAP)
       Repeater {
         objectName: "quickRepeater"
         model: (view.otok.activeTools || []).filter(function(id) { return view.toolMeta(id) !== null })
@@ -4099,7 +4090,6 @@ Item {
           required property int index
           readonly property var meta: view.toolMeta(modelData)
           objectName: meta.name
-          height: Style.space(28)
           image: meta.image
           glyph: meta.glyph
           tip: meta.tip
@@ -4118,7 +4108,7 @@ Item {
     }
     Row {
       anchors { right: parent.right; rightMargin: view.pad; verticalCenter: parent.verticalCenter }
-      spacing: Style.space(6)
+      spacing: Style.space(B.GAP)
       Chip {
         visible: view.otok.wait.length > 0
         glyph: "\u{F012D}"

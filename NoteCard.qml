@@ -1,6 +1,7 @@
 import QtQuick
 import qs.Commons
 import qs.Commons as Commons
+import "Buttons.js" as B
 import "Notes.js" as N
 
 // A notification of the system on the island's card (sketches 1A, 2A, 5A; Damir, 14.12.2026.): the app's icon in the
@@ -121,7 +122,7 @@ Item {
       id: acts
       objectName: "noteButtons"
       width: parent.width
-      spacing: Style.space(6)
+      spacing: Style.space(B.GAP)
       readonly property var list: card.sum ? [{ id: "", text: "Pogledaj" }] : card.buttons.length ? card.buttons : [{ id: "", text: "Otvori" }]
       Repeater {
         model: acts.list
@@ -129,7 +130,6 @@ Item {
           required property var modelData
           required property int index
           width: (acts.width - acts.spacing * (acts.list.length - 1)) / acts.list.length
-          height: Style.space(28)
           number: String(index + 1)
           text: modelData.text
           tint: card.group.urgent && index === 0 ? Commons.Color.urgent : "transparent"
@@ -144,7 +144,6 @@ Item {
     id: shut
     objectName: "noteClose"
     anchors { right: parent.right; rightMargin: Style.space(12); top: parent.top; topMargin: Style.space(12) }
-    height: Style.space(26)
     glyph: "\u{F0156}"
     onClicked: card.otok.noteClose(card.group)
   }
