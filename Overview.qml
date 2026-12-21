@@ -103,7 +103,7 @@ Item {
   // there when it opens. fxUrl is the card it is for; with Style.reduceMotion nothing moves, the new state is simply there.
   property bool warm: false
   Timer { id: warming; interval: 700; onTriggered: view.warm = true }
-  onLiveChanged: { listPick = false; pickKey = ""; warm = false; if (live) warming.restart(); else { warming.stop(); clearSearch(); branchToastTimer.stop(); branchToastText = "" } }
+  onLiveChanged: { listPick = false; limitsPick = false; pickKey = ""; warm = false; if (live) warming.restart(); else { warming.stop(); clearSearch(); branchToastTimer.stop(); branchToastText = "" } }
   property string fxUrl: ""
   property real fxHot: 0  // the card turns red, then calms (0 to 1 and back)
   property real fxShake: 1  // the triangle shakes while this goes 0 to 1
@@ -294,6 +294,14 @@ Item {
     return groups
   }
   property bool moreLimits: false
+  // The view of the limits (1.86.0), chosen in the gauge as the views of the lists are in their icons.
+  readonly property string limitsView: otok.limitsView === "rows" || otok.limitsView === "rings" ? otok.limitsView : "cards"
+  property bool limitsPick: false
+  // Never two capsules open, and none of the limits once their part is gone.
+  readonly property bool hasLimits: otok.limits.length > 0
+  onHasLimitsChanged: if (!hasLimits) limitsPick = false
+  onListPickChanged: if (listPick) limitsPick = false
+  onLimitsPickChanged: if (limitsPick) listPick = false
   // The cards (1.73.0): the active Claude is the big one, every other account and group of limits a small one. The small cards past
   // the room of the area (3 beside the big one, 6 in two columns without it) wait behind the open row, as bars.
   readonly property var noGroup: ({ name: "", info: "", limits: [] })
@@ -312,6 +320,8 @@ Item {
   readonly property int miniRoom: bigGroup ? 3 : 6
   readonly property var shownMinis: miniGroups.slice(0, miniRoom)
   readonly property var restMinis: miniGroups.slice(miniRoom)
+  // The accounts of the area in a row or a ring each: the same ones as the cards, so the part is as high in every view.
+  readonly property var shownGroups: (bigGroup ? [bigGroup] : []).concat(shownMinis)
   readonly property var restLimits: restMinis.reduce(function(all, g) { return all.concat(g.limits) }, [])
   readonly property string otherLimitNames: restMinis.map(function(g) { return g.name }).join(" · ")
   readonly property int otherMinRest: {
@@ -550,6 +560,87 @@ Item {
     }
     Small { visible: !head.signOnly; anchors { left: signed.right; verticalCenter: parent.verticalCenter } text: parent.text; font.bold: true }
     Small { anchors { right: parent.right; verticalCenter: parent.verticalCenter } text: parent.end; color: view.soft }
+  }
+  // The capsule that the views open in, beside the icon: a line stands between the two.
+  component Capsule: Rectangle {
+    property real reveal: 0
+    property real extra: 0
+    visible: reveal > 0
+    width: Style.space(26) + extra * reveal; height: Style.space(26); radius: height / 2
+    color: Util.alpha(Commons.Color.popups.text, 0.08)
+    Rectangle {
+      opacity: parent.reveal
+      x: Style.space(29); y: Style.space(7)
+      width: 1; height: Style.space(12)
+      color: Util.alpha(Commons.Color.popups.text, 0.22)
+    }
+  }
+  // One view in a capsule: its shape in a circle, its name in the bubble.
+  component ViewPick: Item {
+    id: pick
+    property string name  // "cards", "board", "rows" or "rings"
+    property string words
+    property bool current: false
+    property bool open: false  // the capsule is open: the place takes clicks
+    readonly property color shapeInk: Util.alpha(Commons.Color.popups.text, current || pickMouse.containsMouse ? 0.95 : 0.55)
+    signal chosen()
+    width: Style.space(26); height: Style.space(26)
+    Accessible.role: Accessible.Button
+    Accessible.name: words
+    Accessible.onPressAction: pick.chosen()
+    Rectangle {
+      anchors.centerIn: parent
+      width: Style.space(24); height: width; radius: width / 2
+      color: Util.alpha(Commons.Color.popups.text, pick.current ? 0.16 : pickMouse.containsMouse ? 0.12 : 0)
+      border { width: pick.current ? 1.5 : 0; color: Util.alpha(Commons.Color.popups.text, 0.55) }
+      Behavior on color { ColorAnimation { duration: Style.duration(140) } }
+    }
+    Row {  // the board (1.84.0): three columns, the middle one shorter
+      anchors.centerIn: parent
+      spacing: Style.space(2)
+      Repeater {
+        model: pick.name === "board" ? [10, 7, 10] : []
+        Rectangle {
+          required property int modelData
+          anchors.top: parent.top
+          width: Style.space(3); height: Style.space(modelData); radius: Style.space(1)
+          color: pick.shapeInk
+        }
+      }
+    }
+    Column {  // the shape of the view: cards are two bars, rows are three lines
+      anchors.centerIn: parent
+      spacing: Style.space(2)
+      Repeater {
+        model: pick.name === "cards" ? [6, 4] : pick.name === "rows" ? [2, 2, 2] : []
+        Rectangle {
+          required property int modelData
+          width: Style.space(12); height: Style.space(modelData); radius: pick.name === "cards" ? Style.space(2) : height / 2
+          color: pick.shapeInk
+        }
+      }
+    }
+    Rectangle {  // rings (1.86.0)
+      visible: pick.name === "rings"
+      anchors.centerIn: parent
+      width: Style.space(12); height: width; radius: width / 2
+      color: "transparent"
+      border { width: Style.space(2.5); color: pick.shapeInk }
+    }
+    MouseArea {
+      id: pickMouse
+      objectName: pick.objectName + "Mouse"
+      anchors.fill: parent
+      enabled: pick.open
+      hoverEnabled: true
+      cursorShape: Qt.PointingHandCursor
+      onClicked: pick.chosen()
+    }
+    Tip {
+      open: pickMouse.containsMouse
+      anchors { horizontalCenter: parent.horizontalCenter; top: parent.bottom; topMargin: Style.space(2) }
+      text: pick.words
+    }
   }
   // The sign of Linear beside the sign of the PRs (1.80.0): a pill that holds Linear's logo, lit while the list of tasks is the shown one. Its words are in the tip.
   component LinearTab: Item {
@@ -2599,12 +2690,11 @@ Item {
         readonly property var views: view.linearOn ? [{ name: "cards", words: "Kartice" }, { name: "board", words: "Ploča" }, { name: "rows", words: "Redci" }]
           : [{ name: "cards", words: "Kartice" }, { name: "rows", words: "Redci" }]
         readonly property string current: view.linearBoard ? "board" : view.rowsMode ? "rows" : "cards"
-        Rectangle {  // the capsule
+        Capsule {
           objectName: "listCapsule"
-          visible: listHead.reveal > 0
           x: listHead.capX
-          width: Style.space(26) + listHead.extra * listHead.reveal; height: Style.space(26); radius: height / 2
-          color: Util.alpha(Commons.Color.popups.text, 0.08)
+          reveal: listHead.reveal
+          extra: listHead.extra
         }
         Head {
           id: prsHead
@@ -2622,75 +2712,20 @@ Item {
           tipText: view.linearWhyText !== "" ? view.linearWhyText : "Linear \u00B7 " + view.linearAtText() + (view.linearOn ? " \u00B7 klik bira prikaz" : "")
           onClicked: view.linearOn ? view.listPick = !view.listPick : view.otok.setList("linear")
         }
-        Rectangle {  // between the icon and the views
-          visible: listHead.reveal > 0
-          opacity: listHead.reveal
-          x: listHead.capX + Style.space(29); y: Style.space(7)
-          width: 1; height: Style.space(12)
-          color: Util.alpha(Commons.Color.popups.text, 0.22)
-        }
         Repeater {
           model: listHead.views
-          Item {
-            id: pick
+          ViewPick {
             required property var modelData
             required property int index
-            readonly property bool current: listHead.current === modelData.name
-            objectName: "view" + modelData.name.charAt(0).toUpperCase() + modelData.name.slice(1)
+            objectName: "view" + name.charAt(0).toUpperCase() + name.slice(1)
+            name: modelData.name
+            words: modelData.words
+            current: listHead.current === name
+            open: view.listPick
             x: listHead.capX + Style.space(26) + Style.space(8 + 28 * index) * listHead.reveal
-            width: Style.space(26); height: Style.space(26)
             visible: listHead.reveal > 0
             opacity: listHead.reveal
-            Accessible.role: Accessible.Button
-            Accessible.name: modelData.words
-            Accessible.onPressAction: pick.choose()
-            function choose() { view.otok.setView(view.linearOn ? "linear" : "prs", modelData.name) }
-            Rectangle {
-              anchors.centerIn: parent
-              width: Style.space(24); height: width; radius: width / 2
-              color: Util.alpha(Commons.Color.popups.text, pick.current ? 0.16 : pickMouse.containsMouse ? 0.12 : 0)
-              border { width: pick.current ? 1.5 : 0; color: Util.alpha(Commons.Color.popups.text, 0.55) }
-              Behavior on color { ColorAnimation { duration: Style.duration(140) } }
-            }
-            Row {  // the board (1.84.0): three columns, the middle one shorter
-              anchors.centerIn: parent
-              spacing: Style.space(2)
-              Repeater {
-                model: pick.modelData.name === "board" ? [10, 7, 10] : []
-                Rectangle {
-                  required property int modelData
-                  anchors.top: parent.top
-                  width: Style.space(3); height: Style.space(modelData); radius: Style.space(1)
-                  color: Util.alpha(Commons.Color.popups.text, pick.current || pickMouse.containsMouse ? 0.95 : 0.55)
-                }
-              }
-            }
-            Column {  // the shape of the view: cards are two bars, rows are three lines
-              anchors.centerIn: parent
-              spacing: Style.space(2)
-              Repeater {
-                model: pick.modelData.name === "board" ? [] : pick.modelData.name === "cards" ? [6, 4] : [2, 2, 2]
-                Rectangle {
-                  required property int modelData
-                  width: Style.space(12); height: Style.space(modelData); radius: pick.modelData.name === "cards" ? Style.space(2) : height / 2
-                  color: Util.alpha(Commons.Color.popups.text, pick.current || pickMouse.containsMouse ? 0.95 : 0.55)
-                }
-              }
-            }
-            MouseArea {
-              id: pickMouse
-              objectName: pick.objectName + "Mouse"
-              anchors.fill: parent
-              enabled: view.listPick
-              hoverEnabled: true
-              cursorShape: Qt.PointingHandCursor
-              onClicked: pick.choose()
-            }
-            Tip {
-              open: pickMouse.containsMouse
-              anchors { horizontalCenter: parent.horizontalCenter; top: parent.bottom; topMargin: Style.space(2) }
-              text: pick.modelData.words
-            }
+            onChosen: view.otok.setView(view.linearOn ? "linear" : "prs", name)
           }
         }
         Chip {
@@ -3312,11 +3347,44 @@ Item {
       objectName: "limitsPart"
       visible: view.otok.limits.length > 0
       first: !view.hasAmp && view.tlItems.length === 0
+      // A click on the gauge opens a capsule beside it with the views (1.86.0), as the icons of the two lists do.
       Item {
+        id: limitsHead
         width: parent.width
         height: Style.space(26)
-        z: modeToggle.hovered ? 20 : 0
-        Head { sign: "\u{F04C5}"; tint: view.signInk.limits; text: "Limiti" }
+        z: modeToggle.hovered || view.limitsPick ? 20 : 0  // the bubbles lie over the cards
+        property real reveal: view.limitsPick ? 1 : 0
+        Behavior on reveal { enabled: !Style.reduceMotion; NumberAnimation { duration: Style.duration(200); easing.type: Easing.OutCubic } }
+        Capsule {
+          objectName: "limitsCapsule"
+          x: gauge.circleX
+          reveal: limitsHead.reveal
+          extra: Style.space(93)
+        }
+        Head {
+          id: gauge
+          width: Style.space(28)
+          sign: "\u{F04C5}"; tint: view.signInk.limits; text: "Limiti"
+          tipWords: "Limiti \u00B7 klik bira prikaz"
+          button: true; buttonName: "limitsHeadButton"
+          onClicked: view.limitsPick = !view.limitsPick
+        }
+        Repeater {
+          model: [{ name: "cards", words: "Kartice" }, { name: "rows", words: "Redci" }, { name: "rings", words: "Prsteni" }]
+          ViewPick {
+            required property var modelData
+            required property int index
+            objectName: "limitsView" + name.charAt(0).toUpperCase() + name.slice(1)
+            name: modelData.name
+            words: modelData.words
+            current: view.limitsView === name
+            open: view.limitsPick
+            x: gauge.circleX + Style.space(26) + Style.space(8 + 28 * index) * limitsHead.reveal
+            visible: limitsHead.reveal > 0
+            opacity: limitsHead.reveal
+            onChosen: view.otok.setView("limits", name)
+          }
+        }
         Chip {
           id: modeToggle
           objectName: "limitsModeToggle"
@@ -3361,14 +3429,14 @@ Item {
       }
       Item { width: 1; height: Style.space(4) }
       // The area of the cards is as high as that of the notes, whatever is in it: the big card beside up to three small ones, or
-      // up to six small ones in two columns.
+      // up to six small ones in two columns. The views of rows and rings (1.86.0) show the same accounts in the same area.
       Item {
         id: limitsArea
         objectName: "limitsArea"
         width: parent.width
         height: Style.space(126)
         Repeater {
-          model: view.bigGroup ? 1 : 0
+          model: view.bigGroup && view.limitsView === "cards" ? 1 : 0
           LimitCard {
             otok: view.otok
             big: true
@@ -3386,13 +3454,64 @@ Item {
           rowSpacing: Style.space(6)
           columnSpacing: Style.space(6)
           Repeater {
-            model: view.shownMinis.length
+            model: view.limitsView === "cards" ? view.shownMinis.length : 0
             LimitCard {
               required property int index
               otok: view.otok
               group: view.shownMinis[index] || view.noGroup
               within: view
               width: (miniGrid.width - (miniGrid.columns - 1) * miniGrid.columnSpacing) / miniGrid.columns
+              onScreen: view.visible
+            }
+          }
+        }
+        // One row for each account; past four they get too low, so they scroll (six of them, when no Claude is active).
+        Flickable {
+          id: limitRowsFlick
+          objectName: "limitRowsFlick"
+          visible: view.limitsView === "rows"
+          anchors.fill: parent
+          contentWidth: width
+          contentHeight: rowsColumn.height
+          clip: contentHeight > height + 0.5
+          interactive: clip
+          boundsBehavior: Flickable.StopAtBounds
+          Column {
+            id: rowsColumn
+            width: parent.width
+            spacing: Style.space(view.shownGroups.length > 3 ? 4 : 6)
+            readonly property real rowHeight: Math.max(Style.space(28), Math.min(Style.space(38), (limitsArea.height - (view.shownGroups.length - 1) * spacing) / Math.max(1, view.shownGroups.length)))
+            Repeater {
+              model: view.limitsView === "rows" ? view.shownGroups.length : 0
+              LimitCard {
+                required property int index
+                otok: view.otok
+                form: "row"
+                big: !!view.bigGroup && index === 0
+                group: view.shownGroups[index] || view.noGroup
+                within: view
+                width: rowsColumn.width
+                height: rowsColumn.rowHeight
+                onScreen: view.visible
+              }
+            }
+          }
+        }
+        Row {
+          id: ringsRow
+          anchors.fill: parent
+          spacing: Style.space(6)
+          Repeater {
+            model: view.limitsView === "rings" ? view.shownGroups.length : 0
+            LimitCard {
+              required property int index
+              otok: view.otok
+              form: "ring"
+              big: !!view.bigGroup && index === 0
+              group: view.shownGroups[index] || view.noGroup
+              within: view
+              width: (ringsRow.width - (view.shownGroups.length - 1) * ringsRow.spacing) / view.shownGroups.length
+              height: ringsRow.height
               onScreen: view.visible
             }
           }

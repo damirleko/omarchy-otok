@@ -1133,7 +1133,7 @@ Item {
       wait(30)
       mouseMove(root, at.x + 1, at.y)
       tryCompare(tip, "opacity", 1)
-      compare(tip.text, "Limiti")
+      compare(tip.text, "Limiti \u00B7 klik bira prikaz")
       view.destroy(); otok.destroy()
     }
 

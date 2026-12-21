@@ -7,12 +7,15 @@ import "Limits.js" as L
 // big percent, the time to its renewal and a bar with a tick for how much of the period has passed. A small card is any other
 // account or group: a ring with the limit nearest to its end, the name and when that one renews; the bubble lists all of them.
 // The short words (5h, Week, 2d 6h) are only here; the rest of the app keeps Croatian.
+// In the views of rows and rings (1.86.0) every account is drawn alike, as a row or as a big ring; `big` then only lights the active one.
 Rectangle {
   id: card
   objectName: "limitCard"
   required property var otok
   property var group: ({ name: "", info: "", limits: [] })  // name, bubble text and limits of one account or group
   property bool big: false
+  property string form: "card"  // "card", "row" or "ring": the view of the limits
+  readonly property bool wide: big && form === "card"  // the big card with its two bars
   property Item within: null  // the bubbles stay inside this item
   property bool onScreen: true  // for the beat of a limit that is nearly gone
 
@@ -34,16 +37,21 @@ Rectangle {
   readonly property bool allStale: limits.length > 0 && limits.every(function(l) { return l.stale === true })
   readonly property bool muted: paused || allStale
   function spent(l) { return !!l && otok.limitLeft(l) === 0 && l.stale !== true }
-  readonly property bool alarm: !muted && (big ? meterLimits.some(spent) : spent(near))
+  readonly property bool alarm: !muted && (big && form !== "ring" ? meterLimits.some(spent) : spent(near))
   readonly property int fableShown: fableLimit ? otok.limitShown(fableLimit) : 0
   // The limits of the big card that have no bar of their own (a second weekly one); they are told in its bubble.
   readonly property var extraLimits: limits.filter(function(l) { return l.group !== "Claude Fable" && !sameLimit(l, meterLimits) })
   // The name of the account as a sign (1.80.1): Claude's, Gemini's or Google's; "Max" and "Pro" stay beside Claude's. The name, now not
   // written, leads the bubble of a small card (the big card's bubble has it in `info`).
   readonly property var mark: L.accountMark(String(group.name || ""))
-  readonly property string shownTip: !big && mark && tipText !== "" ? String(group.name) + "\n" + tipText : tipText
+  // The name written in a row and under a ring: the plan beside Claude's sign, else the name of the account or group.
+  readonly property string label: mark && mark.rest !== "" ? mark.rest : String(group.name || "")
+  // When the limit nearest to its end renews, in a small card, a row and under a ring.
+  readonly property string nearTime: !near || muted || near.stale === true || near.blocked === true || when(near) === "" ? "" : "\u{F0150} " + when(near)
+  readonly property string tipHead: big ? String(group.info || "") : mark ? String(group.name) : ""
+  readonly property string shownTip: !wide && tipHead !== "" && tipText !== "" ? tipHead + "\n" + tipText : tipText
   readonly property string tipText: {
-    if (!big) return limits.slice().sort(function(a, b) { return order(a) - order(b) }).map(line).join("\n")
+    if (!wide) return limits.slice().sort(function(a, b) { return order(a) - order(b) }).map(line).join("\n")
     return [String(group.info || "")].concat(extraLimits.map(line)).filter(function(t) { return t !== "" }).join("\n")
   }
 
@@ -80,8 +88,8 @@ Rectangle {
     return word(l) + (what !== "" ? "  " + what : "")
   }
 
-  height: big ? Style.space(126) : Style.space(38)
-  radius: Style.space(big ? 16 : 14)
+  height: wide ? Style.space(126) : Style.space(38)
+  radius: Style.space(wide ? 16 : 14)
   color: alarm ? Util.alpha(Commons.Color.urgent, 0.11) : muted ? Util.alpha(Commons.Color.popups.text, 0.04) : big ? Util.alpha(Commons.Color.accent, 0.11) : Util.alpha(Commons.Color.popups.text, 0.07)
   border.width: 1
   border.color: alarm ? Util.alpha(Commons.Color.urgent, 0.36) : muted ? Util.alpha(Commons.Color.popups.text, 0.1) : big ? Util.alpha(Commons.Color.accent, 0.36) : Util.alpha(Commons.Color.popups.text, 0.12)
@@ -107,11 +115,11 @@ Rectangle {
     text: card.shownTip
   }
   // The bubble of a bar is its own while the mouse is on it, so the two never stand over each other.
-  function meterAim() { return big && meters.hovered }
+  function meterAim() { return wide && meters.hovered }
 
   // ---- the big card
   Item {
-    visible: card.big
+    visible: card.wide
     anchors { fill: parent; leftMargin: Style.space(12); rightMargin: Style.space(12); topMargin: Style.space(10) }
     Rectangle {
       id: dot
@@ -136,7 +144,7 @@ Rectangle {
       font.pixelSize: Style.font.body
       font.bold: true
       color: card.muted ? card.otok.dim(0.65) : Commons.Color.popups.text
-      text: card.big ? (card.mark ? card.mark.rest : String(card.group.name || "")) : ""
+      text: card.wide ? (card.mark ? card.mark.rest : String(card.group.name || "")) : ""
     }
     Plain {
       id: pauseText
@@ -152,7 +160,7 @@ Rectangle {
     Plain {
       id: fableText
       objectName: "cardFable"
-      visible: card.big && !!card.fableLimit && card.fableLimit.pct > 0
+      visible: card.wide && !!card.fableLimit && card.fableLimit.pct > 0
       anchors { right: parent.right; verticalCenter: nameText.verticalCenter }
       elide: Text.ElideNone
       font.pixelSize: Style.font.bodySmall
@@ -168,18 +176,24 @@ Rectangle {
         return false
       }
       Repeater {
-        model: card.big ? 2 : 0  // always the two bars, Week and 5h, shown by what the account has: a limit that goes or comes does not rebuild the other
-        Meter {}
+        model: card.wide ? 2 : 0  // always the two bars, Week and 5h, shown by what the account has: a limit that goes or comes does not rebuild the other
+        Meter {
+          required property int index
+          short: ["tj", "5h"][index]
+        }
       }
     }
   }
 
-  // One limit of the big card: the percent, its name, the time (or the forecast), and the bar.
+  // One limit of the big card: the percent, its name, the time (or the forecast), and the bar. In a row it is brief (smaller, with no
+  // time, tick or bubble, which are the row's), and its 5h is bare: the percent only.
   component Meter: Item {
     id: meter
     objectName: "limitMeter"
-    required property int index
-    readonly property string short: ["tj", "5h"][index]
+    property string short
+    property bool brief: false
+    property bool bare: false
+    readonly property real digitSize: Style.space(brief ? 13 : 19)
     readonly property var found: card.meterLimits.find(function(l) { return l.short === meter.short }) || null
     readonly property var limit: found || ({ pct: 0, short: meter.short })  // a bar without its limit is hidden
     visible: found !== null
@@ -208,7 +222,7 @@ Rectangle {
       return r !== "" ? "\u{F0150} Obnova za " + r : ""
     }
     width: parent ? parent.width : 0
-    height: Style.space(32)
+    height: Style.space(brief ? 26 : 32)
     Beat { id: beat; objectName: "limitBeat"; beating: meter.rest <= 5 && meter.rest > 0 && !meter.muted && card.onScreen }
     // The words sit on the line of the big digits.
     readonly property real base: locked ? lock.baselineOffset : digits.baselineOffset
@@ -222,7 +236,7 @@ Rectangle {
       Plain {
         id: digits
         elide: Text.ElideNone
-        font.pixelSize: Style.space(19)
+        font.pixelSize: meter.digitSize
         font.bold: true
         color: meter.muted ? card.otok.dim(0.55) : meter.low ? card.otok.ink(meter.tone) : card.otok.dim(0.95)
         text: String(meter.shown)
@@ -232,7 +246,7 @@ Rectangle {
         x: digits.width + Style.space(1)
         y: digits.baselineOffset - baselineOffset
         elide: Text.ElideNone
-        font.pixelSize: Style.space(12)
+        font.pixelSize: meter.brief ? Style.font.caption : Style.space(12)
         font.bold: true
         color: digits.color
         text: "%"
@@ -243,13 +257,14 @@ Rectangle {
       objectName: "meterLock"
       visible: meter.locked
       elide: Text.ElideNone
-      font.pixelSize: Style.space(19)
+      font.pixelSize: meter.digitSize
       color: card.otok.ink(Commons.Color.urgent)
       text: "\u{F033E}"
     }
     Plain {
       id: label
       objectName: "meterLabel"
+      visible: !meter.bare
       x: (meter.locked ? lock.width + Style.space(8) : figures.width + Style.space(6))
       y: meter.base - baselineOffset
       elide: Text.ElideNone
@@ -260,6 +275,7 @@ Rectangle {
     Plain {
       id: time
       objectName: "meterTime"
+      visible: !meter.brief
       anchors.right: parent.right
       y: meter.base - baselineOffset
       elide: Text.ElideNone
@@ -271,7 +287,7 @@ Rectangle {
     Plain {
       objectName: "meterRuns"
       visible: meter.runs
-      anchors { right: time.left; rightMargin: Style.space(4) }
+      anchors { right: meter.brief ? parent.right : time.left; rightMargin: meter.brief ? 0 : Style.space(4) }
       y: meter.base - baselineOffset
       elide: Text.ElideNone
       font.pixelSize: Style.font.caption
@@ -281,6 +297,7 @@ Rectangle {
     }
     Rectangle {
       id: track
+      visible: !meter.bare
       anchors { left: parent.left; right: parent.right; bottom: parent.bottom }
       height: Style.space(5)
       radius: height / 2
@@ -295,7 +312,7 @@ Rectangle {
       }
       Rectangle {
         objectName: "meterMark"
-        visible: meter.mark >= 0
+        visible: meter.mark >= 0 && !meter.brief
         x: Math.round(parent.width * Math.max(0, meter.mark) - width / 2)
         anchors.verticalCenter: parent.verticalCenter
         width: Style.space(2); height: Style.space(13); radius: width / 2
@@ -305,7 +322,7 @@ Rectangle {
     HoverHandler { id: meterAim }
     Tip {
       objectName: "meterTip"
-      open: meterAim.hovered && text !== ""
+      open: !meter.brief && meterAim.hovered && text !== ""
       anchors { bottom: parent.top; bottomMargin: Style.space(2); horizontalCenter: parent.horizontalCenter }
       text: meter.tipText
     }
@@ -313,7 +330,7 @@ Rectangle {
 
   // ---- the small card
   Loader {
-    active: !card.big
+    active: card.form === "card" && !card.big
     anchors.fill: parent
     sourceComponent: Item {
       LimitRing {
@@ -348,7 +365,107 @@ Rectangle {
         elide: Text.ElideNone
         font.pixelSize: Style.font.bodySmall
         color: card.otok.dim(0.65)
-        text: !card.near || card.muted || card.near.stale === true || card.near.blocked === true || card.when(card.near) === "" ? "" : "\u{F0150} " + card.when(card.near)
+        text: card.nearTime
+      }
+    }
+  }
+
+  // ---- a row: the sign and the name, the week with its bar, the 5h, when it renews
+  Loader {
+    active: card.form === "row"
+    anchors.fill: parent
+    sourceComponent: Item {
+      AccountMark {
+        id: rowMark
+        visible: !!card.mark
+        anchors { left: parent.left; leftMargin: Style.space(10); verticalCenter: parent.verticalCenter }
+        kind: card.mark ? card.mark.kind : ""
+        tone: card.mark ? card.mark.color : "transparent"
+        opacity: card.muted ? 0.55 : 1
+      }
+      Plain {
+        objectName: "rowName"
+        x: Style.space(10) + (rowMark.visible ? rowMark.width + Style.space(6) : 0)
+        width: Style.space(96) - x
+        anchors.verticalCenter: parent.verticalCenter
+        font.pixelSize: Style.font.body
+        font.bold: true
+        color: card.muted ? card.otok.dim(0.65) : Commons.Color.popups.text
+        text: card.label
+      }
+      Meter {
+        short: "tj"
+        brief: true
+        x: Style.space(100); width: five.x - x - Style.space(10)
+        anchors.verticalCenter: parent.verticalCenter
+      }
+      Meter {
+        id: five
+        short: "5h"
+        brief: true
+        bare: true
+        x: time.x - width - Style.space(6); width: Style.space(46)
+        anchors.verticalCenter: parent.verticalCenter
+      }
+      Plain {
+        id: time
+        objectName: "rowTime"
+        x: parent.width - width - Style.space(10); width: Style.space(58)
+        anchors.verticalCenter: parent.verticalCenter
+        horizontalAlignment: Text.AlignRight
+        font.pixelSize: Style.font.bodySmall
+        color: card.otok.dim(0.65)
+        text: card.nearTime
+      }
+    }
+  }
+
+  // ---- a big ring: the limit of the small card, the name and when it renews under it
+  Loader {
+    active: card.form === "ring"
+    anchors.fill: parent
+    sourceComponent: Item {
+      Column {
+        anchors.centerIn: parent
+        spacing: Style.space(6)
+        LimitRing {
+          visible: !!card.near
+          anchors.horizontalCenter: parent.horizontalCenter
+          otok: card.otok
+          modelData: card.near || ({ pct: 0 })
+          size: Math.min(Style.space(64), card.width - Style.space(16))
+          line: Style.space(6)
+          textSize: size < Style.space(52) ? Style.font.bodySmall : Style.space(18)
+          onScreen: card.onScreen
+        }
+        Row {
+          anchors.horizontalCenter: parent.horizontalCenter
+          spacing: Style.space(4)
+          AccountMark {
+            id: ringMark
+            visible: !!card.mark
+            anchors.verticalCenter: parent.verticalCenter
+            kind: card.mark ? card.mark.kind : ""
+            tone: card.mark ? card.mark.color : "transparent"
+            opacity: card.muted ? 0.55 : 1
+          }
+          Plain {
+            objectName: "ringName"
+            anchors.verticalCenter: parent.verticalCenter
+            width: Math.min(implicitWidth, card.width - Style.space(8) - (ringMark.visible ? ringMark.width + Style.space(4) : 0))
+            font.pixelSize: Style.font.body
+            font.bold: true
+            color: card.muted ? card.otok.dim(0.65) : Commons.Color.popups.text
+            text: card.label
+          }
+        }
+        Plain {
+          anchors.horizontalCenter: parent.horizontalCenter
+          width: Math.min(implicitWidth, card.width - Style.space(6))
+          font.pixelSize: Style.font.bodySmall
+          color: card.otok.dim(0.65)
+          text: card.nearTime
+        }
       }
     }
   }
