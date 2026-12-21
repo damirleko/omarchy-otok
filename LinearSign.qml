@@ -13,6 +13,7 @@ Item {
   property string kind: "state"
   property int level: 0  // prio: 0 to 4
   property string stateType: ""  // state: Linear's type of the state
+  property string stateColor: ""  // state: Linear's own color of the state, for the head of a column of the board (1.84.0); "" keeps the island's
   property color tone: Commons.Color.popups.text  // logo: its color
   property real size: Style.space(16)
   property real reveal: 1  // prio: 0 to 1, the bars grow one after the other as it goes (the card of a new task)
@@ -20,7 +21,7 @@ Item {
   readonly property bool urgent: kind === "prio" && level === 1
   readonly property int bars: ({ 2: 3, 3: 2, 4: 1 })[level] || 0
   readonly property color urgentColor: LI.ink.urgent
-  readonly property color startedColor: LI.ink.started
+  readonly property color startedColor: stateColor !== "" ? stateColor : LI.ink.started
   width: size
   height: size
   Accessible.ignored: true
@@ -61,7 +62,7 @@ Item {
     ShapePath {  // the state: a ring, and a wedge in it while the work is under way
       objectName: "statePath"
       fillColor: "transparent"
-      strokeColor: sign.kind !== "state" ? "transparent" : sign.stateType === "started" ? sign.startedColor : Util.alpha(Commons.Color.popups.text, 0.9)
+      strokeColor: sign.kind !== "state" ? "transparent" : sign.stateType === "started" ? sign.startedColor : sign.stateColor !== "" ? sign.stateColor : Util.alpha(Commons.Color.popups.text, 0.9)
       strokeWidth: 1.7
       strokeStyle: sign.stateType === "backlog" ? ShapePath.DashLine : ShapePath.SolidLine
       dashPattern: [1.1, 1.5]

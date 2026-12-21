@@ -57,6 +57,9 @@ Item {
   // Linear's tasks have a view of their own (1.81.0); a service that lacks it (a test) is "cards".
   readonly property bool prsRows: otok.prsView === "rows"
   readonly property bool linearRows: otok.linearView === "rows"
+  // 1.84.0: "Ploča", a column for each state; it lies over the list of cards, which keeps the height of the area.
+  readonly property bool linearBoard: linearOn && otok.linearView === "board"
+  readonly property real boardCardH: Style.space(62)
   // The view of the day (1.75.0): "cards" is the big card and small ones beside it, "rows" small ones only.
   readonly property bool todayRows: otok.todayView === "rows"
   readonly property real prCardH: Style.space(bandH > 0 ? 36 : 38)
@@ -173,6 +176,7 @@ Item {
   property bool listPick: false
   function retarget() { listGate = false; listLinear = linearOn; listLines = rowsMode; listGate = true; listChanged() }
   onLinearOnChanged: { listPick = false; retarget() }
+  onLinearBoardChanged: listChanged()
   onRowsModeChanged: retarget()
   onLinearAllChanged: {
     if (settled && !prsCounted && !typingNote && listHas) settled = false
@@ -1501,6 +1505,275 @@ Item {
       text: "Otvori u Linearu"
     }
   }
+  // The board (1.84.0, "Ploča", sketch 21): a column for each state, and a task taken by the mouse to another column is given that state, the same change as a click
+  // on its sign (1.82.0: the pulse, "Vrati", the words of a failure). What a task is now: what Linear said with what was just chosen on top of it.
+  function linearLiveOf(t) {
+    return otok.linearLive ? otok.linearLive(t) : { stateId: String(t.stateId || ""), state: String(t.state || ""), stateName: String(t.stateName || ""),
+      priority: Number(t.priority) || 0, stateWait: false, prioWait: false, undo: "", note: "" }
+  }
+  // The columns: the states of the teams of the shown tasks from Todo to In Review, by name (two teams with a "Todo" have one column), in Linear's order. Backlog (and
+  // Triage) only with a task in it, never Done or Canceled. A task whose state is among none of them (the states are not read yet) brings its own.
+  readonly property var boardRanks: ({ triage: 0, backlog: 1, unstarted: 2, started: 3 })
+  readonly property var boardCols: {
+    if (!linearBoard) return []
+    var states = otok.linearStates || {}, live = linearAll.map(linearLiveOf), out = [], seen = {}, ranks = boardRanks
+    function add(name, type, color) {
+      if (!name || seen[name] || ranks[type] === undefined) return
+      if ((type === "triage" || type === "backlog") && !live.some(function(l) { return l.stateName === name })) return
+      seen[name] = true
+      out.push({ name: name, type: type, color: color })
+    }
+    linearAll.forEach(function(t) { (states[t.teamId] || []).forEach(function(s) { add(s.name, s.type, s.color) }) })
+    live.forEach(function(l) { add(l.stateName, l.state, "") })
+    return out.map(function(c, i) { return { c: c, i: i } }).sort(function(a, b) { return ranks[a.c.type] - ranks[b.c.type] || a.i - b.i }).map(function(x) { return x.c })
+  }
+  // The state of the task's own team that a column stands for; "" when its team has none of that name (the column does not take it).
+  function boardTarget(task, col) {
+    var s = ((otok.linearStates || {})[task.teamId] || []).find(function(x) { return x.name === col.name })
+    return s ? s.id : ""
+  }
+  component TaskBoard: Item {
+    id: boardRoot
+    objectName: "linearBoard"
+    readonly property var cols: view.boardCols
+    readonly property real gap: Style.space(6)
+    readonly property real colW: cols.length > 0 ? (width - gap * (cols.length - 1)) / cols.length : width
+    // The task in the hand: its card stays in its column as an empty dashed place, a copy of it follows the mouse. While it is held the overview stays.
+    property var hand: null
+    property int from: -1
+    property int over: -1
+    property real grabX: 0
+    property real grabY: 0
+    property real handX: 0
+    property real handY: 0
+    property real handW: 0
+    function colAt(p) {
+      if (p.x < 0 || p.y < 0 || p.x > width || p.y > height || cols.length === 0) return -1
+      return Math.max(0, Math.min(cols.length - 1, Math.floor((p.x + gap / 2) / (colW + gap))))
+    }
+    function target(i) { return hand && i >= 0 && i < cols.length && i !== from ? view.boardTarget(hand, cols[i]) : "" }
+    function lift(card, task, col, at) {
+      view.tipOff(card)
+      view.pickKey = ""
+      var p = card.mapToItem(boardRoot, 0, 0)
+      hand = task; from = col; over = col
+      grabX = at.x; grabY = at.y; handX = p.x; handY = p.y; handW = card.width
+      if (view.otok.linearDragging === false) view.otok.linearDragging = true
+    }
+    function move(p) { handX = p.x - grabX; handY = p.y - grabY; over = colAt(p) }
+    // Let go over another column that takes it: the change; anywhere else (its own column, outside the board): nothing.
+    function drop() {
+      var t = hand, to = target(over)
+      end()
+      if (t && to !== "") view.otok.linearSet(t, "state", to)
+    }
+    function end() {
+      hand = null; from = -1; over = -1
+      if (view.otok && view.otok.linearDragging === true) view.otok.linearDragging = false
+    }
+    Component.onDestruction: end()
+    Repeater {
+      model: boardRoot.cols
+      Item {
+        id: boardCol
+        objectName: "boardColumn"
+        required property var modelData
+        required property int index
+        readonly property string name: modelData.name
+        readonly property var tasks: view.linearAll.filter(function(t) { var l = view.linearLiveOf(t); return l.stateName === boardCol.name && l.state !== "completed" })
+        readonly property bool lit: boardRoot.hand !== null && boardRoot.over === index && boardRoot.target(index) !== ""
+        x: index * (boardRoot.colW + boardRoot.gap)
+        width: boardRoot.colW
+        height: boardRoot.height
+        Rectangle {
+          objectName: "boardGround"
+          anchors.fill: parent
+          radius: Style.space(14)
+          color: Util.alpha(Commons.Color.popups.text, boardCol.lit ? 0.07 : 0.035)
+          border.width: boardCol.lit ? 1.5 : 0
+          border.color: Util.alpha(boardCol.modelData.color || Commons.Color.popups.text, 0.85)
+          Behavior on color { ColorAnimation { duration: Style.duration(120) } }
+        }
+        Item {  // the head: the state's sign in Linear's color and how many are in it; the name is in the bubble
+          id: head
+          objectName: "boardHead"
+          readonly property bool hovered: headMouse.containsMouse
+          x: Style.space(4); y: Style.space(2)
+          width: boardCol.width - 2 * x; height: Style.space(26)
+          onHoveredChanged: view.tipHover(head, boardCol.name)
+          Component.onDestruction: view.tipOff(head)
+          LinearSign {
+            x: Style.space(6); anchors.verticalCenter: parent.verticalCenter
+            kind: "state"; stateType: boardCol.modelData.type; stateColor: boardCol.modelData.color; size: Style.space(14)
+          }
+          Plain {
+            objectName: "boardCount"
+            x: Style.space(27); anchors.verticalCenter: parent.verticalCenter
+            text: String(boardCol.tasks.length)
+            font.pixelSize: Style.font.body; font.bold: true; elide: Text.ElideNone
+            color: Commons.Color.popups.text
+            opacity: boardCol.tasks.length > 0 ? 0.9 : 0.5
+          }
+          MouseArea { id: headMouse; anchors.fill: parent; hoverEnabled: true }
+        }
+        KeyedModel { id: keyedColumn; source: boardCol.tasks }
+        Item {
+          x: Style.space(5); y: Style.space(30)
+          width: boardCol.width - 2 * x; height: boardCol.height - y - Style.space(5)
+          ScrollList {
+            objectName: "boardList"
+            fixed: Math.max(1, parent.height)
+            gap: Style.space(6)
+            fadeOnCut: true
+            model: keyedColumn
+            row: boardCard
+          }
+        }
+        Component {
+          id: boardCard
+          BoardCard {
+            required property string rid
+            modelData: keyedColumn.row(rid) || ({})
+            width: parent ? parent.width : 0
+            height: view.boardCardH
+            board: boardRoot
+            column: boardCol.index
+          }
+        }
+      }
+    }
+    Item {  // the card in the hand
+      objectName: "boardHand"
+      visible: boardRoot.hand !== null
+      z: 10
+      x: boardRoot.handX; y: boardRoot.handY
+      width: boardRoot.handW; height: view.boardCardH
+      rotation: Style.reduceMotion ? 0 : -2.5
+      Rectangle { x: Style.space(3); y: Style.space(6); width: parent.width; height: parent.height; radius: Style.space(12); color: Qt.rgba(0, 0, 0, 0.45) }
+      Rectangle {
+        anchors.fill: parent
+        radius: Style.space(12)
+        color: Qt.rgba(Commons.Color.popups.background.r, Commons.Color.popups.background.g, Commons.Color.popups.background.b, 1)
+        Rectangle {
+          anchors.fill: parent
+          radius: parent.radius
+          color: Util.alpha(Commons.Color.popups.text, 0.14)
+          border.width: 1
+          border.color: Util.alpha(Commons.Color.popups.text, 0.28)
+        }
+      }
+      LinearSign { x: Style.space(10); y: Style.space(9); kind: "prio"; level: boardRoot.hand ? Number(view.linearLiveOf(boardRoot.hand).priority) || 0 : 0; size: Style.space(13) }
+      Plain { x: Style.space(29); y: Style.space(7); text: boardRoot.hand ? String(boardRoot.hand.id || "") : ""; font.pixelSize: Style.font.caption; color: view.soft }
+      Plain {
+        x: Style.space(10); y: Style.space(25); width: parent.width - Style.space(20)
+        font.pixelSize: Style.font.body; font.bold: true
+        wrapMode: Text.Wrap; maximumLineCount: 2
+        text: boardRoot.hand ? String(boardRoot.hand.title || "") : ""
+      }
+    }
+  }
+  // A task on the board: the importance (a click opens its strip), the identifier, the title in two lines; the state is the column's. A click opens the details (1.83.0),
+  // a press moved 6 px takes it in the hand. While Linear has not answered a change it pulses and stays where it is.
+  component BoardCard: TaskBase {
+    id: bc
+    property TaskBoard board: null
+    property int column: -1
+    readonly property bool inHand: !!board && !!board.hand && board.hand.id === ident
+    objectName: "boardCard"
+    round: Style.space(12)
+    bare: inHand
+    cut: titleMeasure.truncated
+    property real pulse: 1
+    SequentialAnimation on pulse {
+      running: bc.lv.stateWait && !Style.reduceMotion
+      loops: Animation.Infinite
+      NumberAnimation { to: 0.45; duration: Style.duration(450); easing.type: Easing.InOutSine }
+      NumberAnimation { to: 1; duration: Style.duration(450); easing.type: Easing.InOutSine }
+    }
+    // A change that failed puts the card back in its column as a new one: the bubble says why there too, over it once the column has placed it.
+    Component.onCompleted: if (lv.note) { view.tipOn(bc, lv.note); noted = lv.note }
+    onYChanged: if (noted !== "" && view.tipRow === bc) view.tipOn(bc, noted)
+    // News that moves the card while it is in the hand makes it anew elsewhere: the hand is let go, so the overview may close again.
+    Component.onDestruction: if (inHand) board.end()
+    Shape {  // its place while it is in the hand
+      objectName: "boardHole"
+      id: hole
+      visible: bc.inHand
+      anchors.fill: parent
+      ShapePath {
+        fillColor: Util.alpha(Commons.Color.popups.text, 0.03)
+        strokeColor: Util.alpha(Commons.Color.popups.text, 0.35)
+        strokeWidth: 1.5
+        strokeStyle: ShapePath.DashLine
+        dashPattern: [3, 2.5]
+        PathRectangle { x: 1; y: 1; width: hole.width - 2; height: hole.height - 2; radius: Style.space(12) }
+      }
+    }
+    Item {
+      anchors.fill: parent
+      opacity: bc.inHand ? 0 : bc.lv.stateWait ? bc.pulse : 1
+      MouseArea {  // under the signs, so they keep their clicks: a press that moves 6 px takes the card in the hand, one that does not is a click
+        id: dragMouse
+        objectName: "boardDrag"
+        anchors.fill: parent
+        enabled: !!bc.board
+        preventStealing: true
+        cursorShape: bc.inHand ? Qt.ClosedHandCursor : Qt.PointingHandCursor
+        property point at: Qt.point(0, 0)
+        property bool lifted: false
+        onPressed: function(m) { at = Qt.point(m.x, m.y); lifted = false }
+        onPositionChanged: function(m) {
+          if (!pressed) return
+          if (!lifted) {
+            if (bc.lv.stateWait || !view.otok.linearSet || Math.abs(m.x - at.x) + Math.abs(m.y - at.y) < Style.space(6)) return
+            lifted = true
+            bc.board.lift(bc, bc.modelData, bc.column, at)
+          }
+          bc.board.move(mapToItem(bc.board, m.x, m.y))
+        }
+        onReleased: if (lifted) { var b = bc.board; Qt.callLater(function() { b.drop() }) }  // the card may go to another column: not while its own handler still runs
+        onClicked: if (!lifted) bc.clicked()
+        onCanceled: if (lifted) { lifted = false; bc.board.end() }
+      }
+      PickSign {
+        objectName: "linearPrio"
+        task: bc.modelData; host: bc; field: "priority"; lv: bc.lv
+        size: Style.space(13)
+        x: Style.space(10); y: Style.space(9)
+      }
+      Plain {
+        objectName: "linearId"
+        x: Style.space(29); y: Style.space(7)
+        width: bc.width - x - Style.space(8) - (prMark.visible ? Style.space(18) : 0) - (undo.visible ? undo.width + Style.space(4) : 0)
+        font.pixelSize: Style.font.caption
+        color: view.soft
+        text: bc.ident
+      }
+      Plain {
+        id: prMark
+        objectName: "linearPr"
+        visible: bc.prSign !== ""
+        x: bc.width - Style.space(8) - (undo.visible ? undo.width + Style.space(4) : 0) - width; y: Style.space(6)
+        text: bc.prSign; font.pixelSize: Style.space(13); color: bc.prInk; elide: Text.ElideNone
+      }
+      UndoButton {
+        id: undo
+        visible: bc.lv.undo !== ""
+        task: bc.modelData; field: bc.lv.undo
+        x: bc.width - Style.space(8) - width; y: Style.space(6)
+      }
+      Plain {
+        id: titleText
+        objectName: "linearTitle"
+        x: Style.space(10); y: Style.space(25)
+        width: bc.width - Style.space(20)
+        font.pixelSize: Style.font.body; font.bold: true
+        wrapMode: Text.Wrap; maximumLineCount: 2
+        text: bc.title
+      }
+      Plain { id: titleMeasure; visible: false; width: titleText.width; font: titleText.font; wrapMode: Text.Wrap; maximumLineCount: 2; text: bc.title }
+    }
+  }
   // One of Linear's tasks as a row (1.81.0; the view "Redci"): the importance, the state, the identifier, the title; at the right the sign of its PR and, while the mouse is on
   // the row, a small round button with Linear's mark (its room is kept, so nothing moves). What the card said in words is in the bubble.
   component TaskRow: TaskBase {
@@ -2209,7 +2482,7 @@ Item {
       first: true  // what is above it (asks, film, music) ends in a rule of its own
       trim: Style.space(5)
       // The icons of the two lists (1.81.0). A click on the one that is not shown shows its list; a click on the shown one opens a capsule beside it with the
-      // two views, Kartice and Redci (the one that is on is lit, the name is in the bubble); a click on a view changes it at once, one more on the icon
+      // views, Kartice and Redci, and for Linear also Ploča between them (1.84.0; the one that is on is lit, the name is in the bubble); a click on a view changes it at once, one more on the icon
       // closes the capsule. It closes too when the list changes or the overview closes. A third view is one more entry of `views` and one more shape below.
       Item {
         id: listHead
@@ -2217,12 +2490,13 @@ Item {
         width: parent.width
         height: Style.space(26)
         z: 5  // the bubbles lie over the list
-        readonly property real extra: Style.space(65)  // what the capsule has beside the icon: the views
+        readonly property real extra: Style.space(view.linearOn ? 93 : 65)  // what the capsule has beside the icon: the views
         property real reveal: view.listPick ? 1 : 0
         Behavior on reveal { enabled: !Style.reduceMotion; NumberAnimation { duration: Style.duration(200); easing.type: Easing.OutCubic } }
         readonly property real capX: view.linearOn ? linearTab.x + Style.space(1) : prsHead.circleX
-        readonly property var views: [{ name: "cards", words: "Kartice" }, { name: "rows", words: "Redci" }]
-        readonly property string current: view.rowsMode ? "rows" : "cards"
+        readonly property var views: view.linearOn ? [{ name: "cards", words: "Kartice" }, { name: "board", words: "Ploča" }, { name: "rows", words: "Redci" }]
+          : [{ name: "cards", words: "Kartice" }, { name: "rows", words: "Redci" }]
+        readonly property string current: view.linearBoard ? "board" : view.rowsMode ? "rows" : "cards"
         Rectangle {  // the capsule
           objectName: "listCapsule"
           visible: listHead.reveal > 0
@@ -2276,11 +2550,24 @@ Item {
               border { width: pick.current ? 1.5 : 0; color: Util.alpha(Commons.Color.popups.text, 0.55) }
               Behavior on color { ColorAnimation { duration: Style.duration(140) } }
             }
+            Row {  // the board (1.84.0): three columns, the middle one shorter
+              anchors.centerIn: parent
+              spacing: Style.space(2)
+              Repeater {
+                model: pick.modelData.name === "board" ? [10, 7, 10] : []
+                Rectangle {
+                  required property int modelData
+                  anchors.top: parent.top
+                  width: Style.space(3); height: Style.space(modelData); radius: Style.space(1)
+                  color: Util.alpha(Commons.Color.popups.text, pick.current || pickMouse.containsMouse ? 0.95 : 0.55)
+                }
+              }
+            }
             Column {  // the shape of the view: cards are two bars, rows are three lines
               anchors.centerIn: parent
               spacing: Style.space(2)
               Repeater {
-                model: pick.modelData.name === "cards" ? [6, 4] : [2, 2, 2]
+                model: pick.modelData.name === "board" ? [] : pick.modelData.name === "cards" ? [6, 4] : [2, 2, 2]
                 Rectangle {
                   required property int modelData
                   width: Style.space(12); height: Style.space(modelData); radius: pick.modelData.name === "cards" ? Style.space(2) : height / 2
@@ -2382,7 +2669,7 @@ Item {
           }
         }
         Repeater {  // the big card of Linear's list: kept by the identifier of its task
-          model: view.linearBigId && !view.detailOn ? [view.linearBigId] : []
+          model: view.linearBigId && !view.detailOn && !view.linearBoard ? [view.linearBigId] : []
           Item {
             id: lslot
             required property string modelData
@@ -2414,10 +2701,19 @@ Item {
             }
           }
         }
+        Repeater {  // 1.84.0: the board over the list; under the details it is only faded, so its columns keep where they were scrolled
+          model: view.linearBoard && view.linearAll.length > 0 ? [1] : []
+          TaskBoard {
+            width: prsArea.width
+            height: prsArea.height
+            opacity: view.detailOn ? 0 : 1
+            enabled: !view.detailOn
+          }
+        }
         Item {
-          // Hidden by opacity, not visibility: a row that is not visible has no height, and the details keep the height of the list.
-          opacity: view.detailOn ? 0 : 1
-          enabled: !view.detailOn
+          // Hidden by opacity, not visibility: a row that is not visible has no height, and the details (and the board) keep the height of the list.
+          opacity: view.detailOn || view.linearBoard ? 0 : 1
+          enabled: !view.detailOn && !view.linearBoard
           x: view.listFlat ? 0 : Style.space(210)
           width: parent.width - x
           height: parent.height
