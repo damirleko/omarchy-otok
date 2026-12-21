@@ -11,11 +11,12 @@ Rectangle {
   property bool open: false
   property real maxWidth: 0
   property int lines: 1  // more than 1: the words wrap, to this many lines
+  property int delay: 300
   property bool ripe: false  // the mouse has stayed long enough
   property var who: null  // whose words these are: another one while open starts the 0.3 s again
-  onWhoChanged: if (open) { ripe = false; wait.restart() }
-  onOpenChanged: if (open) wait.restart(); else { wait.stop(); ripe = false }
-  Timer { id: wait; interval: 300; onTriggered: tip.ripe = tip.open }
+  onWhoChanged: if (open) { if (delay <= 0) ripe = true; else { ripe = false; wait.restart() } }
+  onOpenChanged: if (open) { if (delay <= 0) ripe = true; else wait.restart() } else { wait.stop(); ripe = false }
+  Timer { id: wait; interval: Math.max(1, tip.delay); onTriggered: tip.ripe = tip.open }
   z: 100
   visible: opacity > 0
   opacity: open && ripe && text !== "" ? 1 : 0

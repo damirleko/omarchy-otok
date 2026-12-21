@@ -13,7 +13,7 @@ Lines on stdin: "seen <key>"; "sleep" (the screen is locked: no Amp calls, Orca 
 "wake" (unlocked: look at everything at once) and "poke" (the overview opens: ask Amp at once).
 Ends when stdin closes.
 """
-import difflib, hashlib, json, os, re, select, shutil, shlex, subprocess, sys, time, unicodedata
+import difflib, hashlib, json, os, re, select, shutil, shlex, subprocess, sys, time, unicodedata, urllib.parse
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime
 
@@ -45,6 +45,7 @@ WATCHED = {"agent-session-domain.db-wal": "turns", "bot-items.sqlite-wal": "item
 TICK, GAP, SLOW, FULL, DAY = 0.1, 3, 8, 60, 86400000  # GAP: a card with a question; SLOW: the rest
 STUCK = 300  # s: failing this long is not slowness
 WAIT, BEAT = 8, 30  # s: for an answer of Orca; between two lines at most, or the island takes this for hanging
+GIT_WAIT = 1.5  # s: for `git branch --show-current` in a local Amp thread folder
 GOES_ON = "Nastavlja posao"  # mail without a subject
 DONE_KEPT = 200  # steps in done.json: one long job can have dozens
 DONE_SAID = 240  # characters of the last reply kept with a step (200 steps in each reading)
@@ -868,11 +869,59 @@ def notice_of(d):
     return (m[1], m[2].strip().lower()) if m else None
 
 
+def clean_branch(v):
+    """Normalized git branch name without refs/heads/; "" for empty, HEAD, too long or control/space chars."""
+    b = str(v or "").strip()
+    if b.startswith("refs/heads/"):
+        b = b[11:]
+    if not b or b == "HEAD" or len(b) > 200 or re.search(r"[\x00-\x20\x7f]", b):
+        return ""
+    return b
+
+
+def git_branch(path):
+    """Current branch in a local git folder, "" for detached HEAD, or None when unavailable."""
+    if not isinstance(path, str) or not path or not os.path.isdir(path):
+        return None
+    try:
+        p = subprocess.run(["git", "-C", path, "branch", "--show-current"], stdout=subprocess.PIPE,
+                           stderr=subprocess.DEVNULL, text=True, timeout=GIT_WAIT, env=ENV, stdin=subprocess.DEVNULL)
+        if p.returncode == 0:
+            return clean_branch(p.stdout)
+    except (OSError, subprocess.SubprocessError):
+        pass
+    return None
+
+
+def amp_tree(t):
+    """(local folder or "", branch from repository.ref or "") from an Amp thread export."""
+    env = t.get("env")
+    init = env.get("initial") if isinstance(env, dict) else None
+    trees = init.get("trees") if isinstance(init, dict) else None
+    if not isinstance(trees, list):
+        return "", ""
+    dicts = [x for x in trees if isinstance(x, dict)]
+    if not dicts:
+        return "", ""
+    chosen = next((x for x in dicts if isinstance(x.get("repository"), dict) and clean_branch(x["repository"].get("ref"))), dicts[0])
+    repo = chosen.get("repository")
+    ref_branch = clean_branch(repo.get("ref")) if isinstance(repo, dict) else ""
+    folder = ""
+    uri = chosen.get("uri")
+    if isinstance(uri, str) and uri.startswith("file://"):
+        u = urllib.parse.urlparse(uri)
+        if u.scheme == "file" and u.netloc in ("", "localhost"):
+            path = urllib.parse.unquote(u.path)
+            if os.path.isabs(path) and ".." not in path.split("/"):
+                folder = path
+    return folder, ref_branch
+
+
 def take_turns(state, data):
     """Lines of a transcript, in order, into the state of what its session does"""
     for line in data.split(b"\n"):
         if (b'"user"' not in line and b'"tool_use"' not in line and b'"tool_result"' not in line and b'"usage"' not in line and b"compact_boundary" not in line
-                and b"task-notification" not in line):
+                and b"task-notification" not in line and b'"gitBranch"' not in line):
             continue
         try:
             d = json.loads(line)
@@ -880,6 +929,8 @@ def take_turns(state, data):
                 continue
             if isinstance(d.get("cwd"), str) and d["cwd"]:
                 state["cwd"] = d["cwd"]
+            if isinstance(d.get("gitBranch"), str) and d["gitBranch"]:
+                state["branch"] = clean_branch(d["gitBranch"])
             note = notice_of(d)
             if note:
                 if state["testing"] and state["testing"]["id"] == note[0] and note[1] in TASK_ENDS:
@@ -967,7 +1018,7 @@ def file_doing(path):
         if len(doing_state) > 50:
             doing_state.clear()
         state = doing_state[path] = {"id": (s.st_dev, s.st_ino), "pos": max(0, s.st_size - STEPS_AT), "doing": "", "plan": [], "making": set(), "made": 0, "size": 0, "worker": None, "looked": 0,
-                                        "testing": None, "result": None, "runs": [], "agents": {}, "cwd": ""}
+                                        "testing": None, "result": None, "runs": [], "agents": {}, "cwd": "", "branch": ""}
         first = state["pos"] > 0  # it begins inside a line
     if state["worker"] is None and s.st_size > state["looked"]:  # not told yet: looked for again when the file has grown
         state["looked"], state["worker"] = s.st_size, first_worker(path)
@@ -994,6 +1045,12 @@ def file_load(path):
         return 0
     limit = WORKER_LIMIT if state["worker"] else LOAD_LIMIT
     return state["size"] * 100 // limit if state["size"] * 100 >= LOAD_SHOWN * limit else 0
+
+
+def file_branch(path):
+    """Latest gitBranch seen in the transcript by `file_doing`, or ""."""
+    state = doing_state.get(path)
+    return state["branch"] if state else ""
 
 
 def load_times():
@@ -1146,12 +1203,14 @@ def read_turns(ps, now):
         stuck = [a for a in (w.get("agents") or [])[:20] if a.get("state") in ("blocked", "waiting")]
         for a in turn:  # each chat is a job of its own, so one that ends is told while another goes on
             key = chat_key(w, a)
+            branch = clean_branch(a.get("gitBranch") or w.get("branch"))
             active[key] = dict(job, key=key, text=topic(a.get("prompt")), topic=told_topic(a.get("prompt")), since=a.get("stateStartedAt") or now,
-                               chat=str(a.get("orcaSessionId") or ""))
+                               chat=str(a.get("orcaSessionId") or ""), branch=branch)
         for a in stuck:
             k = "%s:%s" % (chat_key(w, a), a.get("stateStartedAt"))
+            branch = clean_branch(a.get("gitBranch") or w.get("branch"))
             blocked[k] = dict(job, key=k, kind="need", text="Čeka tvoj odgovor u chatu",
-                              chat=str(a.get("orcaSessionId") or ""))
+                              chat=str(a.get("orcaSessionId") or ""), branch=branch)
     return active, blocked
 
 
@@ -1169,7 +1228,8 @@ def read_own(a, w, active, blocked, now):
     job = {"app": "orca", "name": "Claude Code", "avatar": "", "bot": "", "chat": "", "key": "own:" + sid,
            "text": topic(prompt) or clip(w.get("displayName")),
            "topic": told_topic(prompt, a.get("conversationName"), ("Claude", "Claude Code")), "since": a.get("stateStartedAt") or now,
-           "selector": "id:" + wid if wid and not wid.startswith("folder:") else ""}
+           "selector": "id:" + wid if wid and not wid.startswith("folder:") else "",
+           "branch": clean_branch(a.get("gitBranch") or w.get("branch"))}
     if a.get("state") in ("working", "blocked", "waiting"):
         active[job["key"]] = job  # still in its turn while it asks
     if a.get("state") in ("blocked", "waiting"):
@@ -1306,6 +1366,7 @@ def session_job(d, pid, app, key, at, chat=""):
     job["said"] = file_said(job["tx"])
     job["doing"], job["steps"], job["made"] = file_doing(job["tx"])
     job["load"] = file_load(job["tx"])
+    job["branch"] = file_branch(job["tx"]) or clean_branch(d.get("gitBranch"))
     job.update(file_live(job["tx"]))
     return job
 
@@ -1482,9 +1543,17 @@ def amp_thread(t, now):
         last = [p for p in re.split(r"\n[ \t]*\n", body) if p.strip()][-1:]
         need = {"kind": "text", "id": str(state.get("messageID") or ""), "ask": clip(status["text"], 300),
                 "text": clip(status["text"]), "said": plain(last[0], 500) if last else "", "options": offered_replies}
-    return {"working": working, "exec": EXEC.get(str(meta.get("executorType") or ""), ""),
+    exec_kind = EXEC.get(str(meta.get("executorType") or ""), "")
+    folder, ref_branch = amp_tree(t)
+    # Local runner threads may switch branches after start; orbs keep the branch from the export.
+    if exec_kind == "runner" and folder:
+        cur = git_branch(folder)
+        branch = cur if cur is not None else ref_branch
+    else:
+        branch = ref_branch
+    return {"working": working, "exec": exec_kind,
             "since": epoch_ms(state.get("updatedAt"), now),
-            "status": clip(status.get("text")), "said": plain(body), "need": need}
+            "status": clip(status.get("text")), "said": plain(body), "need": need, "branch": branch, "cwd": folder}
 
 
 def amp_settle(old, got):
@@ -1545,7 +1614,8 @@ def read_amp(listed, info, now):
             continue
         title = clip(t.get("title")) or "Amp nit"
         job = {"app": "amp", "name": "Amp", "avatar": "", "bot": "", "selector": "", "chat": tid, "key": key,
-               "since": got["since"], "text": got["status"] or title, "topic": title, "said": got["said"], "exec": got["exec"]}
+               "since": got["since"], "text": got["status"] or title, "topic": title, "said": got["said"], "exec": got["exec"],
+               "branch": got.get("branch") or ""}
         need = got["need"]
         held = bool(need) and (need["kind"] not in CONFIRM or got["same"] >= 2)
         if got["working"] or got["ended"] < 2:
@@ -1623,14 +1693,17 @@ def ask_of(q):
 def read_work(works, ps, now):
     """{id: job with its state} of each bot's workers from the last day"""
     paths = {str(w.get("displayName")): str(w.get("worktreeId") or "") for w in ps.get("worktrees") or []}
+    branches = {str(w.get("displayName")): clean_branch(w.get("branch")) for w in ps.get("worktrees") or []}
     out = {}
     for bot, work in works.items():
         for it in work[:200]:
-            wid = paths.get(str(it.get("workspace") or ""), "")
+            ws = str(it.get("workspace") or "")
+            wid = paths.get(ws, "")
             k = "work:%s" % (it.get("dispatchId") or it.get("id"))
             out[k] = {"key": k, "app": "orca", "name": "Radnik", "avatar": avatar_of(bot), "worker": True, "bot": bot, "chat": "", "text": clip(it.get("title")),
                       "selector": "id:" + wid if wid and not wid.startswith("folder:") else "",
-                      "since": it.get("startedAt") or now, "state": work_state(it.get("state"))}
+                      "since": it.get("startedAt") or now, "state": work_state(it.get("state")),
+                      "branch": clean_branch(it.get("branch") or branches.get(ws, ""))}
     return out
 
 
@@ -1682,7 +1755,7 @@ class Tracker:
             if k in self.active:
                 active[k] = dict(j, since=min(j["since"], self.active[k]["since"]))
         # A new reply in a turn that goes on, or a way to answer, changes only what a row shows.
-        said = lambda d: {k: (j.get("said"), j.get("to"), j.get("doing"), j.get("steps"), j.get("made"), j.get("testing"), j.get("result"), j.get("agents")) for k, j in d.items()}
+        said = lambda d: {k: (j.get("said"), j.get("to"), j.get("doing"), j.get("steps"), j.get("made"), j.get("testing"), j.get("result"), j.get("agents"), j.get("branch")) for k, j in d.items()}
         changed = (self.first or bool(events) or set(active) != set(self.active) or set(wait) != set(self.wait)
                    or said(active) != said(self.active) or said(wait) != said(self.wait) or said(helping or {}) != said(self.helping))
         self.active, self.wait, self.first = active, wait, False
@@ -1737,7 +1810,8 @@ def add_done(done, job, now):
                  and (j.get("chat") or j.get("key")) == (job.get("chat") or job.get("key"))), None)
     new = {k: job.get(k) for k in ("key", "app", "name", "avatar", "bot", "chat", "selector", "pids")}
     said = plain(job.get("said"), DONE_SAID) or (same or {}).get("said", "")  # the newer reply, else the older
-    new.update(text=text, at=now, ms=job.get("ms", 0) + (same["ms"] if same else 0), said=said)
+    new.update(text=text, at=now, ms=job.get("ms", 0) + (same["ms"] if same else 0), said=said,
+               branch=job.get("branch") or (same or {}).get("branch") or "")
     return [new, *(j for j in done if j is not same)][:DONE_KEPT]
 
 
@@ -1811,7 +1885,8 @@ def done_jobs(done):
             first = [s["text"] for s in reversed(group) if starts_with_mark(s["text"])]
             title = first[0] if first else group[0]["text"]
         job = {k: group[0].get(k) for k in ("key", "app", "name", "avatar", "bot", "chat", "selector", "pids")}
-        out.append(dict(job, said=group[0].get("said") or "", text=title, at=group[0]["at"], ms=sum(s["ms"] for s in group), steps=group, id=id))
+        branch = next((s.get("branch") for s in group if s.get("branch")), "")
+        out.append(dict(job, said=group[0].get("said") or "", text=title, at=group[0]["at"], ms=sum(s["ms"] for s in group), steps=group, id=id, branch=branch))
     return sorted(out, key=lambda j: -j["at"])
 
 
@@ -1998,10 +2073,13 @@ def main():
         recent = [x for x in listed.result() if isinstance(x, dict) and re.match(r"^T-[0-9a-f-]{36}\Z", str(x.get("id")))
                   and now - epoch_ms(x.get("updated"), 0) <= DAY]
         stale = [x for x in recent if amp_due(x, amp_info.get(x["id"]), amp_failed.get(x["id"]), t, now, eager)]
-        got = {x["id"]: (x.get("updated"), pool.submit(amp, "threads", "export", x["id"])) for x in stale[:AMP_READS]}
+        def load_amp(tid):
+            raw = amp("threads", "export", tid)
+            return amp_thread(raw, now) if isinstance(raw, dict) else None
+        got = {x["id"]: (x.get("updated"), pool.submit(load_amp, x["id"])) for x in stale[:AMP_READS]}
         yield from until([f for _, f in got.values()])
         for tid, (updated, f) in got.items():
-            read = amp_thread(f.result(), now) if isinstance(f.result(), dict) else None
+            read = f.result()
             if read is None:
                 amp_failed[tid] = t  # kept as it was; tried again in a minute
                 continue

@@ -75,12 +75,12 @@ Item {
   FontMetrics { id: identFont; font.family: Style.font.family; font.pixelSize: Style.font.caption }
   readonly property real numberRoom: {
     var most = 0, f = numberFont.font.pixelSize
-    ;(otok.openPrs || []).forEach(function(p) { most = Math.max(most, numberFont.advanceWidth("#" + String(p.url || "").split("/").pop())) })
+    prsRaw.forEach(function(p) { most = Math.max(most, numberFont.advanceWidth("#" + String(p.url || "").split("/").pop())) })
     return f > 0 ? Math.ceil(most) : 0
   }
   readonly property real identRoom: {
     var most = 0, f = identFont.font.pixelSize
-    linearAll.forEach(function(t) { most = Math.max(most, identFont.advanceWidth(String(t.id || ""))) })
+    linearRaw.forEach(function(t) { most = Math.max(most, identFont.advanceWidth(String(t.id || ""))) })
     return f > 0 ? Math.ceil(most) : 0
   }
   function prDraft(p) { return p.draft === true && p.kind !== "prfail" && p.kind !== "prwait" }
@@ -89,21 +89,21 @@ Item {
   // One that was just merged (and stays a moment, saying so) is still what it was.
   function prPick(p) { return p.kind === "prmerged" ? "prdone" : p.kind }
   readonly property int bigPrAt: {
-    var list = otok.openPrs || []
+    var list = prsFiltered
     var at = list.findIndex(function(p) { return !p.author && p.kind === "prfail" })
     if (at < 0) at = list.findIndex(function(p) { return !p.author && p.kind === "prwait" })
     if (at < 0) at = list.findIndex(function(p) { return !p.author && prPick(p) === "prdone" && !prDraft(p) })
     return at >= 0 ? at : list.length > 0 ? 0 : -1
   }
-  readonly property var bigPr: bigPrAt >= 0 ? otok.openPrs[bigPrAt] : null
+  readonly property var bigPr: bigPrAt >= 0 ? prsFiltered[bigPrAt] : null
   // The big card is kept by its address, so it stays the same card (and its motion goes on) while the readings change.
   readonly property string bigUrl: bigPr ? String(bigPr.url) : ""
-  function prByUrl(url) { return (otok.openPrs || []).find(function(p) { return p.url === url }) || null }
+  function prByUrl(url) { return prsRaw.find(function(p) { return p.url === url }) || null }
   // The motion of the big card (1.76.0), only while the overview has been open for a moment, never for what already stands
   // there when it opens. fxUrl is the card it is for; with Style.reduceMotion nothing moves, the new state is simply there.
   property bool warm: false
   Timer { id: warming; interval: 700; onTriggered: view.warm = true }
-  onLiveChanged: { listPick = false; pickKey = ""; warm = false; if (live) warming.restart(); else warming.stop() }
+  onLiveChanged: { listPick = false; pickKey = ""; warm = false; if (live) warming.restart(); else { warming.stop(); clearSearch(); branchToastTimer.stop(); branchToastText = "" } }
   property string fxUrl: ""
   property real fxHot: 0  // the card turns red, then calms (0 to 1 and back)
   property real fxShake: 1  // the triangle shakes while this goes 0 to 1
@@ -135,10 +135,74 @@ Item {
     prSnap = next
   }
   Connections { target: view.otok; function onOpenPrsChanged() { view.takePrSnap() } }
+  // Otok 1.85.0: Traži u pregledu (filters Linear tasks, PRs and quick notes without changing the overview height).
+  property string query: ""
+  readonly property string queryNorm: String(query || "").trim().toLowerCase()
+  readonly property bool searching: queryNorm !== ""
+  property bool searchOpen: false
+  function matchQuery(parts) {
+    if (queryNorm === "") return true
+    return parts.some(function(p) { return String(p || "").toLowerCase().indexOf(queryNorm) >= 0 })
+  }
+  function prNumberOf(p) {
+    var s = p && p.url ? String(p.url).split("/").pop() : p && p.number !== undefined ? String(p.number) : ""
+    return s !== "" ? "#" + s : ""
+  }
+  function openSearch() {
+    listPick = false
+    searchOpen = true
+    if (detailOn && otok.linearDetailClose) otok.linearDetailClose()
+    if (otok.startSearch) otok.startSearch()
+    else otok.typingKey = "search"
+    Qt.callLater(function() { if (searchInput.mine) searchInput.forceActiveFocus() })
+  }
+  function clearSearch() {
+    query = ""
+    searchOpen = false
+    if (otok.typingKey === "search") {
+      if (otok.stopTyping) otok.stopTyping()
+      else otok.typingKey = ""
+    }
+  }
+  onQueryChanged: if (searchInput.text !== query) searchInput.text = query
+  onQueryNormChanged: if (queryNorm !== "" && detailOn && otok.linearDetailClose) otok.linearDetailClose()
+  // Otok 1.85.0: Agent zna zadatak — matches a job's branch to a Linear task (exact branchName or damir/h-<num>-*).
+  function normBranch(b) {
+    var s = String(b || "").trim()
+    if (s.indexOf("refs/heads/") === 0) s = s.slice(11)
+    return s.toLowerCase()
+  }
+  function taskForBranch(branch) {
+    var nb = normBranch(branch)
+    if (nb === "" || nb === "main" || nb === "master" || nb === "head") return null
+    for (var i = 0; i < linearRaw.length; i++) {
+      var tb = normBranch(linearRaw[i].branchName)
+      if (tb !== "" && tb === nb) return linearRaw[i]
+    }
+    var m = /^damir\/h-(\d+)(?:-|$)/.exec(nb)
+    if (m) {
+      var want = "H-" + m[1]
+      for (var j = 0; j < linearRaw.length; j++) if (String(linearRaw[j].id || "").toUpperCase() === want) return linearRaw[j]
+    }
+    return null
+  }
+  function taskForJob(j) { return j ? taskForBranch(j.branch) : null }
+  function openTaskDetail(task) {
+    if (!task) return
+    if (!linearOn && otok.setList) otok.setList("linear")
+    if (otok.linearDetailOpen) otok.linearDetailOpen(task)
+    else if (otok.linearOpen) otok.linearOpen(task)
+  }
   // Otok 1.80.0: the same part shows Linear's tasks when the choice is "linear" (the service keeps it). The big card is the first task that has no
   // pull request yet; with none such the view is the small ones only. The service of a mock may lack these (a test), so everything has a default.
   readonly property bool linearOn: otok.listKind === "linear"
-  readonly property var linearAll: otok.linearTasks || []
+  readonly property var linearRaw: otok.linearTasks || []
+  readonly property var prsRaw: otok.openPrs || []
+  readonly property var jotsRaw: otok.jots || []
+  readonly property var linearAll: !searching ? linearRaw : linearRaw.filter(function(t) { return matchQuery([t.title, t.id]) })
+  readonly property var prsFiltered: !searching ? prsRaw : prsRaw.filter(function(p) { return matchQuery([p.text, prNumberOf(p)]) })
+  readonly property var jotsFiltered: !searching ? jotsRaw : jotsRaw.filter(function(n) { return matchQuery([n.text]) })
+  readonly property int searchHits: linearAll.length + prsFiltered.length + jotsFiltered.length
   // The rows of the list of Linear's, kept by the identifier of the task: a task that changes is read again by its card, which stays where it is (and so does the list).
   KeyedModel { id: keyedLinear; source: view.linearOn ? view.prsModel : [] }
   readonly property int linearBigAt: linearAll.findIndex(function(t) { return !t.pr })
@@ -146,12 +210,12 @@ Item {
   // The view that is chosen for the shown list ("Redci"), and whether the list has no big card (rows, or Linear's tasks that all have a PR already).
   readonly property bool rowsMode: linearOn ? linearRows : prsRows
   readonly property bool listFlat: linearOn ? (linearRows || linearBigAt < 0) : prsRows
-  function linearById(id) { return linearAll.find(function(t) { return t.id === id }) || null }
+  function linearById(id) { return linearRaw.find(function(t) { return t.id === id }) || null }
   // 1.83.0: the task whose details are open in place of the list (the big card spread over it); gone with the task.
   readonly property string detailId: linearOn ? String(otok.linearDetailId || "") : ""
   readonly property bool detailOn: detailId !== "" && linearById(detailId) !== null
   readonly property var prsModel: linearOn ? (listFlat ? linearAll : linearAll.filter(function(t, i) { return i !== linearBigAt }))
-    : prsRows ? (otok.openPrs || []) : (otok.openPrs || []).filter(function(p, i) { return i !== bigPrAt })
+    : prsRows ? prsFiltered : prsFiltered.filter(function(p, i) { return i !== bigPrAt })
   readonly property int prListN: prsModel.length
   // Why Linear's list may not be right (news.py; the service keeps it): the key is missing or refused (a sign on the icon, and the reason in place of an empty list), or the reading
   // is old (no connection, too many questions; the bubble of the icon says it).
@@ -162,9 +226,9 @@ Item {
     return linearWhy === "nokey" ? "Linear: ključ nije spremljen ili je zaključan" : linearWhy === "refused" ? "Linear: ključ je odbijen"
       : linearWhy === "limited" ? "Linear: previše upita" + (at ? ", popis od " + at : "") : linearWhy === "network" ? "Linear: nema veze" + (at ? ", popis od " + at : "") : ""
   }
-  readonly property bool listHas: (otok.openPrs || []).length > 0 || linearAll.length > 0 || linearKeyBad
-  readonly property bool linearEmpty: linearOn && linearAll.length === 0 && ((otok.openPrs || []).length > 0 || linearKeyBad)
-  readonly property bool prsEmpty: !linearOn && (otok.openPrs || []).length === 0 && linearAll.length > 0
+  readonly property bool listHas: prsRaw.length > 0 || linearRaw.length > 0 || linearKeyBad
+  readonly property bool linearEmpty: linearOn && linearAll.length === 0 && (prsRaw.length > 0 || linearKeyBad || searching)
+  readonly property bool prsEmpty: !linearOn && prsFiltered.length === 0 && (linearRaw.length > 0 || searching)
   readonly property real linearAt0: Number(otok.linearAt) || 0
   function listChanged() { prsList.contentY = 0; tipOff(null); prsFade.restart(); settled = false; settleLater() }
   onListFlatChanged: listChanged()
@@ -179,12 +243,12 @@ Item {
   onLinearBoardChanged: listChanged()
   onRowsModeChanged: retarget()
   onLinearAllChanged: {
-    if (settled && !prsCounted && !typingNote && listHas) settled = false
+    if (settled && !prsCounted && !freezeLayout && listHas) settled = false
     settleLater()
   }
   function linearAtText() {
     var at = Number(otok.linearAt) || 0
-    return linearAll.length + (at > 0 ? " \u00B7 od " + Qt.formatTime(new Date(at), "HH:mm") : "")
+    return linearRaw.length + (at > 0 ? " \u00B7 od " + Qt.formatTime(new Date(at), "HH:mm") : "")
   }
   onTodayRowsChanged: { tlList.contentY = 0; tipOff(null); todayFade.restart(); settled = false; settleLater() }
   onPrMostChanged: { settled = false; settleLater() }
@@ -200,7 +264,7 @@ Item {
     if (firstKnown < 0 ? now.length > 0 : firstKnown > 0) jotList.contentY = 0  // an unknown one ahead of the known ones: it is new, at the top
   }
   Connections { target: view.otok; function onJotsChanged() { view.jotsRead() } }
-  readonly property int jotCount: (otok.jots || []).length
+  readonly property int jotCount: jotsFiltered.length
   // The notifications of today in groups (Notes.qml); none, or no notes at all in a test, is no part.
   // Without the repeats of what the island follows (Service.isEcho), once it knows what that is.
   readonly property var noteList: otok.notes && otok.hideEchoes ? otok.notes.history.filter(function(n) { return !otok.isEcho(n) }) : null
@@ -294,7 +358,8 @@ Item {
     }
     Small {
       visible: !mark.logo
-      anchors.centerIn: parent
+      anchors.verticalCenter: parent.verticalCenter
+      x: mark.words !== "" ? Style.space(10) : (parent.width - width) / 2
       font.pixelSize: Style.space(18)
       text: mark.glyph
       color: Util.alpha(Commons.Color.popups.text, 0.28)
@@ -363,7 +428,7 @@ Item {
     jotInput.text = lost[0]
     offered = true
   }
-  onOpenChanged: if (open) offerJot()
+  onOpenChanged: { if (open) offerJot(); else clearSearch() }
   onSettledChanged: if (settled) offerJot()  // not before the heights are counted: typing freezes them
   Connections {
     target: view.otok
@@ -1257,6 +1322,7 @@ Item {
     readonly property color prInk: prMark === "conf" ? view.otok.ink(Commons.Color.urgent) : view.signInk.prs
     readonly property string prioWord: ["Bez važnosti", "Hitno", "Visoka važnost", "Srednja važnost", "Niska važnost"][prio]
     readonly property string prWord: ({ merged: "PR spojen", conf: "PR ima sukob", open: "PR otvoren" })[prMark] || ""
+    readonly property string branch: String(modelData.branchName || "").trim()
     property bool cut: false  // the title is cut, so the bubble has it whole
     property bool detail: false  // 1.83.0: the big card spread over the list, with the details of the task
     ink: prio === 1 ? view.linearInk.urgent : view.linearInk.lilac
@@ -1281,6 +1347,7 @@ Item {
     readonly property real titleW: big ? width - Style.space(24) : width - titleX - Style.space(11)
     objectName: detail ? "linearDetail" : big ? "linearBig" : "linearCard"
     tipInside: big
+    lit: branchButton.hovered
     readonly property var dv: detail && view.otok.linearDetails ? view.otok.linearDetails[ident] || null : null
     readonly property var pics: dv ? dv.pics : []
     property int picAt: -1  // the picture shown over the card; -1: none
@@ -1435,6 +1502,22 @@ Item {
         MouseArea { id: moreMouse; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: lc.picAt = 3 }
       }
     }
+    Chip {  // 1.85.0: copies the task's Linear branch name (wl-copy; nothing in demo)
+      id: branchButton
+      objectName: "linearBranchButton"
+      visible: lc.big && lc.branch !== ""
+      height: Style.space(30)
+      x: lc.width - Style.space(10) - Style.space(30) - Style.space(8) - width
+      y: lc.height - Style.space(10) - height
+      glyph: "\u{F062C}"
+      tip: "Kopiraj granu"
+      bubble: false
+      readonly property bool tipLeftOf: true
+      Accessible.name: "Kopiraj granu " + lc.branch
+      onHoveredChanged: { if (hovered && view.branchToastOn) return; view.tipHover(branchButton, branchButton.tip) }
+      Component.onDestruction: view.tipOff(branchButton)
+      onClicked: view.copyTaskBranch(lc.branch, branchButton)
+    }
     LinearButton {  // the round button of the big card: the task opens in Linear
       objectName: "linearOpenButton"
       visible: lc.big
@@ -1447,7 +1530,7 @@ Item {
       visible: lc.lv.undo !== ""
       task: lc.modelData; field: lc.lv.undo
       size: Style.space(lc.big ? 24 : 20)
-      x: lc.big ? lc.width - Style.space(10) - Style.space(30) - Style.space(8) - width : lc.width - Style.space(8) - width
+      x: lc.big ? lc.width - Style.space(10) - Style.space(30) - Style.space(8) - (branchButton.visible ? branchButton.width + Style.space(8) : 0) - width : lc.width - Style.space(8) - width
       y: lc.big ? lc.height - Style.space(10) - Style.space(30) + (Style.space(30) - height) / 2 : (lc.height - height) / 2
     }
     Rectangle {  // 1.83.0: one picture over the whole card; ‹ › go through them, the top ‹ back to the details
@@ -1953,6 +2036,7 @@ Item {
     readonly property var agent: kind === "agent" ? view.agentRow(item.agent) : null
     readonly property var work: agent ? (view.fresh[agent.id] || agent).jobs[0] : null
     readonly property var job: kind === "job" ? view.jobById(item.id) : null
+    readonly property var dayTask: kind === "agent" && work ? view.taskForJob(work) : kind === "job" && job ? view.taskForJob(job) : null
     readonly property var group: kind === "note" ? view.groupById(item.id) : null
     readonly property var newest: group ? group.notes[0] : null
     readonly property bool asked: !!newest && N.askedTitle(newest.summary) !== ""  // "Claude is waiting for you": the title of the conversation says it, with a sign
@@ -1987,7 +2071,8 @@ Item {
     readonly property real titleX: tall ? Style.space(12) : imgX + Style.space(31)
     readonly property real countRoom: many ? countBox.width + Style.space(8) : 0
     readonly property real askRoom: wide && asked ? askMark.width + Style.space(6) : 0  // the sign of a waiting question stands left of the clock
-    readonly property real clockRoom: wide ? Math.max(clockText.implicitWidth, kind === "note" ? Style.space(24) : 0) + askRoom : 0
+    readonly property real taskRoom: wide && dayTask !== null ? dayTaskChip.width + Style.space(6) : 0
+    readonly property real clockRoom: wide ? Math.max(clockText.implicitWidth, kind === "note" ? Style.space(24) : 0) + askRoom + taskRoom : 0
     // The room of the words with nothing else shown on the mouse (this decides whether the bubble needs the whole title) and with the
     // cross of a group (a small card of the column gives it the room only while the mouse is on it).
     readonly property real titleFull: tall ? width - Style.space(24) : wide ? width - titleX - Style.space(11) - clockRoom - Style.space(8) - countRoom : width - titleX - Style.space(11) - countRoom
@@ -1998,7 +2083,7 @@ Item {
     visible: shown
     hitHeight: tall ? -1 : headH
     ink: kind === "agent" ? Commons.Color.accent : kind === "job" ? view.signInk.done : view.signInk.notes
-    lit: open || cross.hovered  // the card stays lit while the mouse is on its cross
+    lit: open || cross.hovered || dayTaskChip.hovered  // the card stays lit while the mouse is on its cross or task badge
     z: cross.hovered ? 20 : 0  // the bubble of the cross over the card under it
     tipWords: counted ? (cut ? words + (tipText ? "\n" : "") : "") + tipText : ""
     Accessible.name: counted ? words : ""
@@ -2098,6 +2183,20 @@ Item {
       x: dc.tall ? sign.x + sign.width + Style.space(7) : dc.wide ? dc.width - Style.space(11) - implicitWidth : sign.x + sign.width + Style.space(6)
       y: dc.tall ? dc.height - Style.space(12) - implicitHeight : dc.wide ? (dc.headH - implicitHeight) / 2 : titleText.y + titleText.height
     }
+    LinearChip {
+      id: dayTaskChip
+      objectName: "dayTaskChip"
+      otok: view.otok
+      task: dc.counted && !(dc.big && dc.open) ? dc.dayTask : null
+      compact: !dc.tall
+      x: dc.tall ? clockText.x + clockText.implicitWidth + Style.space(10)
+        : dc.wide ? clockText.x - Style.space(6) - width
+        : clockText.x + clockText.implicitWidth + Style.space(6)
+      y: dc.wide ? (dc.headH - height) / 2 : clockText.y + (clockText.implicitHeight - height) / 2
+      onHoveredChanged: view.tipHover(dayTaskChip, dayTaskChip.tip)
+      Component.onDestruction: view.tipOff(dayTaskChip)
+      onClicked: { view.tipOff(dayTaskChip); view.openTaskDetail(dc.dayTask) }
+    }
     // A question that waits (1.80.1): an orange sign of it after the time, in place of the words "Claude is waiting for you".
     Rectangle {
       id: askMark
@@ -2118,7 +2217,7 @@ Item {
       height: Style.space(16)
       radius: height / 2
       color: Util.alpha(Commons.Color.popups.text, 0.1)
-      x: dc.tall ? dc.width - Style.space(12) - width : dc.wide ? clockText.x - Style.space(8) - width : dc.width - Style.space(11) - width
+      x: dc.tall ? dc.width - Style.space(12) - width : dc.wide ? (dayTaskChip.visible ? dayTaskChip.x : clockText.x) - Style.space(8) - width : dc.width - Style.space(11) - width
       y: dc.tall ? Style.space(11) + (Style.space(36) - height) / 2 : (dc.headH - height) / 2
       Plain { id: countLabel; anchors.centerIn: parent; font.pixelSize: Style.font.caption; color: view.soft; text: dc.steps.length }
     }
@@ -2479,6 +2578,8 @@ Item {
       height: view.prsFrozen >= 0 ? view.prsFrozen : implicitHeight
       clip: view.prsFrozen >= 0
       opacity: view.listHas ? 1 : 0
+      onImplicitHeightChanged: Qt.callLater(view.rememberHeights)
+      onVisibleChanged: Qt.callLater(view.rememberHeights)
       first: true  // what is above it (asks, film, music) ends in a rule of its own
       trim: Style.space(5)
       // The icons of the two lists (1.81.0). A click on the one that is not shown shows its list; a click on the shown one opens a capsule beside it with the
@@ -2494,6 +2595,7 @@ Item {
         property real reveal: view.listPick ? 1 : 0
         Behavior on reveal { enabled: !Style.reduceMotion; NumberAnimation { duration: Style.duration(200); easing.type: Easing.OutCubic } }
         readonly property real capX: view.linearOn ? linearTab.x + Style.space(1) : prsHead.circleX
+        readonly property real afterTabs: linearTab.x + linearTab.width + (view.linearOn ? listHead.extra * listHead.reveal : 0)
         readonly property var views: view.linearOn ? [{ name: "cards", words: "Kartice" }, { name: "board", words: "Ploča" }, { name: "rows", words: "Redci" }]
           : [{ name: "cards", words: "Kartice" }, { name: "rows", words: "Redci" }]
         readonly property string current: view.linearBoard ? "board" : view.rowsMode ? "rows" : "cards"
@@ -2591,6 +2693,94 @@ Item {
             }
           }
         }
+        Chip {
+          objectName: "searchButton"
+          visible: !view.searchOpen && !view.searching
+          x: listHead.afterTabs + Style.space(6)
+          anchors.verticalCenter: parent.verticalCenter
+          height: Style.space(26)
+          glyph: "\u{F0349}"
+          tip: "Traži"
+          tipBelow: true
+          onClicked: view.openSearch()
+        }
+        Field {
+          id: searchField
+          objectName: "searchField"
+          visible: view.searchOpen || view.searching
+          x: listHead.afterTabs + Style.space(8)
+          width: Math.min(Style.space(250), Math.max(Style.space(120), parent.width - x))
+          height: Style.space(26)
+          anchors.verticalCenter: parent.verticalCenter
+          lit: view.otok.typingKey === "search"
+          tint: Qt.color(view.linearInk.card)
+          Plain {
+            x: Style.space(9); anchors.verticalCenter: parent.verticalCenter
+            elide: Text.ElideNone; font.pixelSize: Style.space(14); color: view.soft; text: "\u{F0349}"
+            Accessible.ignored: true
+          }
+          Plain {
+            visible: searchInput.text === ""
+            anchors { left: searchInput.left; verticalCenter: parent.verticalCenter }
+            font.pixelSize: Style.font.bodySmall; color: view.otok.dim(0.4); text: "Traži\u2026"
+            Accessible.ignored: true
+          }
+          TextInput {
+            id: searchInput
+            objectName: "searchInput"
+            anchors { top: parent.top; bottom: parent.bottom; left: parent.left; leftMargin: Style.space(28); right: searchTail.left; rightMargin: Style.space(6) }
+            verticalAlignment: TextInput.AlignVCenter
+            font.family: Style.font.family
+            font.pixelSize: Style.font.bodySmall
+            color: Commons.Color.popups.text
+            selectionColor: Util.alpha(Commons.Color.accent, 0.4)
+            clip: true
+            maximumLength: 100
+            readonly property bool mine: view.otok.typingKey === "search"
+            onMineChanged: {
+              if (mine) forceActiveFocus()
+              else { focus = false; if (view.query.trim() === "") view.searchOpen = false }
+            }
+            onVisibleChanged: if (visible && mine) forceActiveFocus()
+            onTextChanged: {
+              if (view.query !== text) view.query = text
+              if (mine) view.otok.typed = text
+            }
+            Keys.onEscapePressed: view.clearSearch()
+          }
+          MouseArea {
+            anchors { top: parent.top; bottom: parent.bottom; left: parent.left; right: searchTail.left }
+            visible: !searchInput.mine
+            cursorShape: Qt.IBeamCursor
+            onClicked: view.openSearch()
+          }
+          Row {
+            id: searchTail
+            anchors { right: parent.right; rightMargin: Style.space(4); verticalCenter: parent.verticalCenter }
+            spacing: Style.space(4)
+            Plain {
+              id: searchCount
+              objectName: "searchCount"
+              visible: view.searching
+              anchors.verticalCenter: parent.verticalCenter
+              elide: Text.ElideNone
+              font.pixelSize: Style.font.caption
+              font.bold: true
+              color: view.soft
+              text: String(view.searchHits)
+            }
+            Chip {
+              objectName: "searchClear"
+              anchors.verticalCenter: parent.verticalCenter
+              height: Style.space(20)
+              border.width: 0
+              glyph: "\u{F0156}"
+              tip: "Očisti"
+              tipBelow: true
+              onClicked: view.clearSearch()
+            }
+          }
+        }
       }
       Item { width: 1; height: Style.space(5) }
       // The open PRs as cards (1.75.0): the big one and the small ones beside it, or small ones only. The area is as high as its
@@ -2638,15 +2828,16 @@ Item {
           objectName: "linearEmpty"
           shown: view.linearEmpty
           name: tipText
-          tipText: view.linearWhyText !== "" ? view.linearWhyText : view.linearAt0 > 0 ? "Nema zadataka u Linearu \u00B7 od " + Qt.formatTime(new Date(view.linearAt0), "HH:mm") : "Linear još nije pročitan"
-          words: view.linearKeyBad ? view.linearWhyText : ""
+          tipText: view.searching ? "Nema pogodaka u Linearu" : view.linearWhyText !== "" ? view.linearWhyText : view.linearAt0 > 0 ? "Nema zadataka u Linearu \u00B7 od " + Qt.formatTime(new Date(view.linearAt0), "HH:mm") : "Linear još nije pročitan"
+          words: view.searching ? "Nema pogodaka u Linearu" : view.linearKeyBad ? view.linearWhyText : ""
           logo: true
         }
         EmptyMark {
           objectName: "prsEmpty"
           shown: view.prsEmpty
-          name: "Nema otvorenih PR-ova"
-          tipText: "Nema otvorenih PR-ova"
+          name: view.searching ? "Nema pogodaka u PR-ovima" : "Nema otvorenih PR-ova"
+          tipText: view.searching ? "Nema pogodaka u PR-ovima" : "Nema otvorenih PR-ova"
+          words: view.searching ? "Nema pogodaka u PR-ovima" : ""
           glyph: "\u{F04C2}"
         }
         // Kept by its address: the card stays while its readings change, and goes only when another PR becomes the big one.
@@ -2801,7 +2992,7 @@ Item {
           model: view.jotCount > 0 ? 1 : 0
           JotRow {
             big: true
-            note: (view.otok.jots || [])[0] || null
+            note: view.jotsFiltered[0] || null
             width: view.jotCount > 1 ? Style.space(202) : jotArea.width
           }
         }
@@ -2816,7 +3007,7 @@ Item {
             fixed: Style.space(126)
             gap: Style.space(6)
             fades: false
-            model: (view.otok.jots || []).slice(1, view.notesMost)
+            model: view.jotsFiltered.slice(1, view.notesMost)
             row: JotRow { required property var modelData; note: modelData }
           }
         }
@@ -2916,6 +3107,15 @@ Item {
   property bool settled: false
   property bool prsCounted: false  // the PRs have been seen by a settled count; those that come later are counted once
   readonly property bool typingNote: otok.typingKey === "jot"
+  readonly property bool searchActive: searchOpen || searching
+  readonly property bool freezeLayout: typingNote || searchActive
+  property real prsRestH: 0
+  property real tlRestH: 0
+  function rememberHeights() {
+    if (freezeLayout) return
+    prsRestH = prsPart.visible ? prsPart.implicitHeight : 0
+    tlRestH = tlPart.visible ? tlPart.implicitHeight : 0
+  }
   readonly property bool aligned: limitsPart.visible && jotPart.visible
   // Room for the PR rows that are over: a row that lacks a few pixels is let in.
   readonly property real prSlack: Style.space(6)
@@ -2962,7 +3162,7 @@ Item {
     return same
   }
   function settle() {
-    if (settled || typingNote) return
+    if (settled || freezeLayout) return
     settled = count(false)
     if (settled) { prCap = prShown; tlCap = tlExtra }
     if (settled && listHas) prsCounted = true
@@ -2970,13 +3170,13 @@ Item {
   function settleLater() { if (!settled) Qt.callLater(settle) }
   // After it settled, a change of the top parts (the music above the PRs, an agent, the limits gone) takes rows away only
   // for lack of room (and gives them back, up to the settled count), and the gaps follow (measured by heights, not by
-  // the y of the parts, which runs through values while a row moves), unless a note is typed (then nothing moves; it is counted when he is done).
-  function trimLater() { if (settled && !typingNote) Qt.callLater(trim) }
-  function trim() { if (settled && !typingNote) count(true) }
+  // the y of the parts, which runs through values while a row moves), unless a note is typed or search is open (then nothing moves; it is counted when done).
+  function trimLater() { if (settled && !freezeLayout) Qt.callLater(trim) }
+  function trim() { if (settled && !freezeLayout) count(true) }
   Connections {
     target: view.otok
     function onOpenPrsChanged() {
-      if (view.settled && !view.prsCounted && !view.typingNote && view.listHas) view.settled = false
+      if (view.settled && !view.prsCounted && !view.freezeLayout && view.listHas) view.settled = false
       view.settleLater()
     }
   }
@@ -2985,13 +3185,13 @@ Item {
   Connections { target: people; function onImplicitHeightChanged() { view.trimLater() } }
   Connections { target: facts; function onImplicitHeightChanged() { view.trimLater() } }
   onAlignedChanged: trimLater()
-  // While a note is typed the PR part and the part of the day keep the height they had, and takes the one it should have when that is over.
+  // While a note is typed or search is active the PR part and the part of the day keep the height they had, and take the one they should have when that is over.
   property real prsFrozen: -1
   property real tlFrozen: -1  // the same for the day: a new event while typing does not move the field either
-  onTypingNoteChanged: {
-    prsFrozen = typingNote ? (prsPart.visible ? prsPart.height : 0) : -1
-    tlFrozen = typingNote ? (tlPart.visible ? tlPart.height : 0) : -1
-    if (typingNote) return
+  onFreezeLayoutChanged: {
+    prsFrozen = freezeLayout ? (prsRestH > 0 ? prsRestH : (prsPart.visible ? prsPart.height : 0)) : -1
+    tlFrozen = freezeLayout ? (tlRestH > 0 ? tlRestH : (tlPart.visible ? tlPart.height : 0)) : -1
+    if (freezeLayout) return
     if (settled && !prsCounted && listHas) settled = false  // the PRs came while typing
     settleLater()
     trimLater()  // what came while typing: the gaps follow now
@@ -3004,6 +3204,7 @@ Item {
     acts = actsNow
     lostSeen = (otok.jotLost || []).length
     Qt.callLater(measureLeft)
+    Qt.callLater(rememberHeights)
     settleLater()
   }
   readonly property real wanted: leftWidth + factsWidth
@@ -3045,6 +3246,8 @@ Item {
       height: view.tlFrozen >= 0 ? view.tlFrozen : implicitHeight
       clip: view.tlFrozen >= 0
       opacity: view.tlItems.length > 0 ? 1 : 0
+      onImplicitHeightChanged: Qt.callLater(view.rememberHeights)
+      onVisibleChanged: Qt.callLater(view.rememberHeights)
       first: !view.hasAmp
       trim: Style.space(5)
       Item {
@@ -3293,6 +3496,7 @@ Item {
   // the rows does not take it: a row built under a still mouse brings it back.
   property var tipRow: null
   property string tipText: ""
+  property real tipAnchorX: 0
   property real tipX: 0
   property real tipY: 0
   property real tipH: 0
@@ -3300,7 +3504,7 @@ Item {
   function tipOn(row, text) {
     if (!text) { tipOff(row); return }
     var p = row.mapToItem(view, 0, 0)
-    tipRow = row; tipText = text; tipX = p.x + Style.space(40); tipY = p.y; tipH = row.height
+    tipRow = row; tipText = text; tipAnchorX = p.x; tipX = p.x + Style.space(40); tipY = p.y; tipH = row.height
   }
   function tipOff(row) { if (!row || tipRow === row) { tipRow = null; tipText = "" } }
   function tipHover(row, text) { if (row.hovered) { if (!tipHold) tipOn(row, text) } else tipOff(row) }
@@ -3322,9 +3526,43 @@ Item {
     // The bubble of a card says more; that of "+N" has a line for each of those that wait.
     lines: !view.tipRow ? 4 : view.tipRow.tipLines > 0 ? view.tipRow.tipLines : view.tipRow.cardTip === true ? 6 : 4
     maxWidth: Math.min(Style.space(280), view.width - 2 * view.pad)
-    x: Math.max(view.pad, Math.min(view.tipX, view.width - view.pad - width))
-    y: view.tipRow && view.tipRow.tipInside === true ? Math.max(view.tipY + Style.space(8), view.tipY + view.tipH - height - Style.space(46))
+    x: Math.max(view.pad, Math.min(view.tipRow && view.tipRow.tipLeftOf === true ? view.tipAnchorX - width - Style.space(6) : view.tipX, view.width - view.pad - width))
+    y: view.tipRow && view.tipRow.tipLeftOf === true ? Math.max(Style.space(6), Math.min(view.tipY + (view.tipH - height) / 2, view.height - height - Style.space(6)))
+      : view.tipRow && view.tipRow.tipInside === true ? Math.max(view.tipY + Style.space(8), view.tipY + view.tipH - height - Style.space(46))
       : view.tipY - height - Style.space(3) < 0 ? view.tipY + view.tipH + Style.space(3) : view.tipY - height - Style.space(3)
+  }
+  // 1.85.0: toast shown for 2 s after copying a task's Linear branch name (never clipped by the card).
+  property string branchToastText: ""
+  property real branchToastX: 0
+  property real branchToastY: 0
+  property real branchToastH: 0
+  readonly property bool branchToastOn: branchToastText !== ""
+  property int branchToastMs: 2000
+  Timer { id: branchToastTimer; interval: view.branchToastMs; onTriggered: view.branchToastText = "" }
+  function copyTaskBranch(branch, anchor) {
+    var b = String(branch || "").trim()
+    if (!b) return
+    if (otok.copyBranch) otok.copyBranch(b)
+    var p = anchor ? anchor.mapToItem(view, 0, 0) : Qt.point(view.pad, view.pad)
+    branchToastX = p.x + (anchor ? anchor.width / 2 : 0)
+    branchToastY = p.y
+    branchToastH = anchor ? anchor.height : Style.space(30)
+    branchToastText = "Kopirano: " + b
+    tipOff(null)
+    branchToastTimer.restart()
+  }
+  Tip {
+    id: branchToast
+    objectName: "branchToast"
+    delay: 0
+    open: view.branchToastOn
+    text: view.branchToastText
+    maxWidth: Math.min(Style.space(420), view.width - 2 * view.pad)
+    x: Math.max(view.pad, Math.min(view.branchToastX - width / 2, view.width - view.pad - width))
+    y: {
+      var below = view.branchToastY + view.branchToastH + Style.space(6)
+      return below + height <= view.height - Style.space(6) ? below : Math.max(Style.space(6), view.branchToastY - height - Style.space(6))
+    }
   }
 
   // The job that is open in "Danas gotovo" (by id, so a new reading does not close it); at most one.

@@ -109,10 +109,13 @@ ClippingRectangle {
   readonly property var d: fresh || held
   // What stands in the second line: the result, else that tests run, else the helpers, else what the agent said.
   readonly property string datumText: ended ? d.datum : resOn ? String(res.text || "") : testRun ? "testovi" : agents ? D.agentsWords(agents) || d.datum : d.datum
+  readonly property var taskBadge: card.act.kind === "agent" && !card.ended && card.job && card.view && card.view.taskForJob ? card.view.taskForJob(card.job) : null
   // The bubble is the overview's own (a card clips what is in it): the name of the button while the mouse is on it, else
   // what the card says.
-  readonly property string endTip: stopKey.hovered ? stopKey.tip : dropKey.hovered ? dropKey.tip : ""
-  readonly property string tipText: endTip || d.tip
+  readonly property string endTip: stopKey.hovered ? stopKey.tip : dropKey.hovered ? dropKey.tip : agentTaskChip.hovered ? agentTaskChip.tip : ""
+  readonly property string cardTipText: act.kind === "agent" && name.truncated && d.title !== "" && String(d.tip || "").indexOf(d.title) < 0
+    ? d.title + (d.tip ? "\n" + d.tip : "") : d.tip
+  readonly property string tipText: endTip || cardTipText
   readonly property bool hovered: aim.hovered
   readonly property bool cardTip: true  // its bubble may have 6 lines (the others 4)
 
@@ -202,10 +205,20 @@ ClippingRectangle {
     }
   }
   Column {
+    id: textCol
     anchors { left: icon.right; leftMargin: Style.space(12); right: card.twoRows ? dashes.left : ends.left; rightMargin: Style.space(12); verticalCenter: upper.verticalCenter }
     spacing: Style.space(1)
     // A long name goes into a second line (the artist is then in the bubble); an agent's stays one line.
-    Plain { id: name; objectName: "cardTitle"; width: parent.width; font.pixelSize: Style.font.body; font.bold: true; text: card.d.title; wrapMode: card.act.kind === "agent" ? Text.NoWrap : Text.Wrap; maximumLineCount: card.act.kind === "agent" ? 1 : 2 }
+    Plain {
+      id: name
+      objectName: "cardTitle"
+      width: agentTaskChip.visible ? Math.min(implicitWidth, Math.max(0, parent.width - agentTaskChip.width - Style.space(10))) : parent.width
+      font.pixelSize: Style.font.body
+      font.bold: true
+      text: card.d.title
+      wrapMode: card.act.kind === "agent" ? Text.NoWrap : Text.Wrap
+      maximumLineCount: card.act.kind === "agent" ? 1 : 2
+    }
     Row {
       width: parent.width
       spacing: Style.space(6)
@@ -220,6 +233,15 @@ ClippingRectangle {
       }
       Plain { objectName: "cardDatum"; visible: text !== "" && name.lineCount < 2; width: parent.width - (flask.visible ? flask.width + parent.spacing : 0); font.pixelSize: Style.font.bodySmall; color: card.otok.dim(0.85); text: card.datumText }
     }
+  }
+  LinearChip {
+    id: agentTaskChip
+    objectName: "agentTaskChip"
+    otok: card.otok
+    task: card.taskBadge
+    x: textCol.x + name.width + Style.space(10)
+    y: textCol.y + name.y + (name.height - height) / 2
+    onClicked: { card.view.tipOff(card); card.view.openTaskDetail(card.taskBadge) }
   }
   Wave {
     id: dashes

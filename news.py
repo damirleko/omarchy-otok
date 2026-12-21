@@ -589,7 +589,7 @@ LINEAR_KINDS = ("linearnew", "linearcomment")  # what a Linear card says: a new 
 LINEAR_DETAILS, LINEAR_DETAIL_WAIT, LINEAR_RETRY, LINEAR_KEEP, LINEAR_FLOOD = 4, 20, 60, 500, 50  # tasks asked about at once; s to wait for one; s before a task that failed is asked again; event ids remembered; events told at once
 TRAIL_LINEAR_MAX = 10  # rows of the trail that are Linear's: they never push a pull request out of the twenty of TRAIL_MAX, nor the other way round
 LINEAR_LIST = """query($n:Int!){issues(first:$n,orderBy:updatedAt,filter:{assignee:{isMe:{eq:true}},state:{type:{nin:["completed","canceled","duplicate"]}}}){
-nodes{identifier title url priority updatedAt state{id name type} team{id key} assignee{id}}}}"""
+nodes{identifier title url branchName priority updatedAt state{id name type} team{id key} assignee{id}}}}"""
 # Otok 1.82.0: the states of the teams, a task as it is now (before and after a write), and the only thing ever written: the state or the priority of a task.
 LINEAR_STATES = """query{teams(first:50){nodes{id states(first:100){nodes{id name type color position} pageInfo{hasNextPage}}} pageInfo{hasNextPage}}}"""
 LINEAR_NOW = """query($id:String!){viewer{id} issue(id:$id){id identifier priority state{id name type} team{id} assignee{id}}}"""
@@ -757,6 +757,16 @@ def linear_url(u, ident):
     return str(u) if m and m.group(2).lower() == ident.lower() else ""
 
 
+def linear_branch(v):
+    """A git branch name of a task, or "" when missing or unsafe (spaces, control chars, leading dash, '..' or git ref metachars)."""
+    if not isinstance(v, str):
+        return ""
+    b = v.strip()
+    if not b or len(b) > HEAD_MAX or b.startswith("-") or ".." in b or re.search(r"[\x00-\x20\x7f~^:?*\[\\]", b):
+        return ""
+    return b
+
+
 def title_text(v, n=160):
     """A title of Linear (also the name of a state and a team): control, invisible and direction-turning characters gone, runs of blanks one, cut to n.
     Markdown stays as it is. A zero width joiner stays between two emoji, so that a compound one (a person at a computer) is not broken."""
@@ -813,6 +823,7 @@ def parse_linear(d):
             pr = i.get("priority")
             seen.add(ident)
             out.append({"id": ident, "number": int(ident.rsplit("-", 1)[1]), "title": title_text(i.get("title")), "url": linear_url(i.get("url"), ident),
+                        "branchName": linear_branch(i.get("branchName")),
                         "team": title_text(team.get("key") or ident.rsplit("-", 1)[0], 10), "teamId": linear_ref(team.get("id")), "state": clip(state.get("type"), 20).lower(),
                         "stateId": linear_ref(state.get("id")), "stateName": title_text(state.get("name"), 40), "priority": pr if isinstance(pr, int) and not isinstance(pr, bool) and 0 <= pr <= 4 else 0,
                         "updated": epoch(i.get("updatedAt")), "assignee": linear_ref((i.get("assignee") or {}).get("id") if isinstance(i.get("assignee"), dict) else None)})
