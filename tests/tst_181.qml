@@ -526,5 +526,19 @@ Item {
         svc.destroy()
       })
     }
+    function test_32_the_board_is_kept_for_linear_only() {
+      var svc = loadRealService(), f = prefsOf(svc)
+      f._content = '{"linearView":"board","prsView":"board"}'; f.loaded()
+      compare(svc.linearView, "board"); compare(svc.prsView, "cards", "PR-ovi nemaju ploču")
+      compare(svc.setView("prs", "board"), "cards")
+      compare(svc.setView("linear", "rows"), "rows")
+      compare(svc.setView("linear", "board"), "board")
+      compare(JSON.parse(f.text()).linearView, "board")
+      svc.destroy()
+      var two = loadRealService(), g = prefsOf(two)
+      g._content = '{"prsView":"board"}'; g.loaded()
+      compare(two.linearView, "cards", "stari zajednički izbor nikad nije ploča")
+      two.destroy()
+    }
   }
 }

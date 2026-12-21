@@ -192,8 +192,8 @@ Item {
     }
     return limitsMode
   }
-  // The upper lists of the overview: "cards" is the big card with small ones, "rows" is one line for each (since 1.81.0: "Redci"). The pull requests, Linear's
-  // tasks and the day each have their own choice; anything else that is read is "cards". A click before prefs.json is read waits (`savePending`), so the file
+  // The upper lists of the overview: "cards" is the big card with small ones, "rows" is one line for each (since 1.81.0: "Redci"), "board" a column for each
+  // state (1.84.0: "Ploča", Linear's tasks only). The pull requests, Linear's tasks and the day each have their own choice; anything else that is read is "cards". A click before prefs.json is read waits (`savePending`), so the file
   // is never written with the defaults over what was saved.
   property string prsView: "cards"
   property string linearView: "cards"
@@ -213,10 +213,10 @@ Item {
   }
   property bool todayViewTouched: false
   property bool savePending: false
-  function viewName(v) { return v === "rows" ? "rows" : "cards" }
+  function viewName(v, linear) { return v === "rows" ? "rows" : linear === true && v === "board" ? "board" : "cards" }
   // Otok 1.81.0: the view of one list, chosen in the icon of the list ("prs" or "linear"); the other list keeps its own.
   function setView(list, name) {
-    var v = viewName(name)
+    var v = viewName(name, list === "linear")
     if (list === "linear") { linearViewTouched = true; linearView = v }
     else { prsViewTouched = true; prsView = v }
     savePrefs()
@@ -254,7 +254,7 @@ Item {
         }
         if (d && !root.prsViewTouched) root.prsView = root.viewName(d.prsView)
         // Linear's list had no choice of its own before 1.81.0: it shared the one of the PRs, which stays its starting point.
-        if (d && !root.linearViewTouched) root.linearView = root.viewName(d.linearView !== undefined ? d.linearView : d.prsView)
+        if (d && !root.linearViewTouched) root.linearView = root.viewName(d.linearView !== undefined ? d.linearView : d.prsView, d.linearView !== undefined)
         if (d && !root.todayViewTouched) root.todayView = root.viewName(d.todayView)
         if (d && !root.listKindTouched) root.listKind = d.listKind === "linear" ? "linear" : "prs"
       } catch (e) {}
@@ -601,6 +601,7 @@ Item {
   // Nothing is ever sent twice by itself.
   property var linearStates: ({})  // { team id: [{ id, name, type, color }] }, as news.py reads them (empty until it has)
   property var linearOps: []  // what news.py answered: [{ op, id, field, to, seen, result, at }]
+  property bool linearDragging: false  // 1.84.0: a task is in the hand on the board, so the overview stays even when the mouse leaves it
   property var linearPend: ({})  // "H-101|state" -> { op, id, field, to, seen, phase: "wait" | "ok" | "fail", since, until, undoable, note }
   property int linearOpN: 0
   readonly property int linearUndoMs: 6000
@@ -1102,6 +1103,7 @@ Item {
     noteOn = shown && isNoteKind(shown.k) ? shown.jobs[0] : null  // not isNote: its binding may lag here
     if (left && !(noteOn && noteOn.key === left.key)) { if (noteStays(left)) noteBack(left); else quietLet(left.notes) }  // a summary lets go of all it counted
     if (!shown || shown.k !== "all") linearDetailId = ""  // a task's details are of the overview that is open (1.83.0)
+    if (!shown || shown.k !== "all") linearDragging = false  // the board went with it (1.84.0)
     if (shown) { filmBack(); dropAbort(); useBack(); if (!looking) { live = false; calm.stop() }; return }
     musicHeld = false
     olderOpen = false  // a closed card or overview opens again with the group shut
@@ -1930,7 +1932,7 @@ Item {
   property bool onMini: false
   property bool looking: false
   property var lookJob: null
-  readonly property bool held: hovered || onMini
+  readonly property bool held: hovered || onMini || linearDragging
   function look(line, screenName) {
     if (!line || !line.job || covered || calendar || typingKey !== "") return
     var job = line.job, there = onScreen(screenName)
