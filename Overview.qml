@@ -103,7 +103,7 @@ Item {
   // there when it opens. fxUrl is the card it is for; with Style.reduceMotion nothing moves, the new state is simply there.
   property bool warm: false
   Timer { id: warming; interval: 700; onTriggered: view.warm = true }
-  onLiveChanged: { listPick = false; limitsPick = false; pickKey = ""; warm = false; if (live) warming.restart(); else { warming.stop(); clearSearch(); branchToastTimer.stop(); branchToastText = "" } }
+  onLiveChanged: { listPick = false; limitsPick = false; jotPick = false; pickKey = ""; warm = false; if (live) warming.restart(); else { warming.stop(); clearSearch(); branchToastTimer.stop(); branchToastText = "" } }
   property string fxUrl: ""
   property real fxHot: 0  // the card turns red, then calms (0 to 1 and back)
   property real fxShake: 1  // the triangle shakes while this goes 0 to 1
@@ -150,6 +150,7 @@ Item {
   }
   function openSearch() {
     listPick = false
+    jotPick = false
     searchOpen = true
     if (detailOn && otok.linearDetailClose) otok.linearDetailClose()
     if (otok.startSearch) otok.startSearch()
@@ -300,8 +301,52 @@ Item {
   // Never two capsules open, and none of the limits once their part is gone.
   readonly property bool hasLimits: otok.limits.length > 0
   onHasLimitsChanged: if (!hasLimits) limitsPick = false
-  onListPickChanged: if (listPick) limitsPick = false
-  onLimitsPickChanged: if (limitsPick) listPick = false
+  onListPickChanged: if (listPick) { limitsPick = false; jotPick = false }
+  onLimitsPickChanged: if (limitsPick) { listPick = false; jotPick = false }
+  // Otok 1.87.0: what the place of the quick notes shows, chosen in its pen with the same capsule (Bilješke stay the default).
+  // "none" hides the place: the list beside it takes the room, and a small pen in the row of its icons opens the same menu.
+  readonly property var jotViews: [{ name: "notes", words: "Bilješke", glyph: "\u{F03EB}" }, { name: "shots", words: "Slike zaslona", glyph: "\u{F02E9}" },
+    { name: "clips", words: "Međuspremnik", glyph: "\u{F014E}" }, { name: "timer", words: "Štoperica", glyph: "\u{F051B}" }, { name: "none", words: "Ništa", glyph: "\u{F0209}" }]
+  readonly property string jotView: jotViews.some(function(v) { return v.name === otok.jotView }) ? otok.jotView : "notes"
+  readonly property var jotNow: jotViews.find(function(v) { return v.name === jotView })
+  readonly property bool jotGone: jotView === "none"
+  readonly property real jotExtra: Style.space(8 + 28 * jotViews.length + 1)  // what the capsule has beside the pen: the five
+  property bool jotPick: false
+  onJotPickChanged: if (jotPick) { listPick = false; limitsPick = false }
+  readonly property var jotShots: jotView === "shots" ? (otok.shots || []).slice(0, 5) : []
+  readonly property var jotClips: jotView === "clips" ? (otok.clips || []).slice(0, 5) : []
+  property string jotWas: "notes"
+  // The menu moves with the place (into the row of the list and back): there it closes; between the other views it stays, as the one of the limits.
+  onJotViewChanged: {
+    if (jotView === "none" || jotWas === "none") jotPick = false  // not jotGone: it may not be read again yet
+    // A field that goes with the view gives its keys back, else the hidden field would keep them and the layout frozen.
+    if ((otok.typingKey === "jot" && jotView !== "notes") || (otok.typingKey === "timer" && jotView !== "timer")) otok.stopTyping()
+    jotWas = jotView
+    settled = false
+    settleLater()
+  }
+  // The minutes of the timer, "25" or "1,5"; false for anything else (nothing starts).
+  function startTimerFrom(text) {
+    var t = String(text || "").trim().replace(",", ".")
+    if (!/^\d+(\.\d+)?$/.test(t)) return false
+    var m = Number(t)
+    if (!(m > 0) || m > 999) return false
+    return otok.startTimer(m) !== false
+  }
+  // What is left of the timer, read once a second while it can be seen.
+  property double timerNow: Date.now()
+  Timer { interval: 1000; repeat: true; running: view.otok.timerOn === true && !view.otok.timerPaused; triggeredOnStart: true; onTriggered: view.timerNow = Date.now() }
+  readonly property double timerLeftMs: !otok.timerOn ? 0 : otok.timerPaused ? otok.timerLeft : Math.max(0, otok.timerEnd - timerNow)
+  function clock(ms) {
+    var sec = Math.ceil(ms / 1000), h = Math.floor(sec / 3600), m = Math.floor(sec % 3600 / 60), x = sec % 60
+    function two(n) { return (n < 10 ? "0" : "") + n }
+    return (h > 0 ? h + ":" + two(m) : String(m)) + ":" + two(x)
+  }
+  // How long ago something was copied: "sad", "8m", "1h", "2d".
+  function ago(at) {
+    var m = Math.floor(Math.max(0, (otok.now || Date.now()) - at) / 60000)
+    return m < 1 ? "sad" : m < 60 ? m + "m" : m < 1440 ? Math.floor(m / 60) + "h" : Math.floor(m / 1440) + "d"
+  }
   // The cards (1.73.0): the active Claude is the big one, every other account and group of limits a small one. The small cards past
   // the room of the area (3 beside the big one, 6 in two columns without it) wait behind the open row, as bars.
   readonly property var noGroup: ({ name: "", info: "", limits: [] })
@@ -578,8 +623,9 @@ Item {
   // One view in a capsule: its shape in a circle, its name in the bubble.
   component ViewPick: Item {
     id: pick
-    property string name  // "cards", "board", "rows" or "rings"
+    property string name  // "cards", "board", "rows" or "rings"; or a sign of its own (`glyph`, 1.87.0)
     property string words
+    property string glyph: ""
     property bool current: false
     property bool open: false  // the capsule is open: the place takes clicks
     readonly property color shapeInk: Util.alpha(Commons.Color.popups.text, current || pickMouse.containsMouse ? 0.95 : 0.55)
@@ -619,6 +665,14 @@ Item {
           color: pick.shapeInk
         }
       }
+    }
+    Plain {  // a sign (1.87.0: the menu of the pen)
+      visible: pick.glyph !== ""
+      anchors.centerIn: parent
+      elide: Text.ElideNone
+      font.pixelSize: Style.space(15)
+      color: pick.shapeInk
+      text: pick.glyph
     }
     Rectangle {  // rings (1.86.0)
       visible: pick.name === "rings"
@@ -694,6 +748,156 @@ Item {
       text: tab.tipText
     }
   }
+  // The views of a capsule in their places beside its icon, whose circle starts at `from`; `prefix` begins their object names.
+  component ViewPicks: Repeater {
+    id: picks
+    property string prefix
+    property real from: 0
+    property real reveal: 0
+    property string current
+    property bool open: false
+    signal chosen(string name)
+    ViewPick {
+      required property var modelData
+      required property int index
+      objectName: picks.prefix + name.charAt(0).toUpperCase() + name.slice(1)
+      name: modelData.name
+      words: modelData.words
+      glyph: modelData.glyph || ""
+      current: picks.current === name
+      open: picks.open
+      x: picks.from + Style.space(26) + Style.space(8 + 28 * index) * picks.reveal
+      visible: picks.reveal > 0
+      opacity: picks.reveal
+      onChosen: picks.chosen(name)
+    }
+  }
+  // The menu of the pen (1.87.0): the capsule with the five things the place of the quick notes can show, as the views of the
+  // limits; the one that is on is lit, the name is in the bubble, a click changes it at once. `prefix` names the copy: "jot" beside the
+  // pen of the place, "jotBack" in the row of the list while the place is gone.
+  component JotMenu: Item {
+    id: menu
+    property real reveal: 0
+    property string prefix: "jot"
+    width: Style.space(26); height: Style.space(26)
+    Capsule { objectName: menu.prefix + "Capsule"; reveal: menu.reveal; extra: view.jotExtra }
+    ViewPicks {
+      model: view.jotViews
+      prefix: menu.prefix + "View"
+      reveal: menu.reveal
+      current: view.jotView
+      open: view.jotPick && menu.reveal > 0
+      onChosen: function(name) { view.otok.setView("jot", name) }
+    }
+  }
+  // One screenshot (1.87.0): the picture cut to its card; a click copies it, a right click opens it. Its time is in the bubble.
+  component ShotCard: Item {
+    id: sc
+    objectName: "shotCard"
+    property var shot: null
+    property bool big: false
+    property bool copied: false
+    z: shotMouse.containsMouse ? 20 : 0
+    readonly property real corner: Style.space(big ? 16 : 12)
+    readonly property string at: shot && shot.at ? Qt.formatTime(new Date(shot.at), "HH:mm") : ""
+    readonly property string path: shot ? String(shot.path) : ""
+    Accessible.role: Accessible.Button
+    Accessible.name: "Slika zaslona " + at
+    ClippingRectangle {
+      anchors.fill: parent
+      radius: sc.corner
+      color: Util.alpha(Commons.Color.popups.text, 0.06)
+      Image {
+        objectName: "shotImage"
+        anchors.fill: parent
+        source: sc.path !== "" ? "file://" + sc.path : ""
+        fillMode: Image.PreserveAspectCrop
+        asynchronous: true
+        cache: false
+        sourceSize.width: Math.ceil(sc.width * 2)
+      }
+    }
+    Rectangle {
+      anchors.fill: parent
+      radius: sc.corner
+      color: "transparent"
+      border.width: shotMouse.containsMouse ? 2 : 1
+      border.color: shotMouse.containsMouse ? Commons.Color.accent : Util.alpha(Commons.Color.popups.text, 0.14)
+    }
+    MouseArea {
+      id: shotMouse
+      anchors.fill: parent
+      hoverEnabled: true
+      acceptedButtons: Qt.LeftButton | Qt.RightButton
+      cursorShape: Qt.PointingHandCursor
+      onContainsMouseChanged: if (!containsMouse) sc.copied = false
+      onClicked: function(mouse) {
+        if (mouse.button === Qt.RightButton) view.otok.openShot(sc.path)
+        else { view.otok.copyShot(sc.path); sc.copied = true }
+      }
+    }
+    Tip {
+      open: shotMouse.containsMouse
+      anchors { horizontalCenter: parent.horizontalCenter; bottom: parent.bottom; bottomMargin: Style.space(6) }
+      text: sc.copied ? "Kopirano" : (sc.at !== "" ? sc.at + " \u00B7 " : "") + "klik kopira"
+    }
+  }
+  // One copied text (1.87.0): one line, cut at the end, how long ago on the right; a click copies it again (the whole text).
+  component ClipRow: Item {
+    id: cr
+    objectName: "clipRow"
+    property var entry: null  // not `clip`: that is Item's own
+    property bool copied: false
+    width: parent ? parent.width : 0
+    height: Style.space(22)
+    Accessible.role: Accessible.Button
+    Accessible.name: "Kopiraj ponovno"
+    Rectangle {
+      objectName: "clipTile"
+      anchors.fill: parent
+      radius: Style.space(6)  // a row as the rows of PRs and tasks, not a pill
+      color: Util.alpha(Commons.Color.popups.text, clipMouse.containsMouse ? 0.12 : 0.06)
+      border.width: 1
+      border.color: Util.alpha(Commons.Color.popups.text, clipMouse.containsMouse ? 0.3 : 0.12)
+    }
+    Plain {
+      objectName: "clipText"
+      x: Style.space(12)
+      anchors.verticalCenter: parent.verticalCenter
+      width: parent.width - x - Style.space(48)
+      font.pixelSize: Style.font.bodySmall
+      wrapMode: Text.NoWrap
+      maximumLineCount: 1
+      elide: Text.ElideRight
+      text: cr.entry ? String(cr.entry.text).replace(/\s+/g, " ").trim().slice(0, 300) : ""  // the row shows the start only
+    }
+    Small {
+      objectName: "clipTime"
+      anchors { right: parent.right; rightMargin: Style.space(12); verticalCenter: parent.verticalCenter }
+      visible: !clipMouse.containsMouse
+      elide: Text.ElideNone
+      color: view.soft
+      text: cr.entry ? view.ago(cr.entry.at) : ""
+    }
+    Plain {
+      anchors { right: parent.right; rightMargin: Style.space(11); verticalCenter: parent.verticalCenter }
+      visible: clipMouse.containsMouse
+      elide: Text.ElideNone
+      font.pixelSize: Style.font.body
+      color: cr.copied ? view.signInk.done : Commons.Color.accent
+      text: cr.copied ? "\u{F012C}" : "\u{F018F}"
+    }
+    MouseArea {
+      id: clipMouse
+      anchors.fill: parent
+      hoverEnabled: true
+      cursorShape: Qt.PointingHandCursor
+      onContainsMouseChanged: if (!containsMouse) cr.copied = false
+      onClicked: { if (cr.entry) view.otok.copyClip(cr.entry.text); cr.copied = true }
+    }
+  }
+  // What an empty area of the quick notes' place says (1.87.0).
+  component Hint: Small { anchors.centerIn: parent; color: view.soft }
   // A part of the right column, with a line over it unless it is the first.
   component Part: Item {
     property bool first: false
@@ -2686,7 +2890,11 @@ Item {
         property real reveal: view.listPick ? 1 : 0
         Behavior on reveal { enabled: !Style.reduceMotion; NumberAnimation { duration: Style.duration(200); easing.type: Easing.OutCubic } }
         readonly property real capX: view.linearOn ? linearTab.x + Style.space(1) : prsHead.circleX
-        readonly property real afterTabs: linearTab.x + linearTab.width + (view.linearOn ? listHead.extra * listHead.reveal : 0)
+        readonly property real tabsEnd: linearTab.x + linearTab.width + (view.linearOn ? listHead.extra * listHead.reveal : 0)
+        // 1.87.0: while the place of the quick notes is gone, a small pen after the icons opens its menu here; the search gives way.
+        property real jotReveal: view.jotPick && view.jotGone ? 1 : 0
+        Behavior on jotReveal { enabled: !Style.reduceMotion; NumberAnimation { duration: Style.duration(200); easing.type: Easing.OutCubic } }
+        readonly property real afterTabs: tabsEnd + (view.jotGone ? Style.space(30) + view.jotExtra * jotReveal : 0)
         readonly property var views: view.linearOn ? [{ name: "cards", words: "Kartice" }, { name: "board", words: "Ploča" }, { name: "rows", words: "Redci" }]
           : [{ name: "cards", words: "Kartice" }, { name: "rows", words: "Redci" }]
         readonly property string current: view.linearBoard ? "board" : view.rowsMode ? "rows" : "cards"
@@ -2712,21 +2920,28 @@ Item {
           tipText: view.linearWhyText !== "" ? view.linearWhyText : "Linear \u00B7 " + view.linearAtText() + (view.linearOn ? " \u00B7 klik bira prikaz" : "")
           onClicked: view.linearOn ? view.listPick = !view.listPick : view.otok.setList("linear")
         }
-        Repeater {
+        ViewPicks {
           model: listHead.views
-          ViewPick {
-            required property var modelData
-            required property int index
-            objectName: "view" + name.charAt(0).toUpperCase() + name.slice(1)
-            name: modelData.name
-            words: modelData.words
-            current: listHead.current === name
-            open: view.listPick
-            x: listHead.capX + Style.space(26) + Style.space(8 + 28 * index) * listHead.reveal
-            visible: listHead.reveal > 0
-            opacity: listHead.reveal
-            onChosen: view.otok.setView(view.linearOn ? "linear" : "prs", name)
-          }
+          prefix: "view"
+          from: listHead.capX
+          reveal: listHead.reveal
+          current: listHead.current
+          open: view.listPick
+          onChosen: function(name) { view.otok.setView(view.linearOn ? "linear" : "prs", name) }
+        }
+        JotMenu { x: jotBack.x - Style.space(1); prefix: "jotBack"; reveal: listHead.jotReveal }
+        Chip {
+          id: jotBack
+          objectName: "jotBack"
+          visible: view.jotGone
+          x: listHead.tabsEnd + Style.space(5)
+          anchors.verticalCenter: parent.verticalCenter
+          height: Style.space(26)  // as the search beside it
+          glyph: "\u{F03EB}"
+          ink: view.signInk.jot
+          tip: view.jotPick ? "" : "Zapiši \u00B7 klik bira prikaz"
+          tipBelow: true
+          onClicked: view.jotPick = !view.jotPick
         }
         Chip {
           objectName: "searchButton"
@@ -2964,15 +3179,32 @@ Item {
       id: jotPart
       first: !prsPart.visible
       objectName: "jotPart"
+      // 1.87.0: gone with "Ništa", unless there is no list beside it (then its pen stays, else there would be no way back).
+      visible: !view.jotGone || !prsPart.visible
       // The pen and the field in one row of 26; the notes are cards in an area as high as the limits, whatever their number.
+      // A click on the pen opens the capsule of what the place shows (1.87.0); the field gives way to it.
       Item {
+        id: jotHead
         width: parent.width
         height: Style.space(26)
-        Head { width: Style.space(24); sign: "\u{F03EB}"; tint: view.signInk.jot; text: "Zapiši" }
+        z: view.jotPick ? 20 : 0  // the bubbles lie over the cards
+        property real reveal: view.jotPick && !view.jotGone ? 1 : 0
+        Behavior on reveal { enabled: !Style.reduceMotion; NumberAnimation { duration: Style.duration(200); easing.type: Easing.OutCubic } }
+        readonly property real fieldX: Style.space(28) + view.jotExtra * reveal
+        JotMenu { x: jotSign.circleX; reveal: view.jotGone ? (view.jotPick && !prsPart.visible ? 1 : 0) : jotHead.reveal }
+        Head {
+          id: jotSign
+          width: Style.space(28)
+          sign: view.jotNow.glyph; tint: view.signInk.jot; text: view.jotView === "notes" ? "Zapiši" : view.jotNow.words
+          tipWords: (view.jotView === "notes" ? "Zapiši" : view.jotNow.words) + " \u00B7 klik bira prikaz"
+          button: true; buttonName: "jotHeadButton"
+          onClicked: view.jotPick = !view.jotPick
+        }
         Field {
           id: jotField
           objectName: "jotField"
-          x: Style.space(28)
+          visible: view.jotView === "notes"
+          x: jotHead.fieldX
           width: parent.width - x
           height: Style.space(26)
           lit: view.otok.typingKey === "jot"
@@ -3014,17 +3246,62 @@ Item {
           onHoveredChanged: view.tipHover(jotField, "Ideja ili zadatak, Enter sprema")
           MouseArea { anchors.fill: parent; visible: !jotInput.mine; cursorShape: Qt.IBeamCursor; onClicked: view.otok.startJot() }
         }
+        // The minutes of the timer (1.87.0): "25" and Enter starts it; the field is empty again for the next one.
+        Field {
+          id: timerField
+          objectName: "timerField"
+          visible: view.jotView === "timer"
+          x: jotHead.fieldX
+          width: parent.width - x
+          height: Style.space(26)
+          lit: view.otok.typingKey === "timer"
+          TextInput {
+            id: timerInput
+            objectName: "timerInput"
+            anchors { fill: parent; leftMargin: Style.space(12); rightMargin: Style.space(32) }
+            verticalAlignment: TextInput.AlignVCenter
+            font.family: Style.font.family
+            font.pixelSize: Style.font.bodySmall
+            color: Commons.Color.popups.text
+            selectionColor: Util.alpha(Commons.Color.accent, 0.4)
+            clip: true
+            maximumLength: 6
+            readonly property bool mine: view.otok.typingKey === "timer"
+            onMineChanged: if (mine) forceActiveFocus(); else { focus = false; text = "" }
+            onTextChanged: if (mine) view.otok.typed = text
+            function go() { if (view.startTimerFrom(text)) text = "" }
+            Keys.onReturnPressed: go()
+            Keys.onEnterPressed: go()
+            Keys.onEscapePressed: view.otok.leaveField(text)
+          }
+          Plain {
+            visible: timerInput.text === ""
+            anchors { left: timerInput.left; verticalCenter: parent.verticalCenter }
+            font.pixelSize: Style.font.bodySmall; color: view.otok.dim(0.4); text: "Minute"
+            Accessible.ignored: true
+          }
+          Plain {
+            anchors { right: parent.right; rightMargin: Style.space(12); verticalCenter: parent.verticalCenter }
+            elide: Text.ElideNone
+            font.pixelSize: Style.font.body
+            color: view.soft
+            text: "\u21B5"
+          }
+          MouseArea { anchors.fill: parent; visible: !timerInput.mine; cursorShape: Qt.IBeamCursor; onClicked: view.otok.startTimerField() }
+        }
       }
-      Item { width: 1; height: Style.space(4) }
+      Item { width: 1; height: Style.space(4); visible: !view.jotGone }
       // The area of the notes is as high as the limits: the newest note is the big card (the whole width when it is alone), the
-      // others are small cards beside it; the fourth of them comes with the wheel, the big one stays.
+      // others are small cards beside it; the fourth of them comes with the wheel, the big one stays. The screenshots, the clipboard
+      // and the timer (1.87.0) have the same area.
       Item {
         id: jotArea
         objectName: "jotArea"
         width: parent.width
         height: Style.space(126)
+        visible: !view.jotGone
         Repeater {
-          model: view.jotCount > 0 ? 1 : 0
+          model: view.jotView === "notes" && view.jotCount > 0 ? 1 : 0
           JotRow {
             big: true
             note: view.jotsFiltered[0] || null
@@ -3035,7 +3312,7 @@ Item {
           x: Style.space(210)
           width: parent.width - x
           height: Style.space(126)
-          visible: view.jotCount > 1
+          visible: view.jotView === "notes" && view.jotCount > 1
           ScrollList {
             id: jotList
             objectName: "jotList"
@@ -3045,6 +3322,116 @@ Item {
             model: view.jotsFiltered.slice(1, view.notesMost)
             row: JotRow { required property var modelData; note: modelData }
           }
+        }
+        // The screenshots (1.87.0): the newest big, as the newest note, the next four small in two columns beside it.
+        Repeater {
+          model: view.jotShots
+          ShotCard {
+            required property var modelData
+            required property int index
+            readonly property real colW: (jotArea.width - Style.space(210) - Style.space(6)) / 2
+            shot: modelData
+            big: index === 0
+            x: big ? 0 : Style.space(210) + ((index - 1) % 2) * (colW + Style.space(6))
+            y: big ? 0 : Math.floor((index - 1) / 2) * Style.space(66)
+            width: big ? (view.jotShots.length > 1 ? Style.space(202) : jotArea.width) : colW
+            height: Style.space(big ? 126 : 60)
+          }
+        }
+        Hint {
+          objectName: "shotsEmpty"
+          visible: view.jotView === "shots" && view.jotShots.length === 0
+          text: "Još nema slika zaslona"
+        }
+        // The clipboard (1.87.0): the last five texts, the newest on top.
+        Column {
+          visible: view.jotView === "clips"
+          width: parent.width
+          spacing: Style.space(4)
+          Repeater {
+            model: view.jotClips
+            ClipRow { required property var modelData; entry: modelData }
+          }
+        }
+        Hint {
+          objectName: "clipEmpty"
+          visible: view.jotView === "clips" && view.jotClips.length === 0
+          text: "Kopiraj tekst i bit će ovdje"
+        }
+        // The timer (1.87.0): the ring of what is left, the time left big, when it ends under it, pause and close on the right.
+        Rectangle {
+          id: timerCard
+          objectName: "timerCard"
+          visible: view.jotView === "timer" && view.otok.timerOn === true
+          anchors.fill: parent
+          radius: Style.space(16)
+          color: Util.alpha(Commons.Color.accent, 0.1)
+          border { width: 1; color: Util.alpha(Commons.Color.accent, 0.4) }
+          Gauge {
+            id: timerRing
+            objectName: "timerRing"
+            x: Style.space(16)
+            anchors.verticalCenter: parent.verticalCenter
+            width: Style.space(84); height: width  // 16 from the edge, as the close button on the right
+            line: Style.space(7)
+            tint: Commons.Color.accent
+            pct: view.otok.timerTotal > 0 ? 100 * view.timerLeftMs / view.otok.timerTotal : 0
+          }
+          Plain {
+            objectName: "timerTotal"
+            anchors.centerIn: timerRing
+            elide: Text.ElideNone
+            font.pixelSize: Style.font.bodySmall
+            font.bold: true
+            color: view.soft
+            text: view.otok.timerWords(view.otok.timerTotal).replace(" min", "m")
+          }
+          Column {
+            anchors { left: timerRing.right; leftMargin: Style.space(18); verticalCenter: parent.verticalCenter }
+            spacing: Style.space(2)
+            Plain {
+              objectName: "timerLeft"
+              elide: Text.ElideNone
+              font.pixelSize: Style.space(34)
+              font.bold: true
+              color: Commons.Color.popups.text
+              text: view.clock(view.timerLeftMs)
+            }
+            Row {
+              spacing: Style.space(4)
+              Small { elide: Text.ElideNone; color: view.soft; text: view.otok.timerPaused ? "\u{F03E4}" : "\u{F0150}"; Accessible.ignored: true }
+              Small {
+                objectName: "timerEnd"
+                elide: Text.ElideNone
+                color: view.soft
+                text: view.otok.timerPaused ? "pauza" : "kraj " + Qt.formatTime(new Date(view.otok.timerEnd), "HH:mm")
+              }
+            }
+          }
+          Row {
+            anchors { right: parent.right; rightMargin: Style.space(16); verticalCenter: parent.verticalCenter }
+            spacing: Style.space(8)
+            Chip {
+              objectName: "timerPause"
+              height: Style.space(30)
+              glyph: view.otok.timerPaused ? "\u{F040A}" : "\u{F03E4}"
+              tip: view.otok.timerPaused ? "Nastavi" : "Pauza"
+              onClicked: view.otok.pauseTimer()
+            }
+            Chip {
+              objectName: "timerClose"
+              height: Style.space(30)
+              glyph: "\u{F0156}"
+              tip: "Zatvori"
+              tipRight: true
+              onClicked: view.otok.closeTimer()
+            }
+          }
+        }
+        Hint {
+          objectName: "timerEmpty"
+          visible: view.jotView === "timer" && view.otok.timerOn !== true
+          text: "Upiši minute i Enter"
         }
       }
     }
@@ -3145,11 +3532,14 @@ Item {
   readonly property bool searchActive: searchOpen || searching
   readonly property bool freezeLayout: typingNote || searchActive
   property real prsRestH: 0
+  // How high the place of the quick notes is while it is there (pen, field and area): the room the list gets when it is gone.
+  property real jotRestH: Style.space(187)
   property real tlRestH: 0
   function rememberHeights() {
     if (freezeLayout) return
     prsRestH = prsPart.visible ? prsPart.implicitHeight : 0
     tlRestH = tlPart.visible ? tlPart.implicitHeight : 0
+    if (jotPart.visible && !jotGone && jotPart.implicitHeight > 0) jotRestH = jotPart.implicitHeight
   }
   readonly property bool aligned: limitsPart.visible && jotPart.visible
   // Room for the PR rows that are over: a row that lacks a few pixels is let in.
@@ -3167,6 +3557,7 @@ Item {
     var n = prListN, first = prsList.firstHeight()
     var prs = listMost, line = 0, leftBase = 0, rightBase = 0, lineHad = 0, common = 0, leftTop = 0, rightTop = 0, top = 0, extra = 0
     var spare = facts.implicitHeight - people.implicitHeight + (n > listMost ? (prShown - listMost) * first : 0)
+    if (jotGone && !jotPart.visible) spare += jotRestH  // 1.87.0: the list takes the room of the quick notes that are gone (sketch 5)
     if (aligned) {
       // Tops without the rows that are over, and the common height of the bottoms.
       leftBase = people.implicitHeight - jotPart.implicitHeight - leftGapH - (n > listMost ? (prShown - listMost) * first : 0)
@@ -3369,21 +3760,14 @@ Item {
           button: true; buttonName: "limitsHeadButton"
           onClicked: view.limitsPick = !view.limitsPick
         }
-        Repeater {
+        ViewPicks {
           model: [{ name: "cards", words: "Kartice" }, { name: "rows", words: "Redci" }, { name: "rings", words: "Prsteni" }]
-          ViewPick {
-            required property var modelData
-            required property int index
-            objectName: "limitsView" + name.charAt(0).toUpperCase() + name.slice(1)
-            name: modelData.name
-            words: modelData.words
-            current: view.limitsView === name
-            open: view.limitsPick
-            x: gauge.circleX + Style.space(26) + Style.space(8 + 28 * index) * limitsHead.reveal
-            visible: limitsHead.reveal > 0
-            opacity: limitsHead.reveal
-            onChosen: view.otok.setView("limits", name)
-          }
+          prefix: "limitsView"
+          from: gauge.circleX
+          reveal: limitsHead.reveal
+          current: view.limitsView
+          open: view.limitsPick
+          onChosen: function(name) { view.otok.setView("limits", name) }
         }
         Chip {
           id: modeToggle
