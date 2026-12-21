@@ -203,7 +203,7 @@ Item {
         verify(x >= -0.5 && x + m.width <= card.width + 0.5, "traka stane u karticu: " + x + " " + m.width + " " + card.width)
         var mark = findByName(m, "meterRuns"), time = findByName(m, "meterTime"), label = findByName(m, "meterLabel")
         verify(!mark.visible || mark.text !== "", "znak ima oblik")
-        verify(label.x + label.width <= time.mapToItem(m, 0, 0).x + 0.5, "natpis ne prekriva vrijeme")
+        verify(label.x + label.width <= time.mapToItem(m, 0, 0).x + 0.5 || label.y + label.height <= time.y + 0.5, "natpis ne prekriva vrijeme")
       })
       verify(view.factsWidth >= view.leftMin && view.factsWidth <= view.leftMost)
       view.destroy(); svc.destroy()

@@ -226,7 +226,7 @@ Item {
       compare(cards.length, 5)
       var big = cards.filter(function(c) { return c.big })
       compare(big.length, 1)
-      compare(big[0].height, 126)
+      compare(big[0].height, 104)
       verify(big[0].width > cards.filter(function(c) { return !c.big })[0].width)
       var area = findByName(s.view, "jotArea")
       cards.forEach(function(c) { var p = c.mapToItem(area, 0, 0); verify(p.x >= 0 && p.y >= 0 && p.x + c.width <= area.width + 0.5 && p.y + c.height <= 126.5, "inside") })
