@@ -51,7 +51,14 @@ DONE_KEPT = 200  # steps in done.json: one long job can have dozens
 DONE_SAID = 240  # characters of the last reply kept with a step (200 steps in each reading)
 OWING = 60000  # ms: a chat whose last reply may not have been written yet is read again this long
 GENERIC_DONE = {"novi chat", "new chat", "untitled"}
-AMP = next((p for p in (HOME + "/.local/bin/amp", HOME + "/.amp/bin/amp", "/usr/bin/amp") if os.access(p, os.X_OK)), "")
+
+
+def amp_path():
+    """The Amp CLI that can be run now, or "": it can be removed or installed while this runs"""
+    return next((p for p in (HOME + "/.local/bin/amp", HOME + "/.amp/bin/amp", "/usr/bin/amp") if os.access(p, os.X_OK)), "")
+
+
+AMP = amp_path()
 AMP_EVERY, AMP_IDLE, AMP_COLD, AMP_AGAIN, AMP_READS = 8, 60, 300, 60, 6  # s between lists (busy / recent / cold); s before a working thread is read again; reads a round
 AMP_WORKING, AMP_QUIET = 16, 180  # s: a working thread is read at most this often when its list entry changes; a finished one, when it does not
 AMP_BUSY = 120000  # ms: a thread whose state changed this recently counts as busy: the list is asked every AMP_EVERY
@@ -1902,6 +1909,7 @@ def stamps():
 
 
 def main():
+    global AMP
     seen = load_seen()
     tracker, claude, amps = Tracker(seen), Tracker(seen), Tracker(seen)  # apart, so a closed Orca does not touch the others
     amp_info, amp_failed = {}, {}  # thread -> what was read of it (see amp_due); thread -> when a reading of it failed
@@ -2172,8 +2180,21 @@ def main():
                 reading, dirty = read_orca(dirty), set()
             if reading and next(reading, True):
                 reading = None
-        if AMP and not asleep and not amp_reading and (amp_at == 0 or t - amp_at >= amp_gap(amp_info, int(time.time() * 1000), not amps.first)):
-            amp_reading, amp_at, amp_eager = read_amps(amp_eager), t, False
+        if not asleep and not amp_reading and (amp_at == 0 or t - amp_at >= amp_gap(amp_info, int(time.time() * 1000), not amps.first)):
+            amp_at, had, AMP = t, AMP, amp_path()
+            if bool(AMP) != bool(had):
+                installed["amp"] = detect_tools()["amp"]
+                report([])
+            if AMP:
+                amp_reading, amp_eager = read_amps(amp_eager), False
+            else:
+                # Removed is not blind: as if it was never installed, and nothing of it is "done".
+                HEALTH.pop("amp", None)
+                amp_info.clear()
+                amp_failed.clear()
+                if not amps.first:
+                    amps = Tracker(seen)
+                    report([])
         if amp_reading and next(amp_reading, True):
             amp_reading = None
 
