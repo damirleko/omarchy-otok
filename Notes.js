@@ -11,8 +11,9 @@ function bounded(text, most) {
 }
 
 // A body may still come with markup from a sender that does not ask: words only, on one line each.
+// 1.83.0: only what is a tag goes (a known name right after "<", then only name=value attributes); "a < b & c > d" and "x<b and y>z" stay whole.
 function plain(text) {
-  var t = bounded(text, 4000).replace(/<br\s*\/?>/gi, "\n").replace(/<[^>]{0,400}>/g, "")
+  var t = bounded(text, 4000).replace(/<br\s*\/?>/gi, "\n").replace(/<\/?(?:b|i|u|a|img|span|p|font|em|strong|div|li|ul|ol|code|pre)(?:\s+[a-z-]+=(?:"[^"<>]{0,300}"|'[^'<>]{0,300}'|[^\s<>]{1,300})){0,10}\s*\/?>/gi, "")
   t = t.replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&quot;/g, "\"").replace(/&#39;|&apos;/g, "'").replace(/&amp;/g, "&")
   return t.replace(/[ \t]+/g, " ").replace(/\n{3,}/g, "\n\n").trim()
 }
