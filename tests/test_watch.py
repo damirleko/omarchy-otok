@@ -1506,5 +1506,125 @@ class Live(unittest.TestCase):
         self.assertNotIn("otok", self.project_run(H + "/Projekti/otok"), "u ključu je samo hash")
 
 
+class Branches185(unittest.TestCase):
+    """Otok 1.85.0: branch extraction for Claude/T3 transcripts, Orca agents/workers, Amp threads and done jobs."""
+
+    def write_tx(self, lines):
+        f = tempfile.NamedTemporaryFile("w", suffix=".jsonl", delete=False)
+        f.write("\n".join(json.dumps(x) for x in lines) + "\n")
+        f.close()
+        self.addCleanup(os.unlink, f.name)
+        return f.name
+
+    def test_clean_branch(self):
+        for raw, want in (
+            ("refs/heads/damir/h-101-tablica", "damir/h-101-tablica"),
+            ("  damir/h-102-x  ", "damir/h-102-x"),
+            ("main", "main"),
+            ("HEAD", ""),
+            ("", ""),
+            (None, ""),
+            ("has space", ""),
+            ("ctrl\x07x", ""),
+            ("a" * 201, ""),
+        ):
+            with self.subTest(raw=raw):
+                self.assertEqual(w.clean_branch(raw), want)
+
+    def test_session_job_reads_latest_git_branch_and_handles_head_and_fallback(self):
+        tx = self.write_tx([
+            {"type": "attachment", "gitBranch": "damir/h-100-prvi"},
+            {"type": "assistant", "gitBranch": "damir/h-101-novi", "message": {"content": []}},
+            {"type": "assistant", "isSidechain": True, "gitBranch": "damir/h-999-side", "message": {"content": []}},
+        ])
+        with mock.patch.object(w, "transcript", lambda d: tx):
+            job = w.session_job({"cwd": "/home/damir/Projekti/x", "sessionId": U1, "name": "x"}, 123, "claude", "cc:" + U1, 1)
+        self.assertEqual(job["branch"], "damir/h-101-novi")
+
+        with open(tx, "a") as f:
+            f.write(json.dumps({"type": "attachment", "gitBranch": "HEAD"}) + "\n")
+        with mock.patch.object(w, "transcript", lambda d: tx):
+            job = w.session_job({"cwd": "/home/damir/Projekti/x", "sessionId": U1, "name": "x"}, 123, "t3", "cc:" + U1, 1)
+        self.assertEqual(job["branch"], "")
+
+        with open(tx, "a") as f:
+            f.write(json.dumps({"type": "attachment", "gitBranch": "main"}) + "\n")
+        with mock.patch.object(w, "transcript", lambda d: tx):
+            job = w.session_job({"cwd": "/home/damir/Projekti/x", "sessionId": U1, "name": "x"}, 123, "claude", "cc:" + U1, 1)
+        self.assertEqual(job["branch"], "main")
+
+        empty_tx = self.write_tx([{"type": "user", "message": {"content": "hi"}}])
+        with mock.patch.object(w, "transcript", lambda d: empty_tx):
+            fb = w.session_job({"cwd": "/home/damir/Projekti/x", "sessionId": U2, "name": "x", "gitBranch": "refs/heads/damir/h-55-fb"}, 123, "claude", "cc:" + U2, 1)
+        self.assertEqual(fb["branch"], "damir/h-55-fb")
+
+    def test_tracker_detects_branch_change_and_done_preserves_branch(self):
+        job = {"key": "cc:1", "since": 5, "text": "x", "name": "Claude", "said": "", "doing": "", "steps": None, "made": 0, "chat": "c1", "app": "claude", "branch": "damir/h-101-a"}
+        t = w.Tracker([])
+        t.update({"cc:1": job}, {}, {}, 1000, set())
+        self.assertFalse(t.update({"cc:1": dict(job)}, {}, {}, 2000, set())[0])
+        self.assertTrue(t.update({"cc:1": dict(job, branch="damir/h-102-b")}, {}, {}, 3000, set())[0])
+        done = w.add_done([], dict(job, ms=60000), NOW)
+        self.assertEqual(done[0]["branch"], "damir/h-101-a")
+        done2 = w.add_done(done, dict(job, branch="", ms=30000), NOW + 1000)
+        self.assertEqual(done2[0]["branch"], "damir/h-101-a")
+        self.assertEqual(w.done_jobs(done2)[0]["branch"], "damir/h-101-a")
+
+    def test_orca_turns_own_and_work_include_branch(self):
+        wt_own = {"displayName": "H-101", "worktreeId": "w1", "branch": "refs/heads/damir/h-101-tablica", "agents": [agent(U1, "working")]}
+        wt_bot = dict(bot_home("Doktor", agent(U2, "waiting", gitBranch="refs/heads/damir/h-102-bot")), branch="refs/heads/main")
+        active, blocked = w.read_turns(ps(wt_own, wt_bot), NOW)
+        self.assertEqual(active["own:" + U1]["branch"], "damir/h-101-tablica")
+        self.assertEqual(active["bot:Doktor:" + U2]["branch"], "damir/h-102-bot")
+        self.assertEqual(next(iter(blocked.values()))["branch"], "damir/h-102-bot")
+        work = w.read_work({"Doktor": [{"dispatchId": "d1", "workspace": "H-101", "title": "T", "state": "running", "startedAt": NOW}]}, ps(wt_own), NOW)
+        self.assertEqual(work["work:d1"]["branch"], "damir/h-101-tablica")
+
+    def test_amp_orb_uses_export_ref_and_never_calls_git_branch(self):
+        ex = export("running_tools", executor="sandbox")
+        ex["env"] = {"initial": {"trees": [{"uri": "file:///tmp/nepostoji", "repository": {"ref": "refs/heads/damir/h-103-orb"}}]}}
+        with mock.patch.object(w, "git_branch", side_effect=AssertionError("git_branch must not be called for orb")):
+            got = w.amp_thread(ex, NOW)
+        self.assertEqual((got["exec"], got["branch"], got["cwd"]), ("orb", "damir/h-103-orb", "/tmp/nepostoji"))
+        active, _, _ = w.read_amp([{"id": TID, "title": "Orb nit"}], {TID: got}, NOW)
+        self.assertEqual(active["amp:" + TID]["branch"], "damir/h-103-orb")
+
+    def test_amp_runner_reads_live_git_branch_and_handles_missing_timeout_and_detached(self):
+        with tempfile.TemporaryDirectory() as d:
+            git = lambda *a: subprocess.run(["git", "-C", d, *a], check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            git("init", "-b", "damir/h-100-start")
+            git("config", "user.email", "t@example.com")
+            git("config", "user.name", "T")
+            with open(os.path.join(d, "f"), "w") as f:
+                f.write("1")
+            git("add", "f")
+            git("commit", "-m", "init")
+            git("checkout", "-b", "damir/h-103-live")
+
+            ex = export("running_tools", executor="local-client")
+            ex["env"] = {"initial": {"trees": [{"uri": "file://" + d, "repository": {"ref": "refs/heads/damir/h-100-start"}}]}}
+            got = w.amp_thread(ex, NOW)
+            self.assertEqual((got["exec"], got["branch"], got["cwd"]), ("runner", "damir/h-103-live", d))
+
+            git("checkout", "--detach")
+            self.assertEqual(w.amp_thread(ex, NOW)["branch"], "", "detached HEAD returns empty string, not old ref")
+
+        missing = export("running_tools", executor="local-client")
+        missing["env"] = {"initial": {"trees": [{"uri": "file:///tmp/otok-nepostoji-185-xyz", "repository": {"ref": "refs/heads/damir/h-104-ref"}}]}}
+        self.assertEqual(w.amp_thread(missing, NOW)["branch"], "damir/h-104-ref")
+
+        with tempfile.TemporaryDirectory() as d:
+            timed = export("running_tools", executor="local-client")
+            timed["env"] = {"initial": {"trees": [{"uri": "file://" + d, "repository": {"ref": "refs/heads/damir/h-105-timeout"}}]}}
+            with mock.patch.object(w.subprocess, "run", side_effect=subprocess.TimeoutExpired(["git"], w.GIT_WAIT)):
+                self.assertEqual(w.amp_thread(timed, NOW)["branch"], "damir/h-105-timeout")
+
+    def test_amp_tree_rejects_traversal_and_remote_uri(self):
+        t_bad = {"env": {"initial": {"trees": [{"uri": "file:///tmp/a/../b", "repository": {"ref": "refs/heads/damir/h-10-x"}}]}}}
+        self.assertEqual(w.amp_tree(t_bad), ("", "damir/h-10-x"))
+        t_remote = {"env": {"initial": {"trees": [{"uri": "file://evil/tmp/a", "repository": {"ref": "refs/heads/damir/h-11-y"}}]}}}
+        self.assertEqual(w.amp_tree(t_remote), ("", "damir/h-11-y"))
+
+
 if __name__ == "__main__":
     unittest.main()

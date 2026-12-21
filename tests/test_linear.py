@@ -1801,5 +1801,29 @@ class Details(unittest.TestCase):
         self.assertEqual(len(self.asked), 3, "opening it again after a failure asks again")
 
 
+class BranchName185(unittest.TestCase):
+    """Otok 1.85.0: branchName is requested in LINEAR_LIST, validated in parse_linear and forwarded by Linear.view()."""
+
+    def test_linear_list_requests_branch_name(self):
+        self.assertIn("branchName", n.LINEAR_LIST)
+
+    def test_parse_linear_keeps_valid_branch_and_clears_missing_or_unsafe(self):
+        valid = "damir/h-102-nemogucnost-brisanja-paleta"
+        self.assertEqual(n.parse_linear(answer(issue("H-102", branchName=valid)))[0]["branchName"], valid)
+        self.assertEqual(n.parse_linear(answer(issue("H-103", branchName="  damir/h-103-test  ")))[0]["branchName"], "damir/h-103-test")
+        for bad in (None, "", "   ", 123, "-leading", "a..b", "has space", "bad\x00char", "bad~1", "bad^2", "bad:ref", "bad?q", "bad*g", "bad[0]", "bad\\x", "a" * (n.HEAD_MAX + 1)):
+            with self.subTest(bad=bad):
+                self.assertEqual(n.parse_linear(answer(issue("H-104", branchName=bad)))[0]["branchName"], "")
+        self.assertEqual(n.parse_linear(answer(issue("H-105")))[0]["branchName"], "")
+
+    def test_linear_view_forwards_branch_name(self):
+        got = n.parse_linear(answer(issue("H-100", branchName="damir/h-100-skart")))
+        lin = n.Linear(lambda: Fut(got))
+        lin.update(0.0, 100.0)
+        lin.future._done = True
+        lin.update(1.0, 101.0)
+        self.assertEqual(lin.view()["issues"][0]["branchName"], "damir/h-100-skart")
+
+
 if __name__ == "__main__":
     unittest.main()

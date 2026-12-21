@@ -85,6 +85,12 @@ Item {
   // "Kopiraj sažetak" on that card.
   function copyText(j) { return [doneTitle([j]), doneAbout(j), j.said].filter(Boolean).join("\n") }
   function copy(j) { if (!demo) Quickshell.execDetached(["wl-copy", "--", copyText(j)]) }
+  function copyBranch(branch) {
+    var b = String(branch || "").trim()
+    if (!b) return false
+    if (!demo) Quickshell.execDetached(["wl-copy", "--", b])
+    return true
+  }
   // Claude Desktop, Claude Code, GitHub Desktop, Amp and Orca wear their app's icon; fallback path if not in theme.
   readonly property string claudeIcon: Quickshell.iconPath("claude-desktop", true) || "file:///usr/share/icons/hicolor/256x256/apps/claude-desktop.png"
   readonly property string githubIcon: Quickshell.iconPath("github-desktop", true) || "file:///usr/share/icons/hicolor/256x256/apps/github-desktop.png"
@@ -1485,7 +1491,7 @@ Item {
     // A permission is at the end, where everything reads the newest first: the first one in the card, the overview and the pill.
     root.wait = kept.filter(function(j) { return !j.perm }).concat(kept.filter(function(j) { return !!j.perm }))
     if (olderOpen && !grouped(t).length) olderOpen = false
-    if (typingKey !== "" && typingKey !== "jot" && !ofDone(typingKey) && !root.wait.some(function(j) { return j.key === root.typingKey })) stopTyping()
+    if (typingKey !== "" && typingKey !== "jot" && typingKey !== "search" && !ofDone(typingKey) && !root.wait.some(function(j) { return j.key === root.typingKey })) stopTyping()
     if (replyKey !== "" && !root.wait.some(function(j) { return j.key === root.replyKey })) replyKey = ""
     for (var seen in permSeen) if (!root.wait.some(function(j) { return j.key === seen })) delete permSeen[seen]
     closeEmpty()
@@ -1685,6 +1691,7 @@ Item {
 
   property var jots: []  // the newest open ones: [{id, text, at}]
   function startJot() { if (typingKey !== "jot") { stopTyping(); typingKey = "jot"; typed = ""; idle.restart() } }
+  function startSearch() { if (typingKey !== "search") { stopTyping(); typingKey = "search"; typed = ""; idle.restart() } }
   function jot(text) {
     text = String(text || "").trim()
     if (!text) return
