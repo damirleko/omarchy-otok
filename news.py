@@ -2190,7 +2190,16 @@ def write_json(path, data):
 
 
 def save_mode(mode):
-    write_json(PREFS, {"limitsMode": mode})
+    # 1.82.1: the shell keeps more in prefs.json (Ne ometaj, the views, Linear's list); only limitsMode is ours to change.
+    try:
+        with open(PREFS) as f:
+            d = json.load(f)
+    except Exception:
+        d = {}
+    if not isinstance(d, dict):
+        d = {}
+    d["limitsMode"] = mode
+    write_json(PREFS, d)
 
 
 def load_linear():
