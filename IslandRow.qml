@@ -95,6 +95,7 @@ Item {
   readonly property var perm: kind === "need" && !many && job.perm ? job.perm : null  // a permission: what it wants, verbatim (ask.py)
   readonly property bool whole: !!perm && answerable && perm.fits === true  // the card shows all of it, not only a start
   readonly property bool decides: !!perm && answerable && (big || replying)  // its buttons are there
+  readonly property bool permTop: decides && !overview  // its buttons are in the header of the card
   readonly property string decidesOn: decides && live ? job.key : ""
   onDecidesOnChanged: if (decidesOn !== "") otok.permShown(decidesOn)
   readonly property bool replying: answerable && (otok.replyKey === to.key || busy)
@@ -263,7 +264,7 @@ Item {
         font.pixelSize: Style.font.bodySmall
         color: row.otok.dim(0.8)
         wrapMode: Text.Wrap
-        maximumLineCount: row.group ? 1 : row.big && !row.overview ? 3 : 2
+        maximumLineCount: row.group || row.permTop ? 1 : row.big && !row.overview ? 3 : 2
         text: row.ownCard ? "" : row.group ? row.otok.olderLine(row.jobs) : row.many || row.kind === "sum" ? row.otok.names(row.jobs) : row.kind === "done" && row.big ? row.otok.doneAbout(row.job) : row.big || row.askShown ? row.job.where || row.job.text
             : row.kind === "start" ? row.otok.startText(row.job, 40) : row.job.text
       }
@@ -273,6 +274,15 @@ Item {
       anchors { right: parent.right; rightMargin: Style.space(row.overview ? 5 : 12); verticalCenter: parent.verticalCenter }
       spacing: Style.space(4)
       visible: !row.overview || row.busy || row.group
+      // The buttons of a permission (1.89.0): in the header of the card, round, so the command below them has the room. In the
+      // overview they stay under the command, with the two that put it aside.
+      Item {
+        id: permSlot
+        visible: row.permTop
+        width: visible ? decision.implicitWidth : 0
+        height: Style.space(B.SIZE)
+        anchors.verticalCenter: parent.verticalCenter
+      }
       // A Claude that works: how full its conversation is, where it is in its plan and what it does, in the place of the time (1.72.0).
       // The time is in the bubble under the mouse.
       Doing {
@@ -714,12 +724,13 @@ Item {
       id: decision
       objectName: "permButtons"
       visible: row.decides
-      topPadding: Style.space(2)
+      parent: row.permTop ? permSlot : extra
+      topPadding: row.permTop ? 0 : Style.space(2)
       spacing: Style.space(B.GAP)
       enabled: !row.busy
       PermAnswer { objectName: "permAllow"; visible: row.options.indexOf(text) >= 0; text: row.otok.permOptions[0]; glyph: "\u{F012C}"; tint: "#3FB950"; number: row.otok.keys ? "1" : ""; picked: row.busy && row.picked === text; onClicked: row.otok.click(row.job, text) }
       PermAnswer { objectName: "permRefuse"; text: row.otok.permOptions[1]; glyph: "\u{F0156}"; tint: "#F85149"; number: row.otok.keys ? "2" : ""; picked: row.busy && row.picked === text; onClicked: row.otok.click(row.job, text) }
-      Chip { glyph: "\u{F03CC}"; hue: B.OPEN; number: row.otok.keys ? "3" : ""; text: row.openText; onClicked: row.otok.openJob(row.job) }
+      Chip { glyph: "\u{F03CC}"; hue: B.OPEN; number: row.otok.keys ? "3" : ""; text: row.openText; tipBelow: row.permTop; tipRight: row.permTop; onClicked: row.otok.openJob(row.job) }
       Chip { visible: row.overview; glyph: "\u{F04B2}"; tip: "Za 10 min"; onClicked: row.otok.snooze(row.job) }
       Chip { visible: row.overview; glyph: "\u{F012C}"; tip: "Pročitano"; ink: row.otok.dim(0.7); onClicked: row.otok.settle(row.job, false) }
     }

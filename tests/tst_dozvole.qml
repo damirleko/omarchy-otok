@@ -317,6 +317,21 @@ Item {
       island.destroy(); svc.destroy()
     }
 
+    // ---- okrugli gumbi u zaglavlju kartice (1.89.0)
+
+    function test_20_the_buttons_are_round_and_in_the_header_above_the_command() {
+      var svc = loadRealService()
+      var island = openCard(svc, job(perm(cmd)))
+      var allow = findByName(island, "permAllow"), refuse = findByName(island, "permRefuse"), block = findByName(island, "permBlock")
+      compare(allow.width, allow.height, "okrugao")
+      compare(refuse.width, refuse.height, "okrugao")
+      var top = allow.mapToItem(island, 0, 0).y, code = block.mapToItem(island, 0, 0).y
+      verify(top + allow.height <= code, "gumbi su iznad naredbe, ne ispod: " + top + " / " + code)
+      verify(allow.mapToItem(island, 0, 0).x > block.mapToItem(island, 0, 0).x + block.width / 2, "desno u zaglavlju")
+      compare(allow.Accessible.name, "Dozvoli", "riječi su u oblačiću i za čitač")
+      island.destroy(); svc.destroy()
+    }
+
     function test_15b_too_long_can_be_allowed_and_the_card_says_it_is_only_a_start() {
       var svc = loadRealService()
       var long = function(over) { return job(perm(many(30), Object.assign({ fits: false, why: "long", rows: [], lines: "Samo početak, ukupno 30 redaka" }, over || {}))) }

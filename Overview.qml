@@ -774,7 +774,7 @@ Item {
     }
   }
   // The menu of the pen (1.87.0): the capsule with the five things the place of the quick notes can show, as the views of the
-  // limits; the one that is on is lit, the name is in the bubble, a click changes it at once. `prefix` names the copy: "jot" beside the
+  // limits; the one that is on is lit, the name is in the bubble, a click changes it at once and the menu closes (1.89.0). `prefix` names the copy: "jot" beside the
   // pen of the place, "jotBack" in the row of the list while the place is gone.
   component JotMenu: Item {
     id: menu
@@ -788,7 +788,7 @@ Item {
       reveal: menu.reveal
       current: view.jotView
       open: view.jotPick && menu.reveal > 0
-      onChosen: function(name) { view.otok.setView("jot", name) }
+      onChosen: function(name) { view.otok.setView("jot", name); view.jotPick = false }
     }
   }
   // One screenshot (1.87.0): the picture cut to its card; a click copies it, a right click opens it. Its time is in the bubble.
@@ -2924,7 +2924,7 @@ Item {
           reveal: listHead.reveal
           current: listHead.current
           open: view.listPick
-          onChosen: function(name) { view.otok.setView(view.linearOn ? "linear" : "prs", name) }
+          onChosen: function(name) { view.otok.setView(view.linearOn ? "linear" : "prs", name); view.listPick = false }
         }
         JotMenu { x: jotBack.x - Style.space(1); prefix: "jotBack"; reveal: listHead.jotReveal }
         Chip {
@@ -3759,7 +3759,7 @@ Item {
           reveal: limitsHead.reveal
           current: view.limitsView
           open: view.limitsPick
-          onChosen: function(name) { view.otok.setView("limits", name) }
+          onChosen: function(name) { view.otok.setView("limits", name); view.limitsPick = false }
         }
         Chip {
           id: modeToggle

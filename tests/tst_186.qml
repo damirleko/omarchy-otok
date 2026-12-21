@@ -160,19 +160,22 @@ Item {
       verify(!opened(s))
       gone(s)
     }
-    function test_02_each_button_changes_the_view_and_the_capsule_stays() {
+    function test_02_each_button_changes_the_view_and_the_capsule_closes() {
       var s = open()
       click(gauge(s))
       pick(s, "Rows")
       compare(s.otok.limitsView, "rows")
       compare(cards(s).map(function(c) { return c.form }), ["row", "row", "row", "row"])
       compare(findByName(s.view, "limitsViewRows").current, true)
+      verify(!opened(s), "the capsule closes after a choice (1.89.0)")
+      click(gauge(s))
       pick(s, "Rings")
       compare(s.otok.limitsView, "rings")
       compare(cards(s).map(function(c) { return c.form }), ["ring", "ring", "ring", "ring"])
+      click(gauge(s))
       pick(s, "Cards")
       compare(cards(s).map(function(c) { return c.form }), ["card", "card", "card", "card"])
-      verify(opened(s), "as the capsule of the lists")
+      verify(!opened(s), "as the capsule of the lists")
       gone(s)
     }
     function test_03_a_row_has_the_week_the_five_hours_and_the_renewal() {
