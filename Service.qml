@@ -218,10 +218,20 @@ Item {
     return listKind
   }
   property bool todayViewTouched: false
+  // Otok 1.86.0: the view of the limits, chosen in the gauge: "cards" (the big and the small ones), "rows" or "rings".
+  property string limitsView: "cards"
+  property bool limitsViewTouched: false
   property bool savePending: false
   function viewName(v, linear) { return v === "rows" ? "rows" : linear === true && v === "board" ? "board" : "cards" }
-  // Otok 1.81.0: the view of one list, chosen in the icon of the list ("prs" or "linear"); the other list keeps its own.
+  function limitsViewName(v) { return v === "rows" || v === "rings" ? v : "cards" }
+  // Otok 1.81.0: the view of one list, chosen in the icon of the list ("prs" or "linear"); the other list keeps its own. "limits" is chosen the same way (1.86.0).
   function setView(list, name) {
+    if (list === "limits") {
+      limitsViewTouched = true
+      limitsView = limitsViewName(name)
+      savePrefs()
+      return limitsView
+    }
     var v = viewName(name, list === "linear")
     if (list === "linear") { linearViewTouched = true; linearView = v }
     else { prsViewTouched = true; prsView = v }
@@ -237,7 +247,7 @@ Item {
   function savePrefs() {
     if (demo) return
     if (!prefsReady) { savePending = true; return }
-    prefsFile.setText(JSON.stringify(Object.assign({ limitsMode: limitsMode, quiet: hushed, prsView: prsView, linearView: linearView, todayView: todayView }, listKind === "linear" ? { listKind: listKind } : {})))
+    prefsFile.setText(JSON.stringify(Object.assign({ limitsMode: limitsMode, quiet: hushed, prsView: prsView, linearView: linearView, todayView: todayView }, listKind === "linear" ? { listKind: listKind } : {}, limitsView !== "cards" ? { limitsView: limitsView } : {})))
   }
   function sendLimitsMode() {
     if (news.running && (prefsReady || limitsModeTouched)) news.write("mode " + limitsMode + "\n")
@@ -262,6 +272,7 @@ Item {
         // Linear's list had no choice of its own before 1.81.0: it shared the one of the PRs, which stays its starting point.
         if (d && !root.linearViewTouched) root.linearView = root.viewName(d.linearView !== undefined ? d.linearView : d.prsView, d.linearView !== undefined)
         if (d && !root.todayViewTouched) root.todayView = root.viewName(d.todayView)
+        if (d && !root.limitsViewTouched) root.limitsView = root.limitsViewName(d.limitsView)
         if (d && !root.listKindTouched) root.listKind = d.listKind === "linear" ? "linear" : "prs"
       } catch (e) {}
       root.flushPrefs()
