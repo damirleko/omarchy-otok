@@ -79,11 +79,14 @@ Item {
     prsRaw.forEach(function(p) { most = Math.max(most, numberFont.advanceWidth("#" + String(p.url || "").split("/").pop())) })
     return f > 0 ? Math.ceil(most) : 0
   }
-  readonly property real identRoom: {
-    var most = 0, f = identFont.font.pixelSize
-    linearRaw.forEach(function(t) { most = Math.max(most, identFont.advanceWidth(String(t.id || ""))) })
+  FontMetrics { id: boldIdentFont; font.family: Style.font.family; font.pixelSize: Style.font.caption; font.bold: true }  // a small card of a task writes it bold
+  function longestIdent(metrics) {
+    var most = 0, f = metrics.font.pixelSize
+    linearRaw.forEach(function(t) { most = Math.max(most, metrics.advanceWidth(String(t.id || ""))) })
     return f > 0 ? Math.ceil(most) : 0
   }
+  readonly property real identRoom: longestIdent(identFont)
+  readonly property real boldIdentRoom: longestIdent(boldIdentFont)
   function prDraft(p) { return p.draft === true && p.kind !== "prfail" && p.kind !== "prwait" }
   // Which PR is the big one: Damir's first with failing checks; else (1.76.0) Damir's first whose checks run; else Damir's first
   // finished one that is no draft; else the first of the list, whose ever it is. Karlo's PR is never red, but it can be the big one.
@@ -1654,13 +1657,13 @@ Item {
       else if (noted !== "") { if (view.tipRow === tb && view.tipText === noted) view.tipOff(tb); noted = "" }
     }
   }
-  // One of Linear's tasks as a card (1.80.0; not LinearCard.qml, which is the card of its news), made like PrCard: small (1.92.0: the importance as a coloured edge, the state over the number
-  // of the task with the sign of its pull request, the title in up to two lines) and big (the identifier, the importance, the title, the state and the round button with Linear's mark); the view of rows is TaskRow (1.81.0).
+  // One of Linear's tasks as a card (1.80.0; not LinearCard.qml, which is the card of its news), made like PrCard: small (1.92.0: the importance as a coloured edge, the state over the identifier
+  // of the task, the title in up to two lines; 1.96.0: the sign of the pull request beside the state) and big (the identifier, the importance, the title, the state and the round button with Linear's mark); the view of rows is TaskRow (1.81.0).
   // No words on it: the signs of Linear and of the PRs say them, and the bubble has the whole title and the meanings.
   component TaskCard: TaskBase {
     id: lc
     cut: titleMeasure.truncated
-    readonly property real titleX: big ? Style.space(12) : Style.space(50)
+    readonly property real titleX: big ? Style.space(12) : Math.max(Style.space(50), Style.space(10 + 4) + view.boldIdentRoom)  // one x for all the small cards
     readonly property real titleW: big ? width - Style.space(24) : width - titleX - Style.space(8) - (lv.undo !== "" ? Style.space(24) : 0)
     objectName: detail ? "linearDetail" : big ? "linearBig" : "linearCard"
     tipInside: big
@@ -1710,7 +1713,8 @@ Item {
       maximumLineCount: lc.detail ? 1 : lc.big ? Math.max(1, Math.min(4, Math.floor((lc.height - y - Style.space(44)) / Math.max(1, Math.ceil(boldBodyFont.height))))) : 2
       text: lc.title
     }
-    PickSign {  // a small card: the state at the top of its left column, the number and the pull request under it
+    PickSign {  // a small card: the state and the pull request at the top of its left column, the identifier under them
+      id: smallState
       objectName: "linearState"
       visible: !lc.big
       task: lc.modelData; host: lc; field: "state"; lv: lc.lv; size: Style.space(12)
@@ -1727,13 +1731,13 @@ Item {
       font.bold: true
       color: view.soft
       elide: Text.ElideNone
-      text: lc.ident.replace(/^.*-/, "")  // the number without the team, as the sketch has it
+      text: lc.ident
     }
     Plain {
       objectName: "linearPr"
       visible: !lc.big && lc.prSign !== ""
-      x: Style.space(35)
-      y: numText.y + (numText.height - height) / 2
+      x: Style.space(28)
+      y: smallState.y + (smallState.height - height) / 2
       text: lc.prSign
       font.pixelSize: Style.space(12)
       color: lc.prInk
