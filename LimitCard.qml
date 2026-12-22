@@ -3,9 +3,10 @@ import qs.Commons
 import qs.Commons as Commons
 import "Limits.js" as L
 
-// A limit widget of the overview (1.73.0). The big card is the active Claude account: its name, then Week and 5h, each with a
-// big percent, the time to its renewal and a bar with a tick for how much of the period has passed. A small card is any other
-// account or group: a ring with the limit nearest to its end, the name and when that one renews; the bubble lists all of them.
+// A limit widget of the overview (1.73.0). The big card is the active Claude account: its name, then a row for the 5h and one
+// for the week (1.95.0), each with its word, a big percent, the time to its renewal and under them a bar of its own with a tick
+// for how much of the period has passed. A small card is any other account or group: a ring with the limit nearest to its end,
+// the name and when that one renews; the bubble lists all of them.
 // The short words (5h, Week, 2d 6h) are only here; the rest of the app keeps Croatian.
 // In the views of rows and rings (1.86.0) every account is drawn alike, as a row or as a big ring; `big` then only lights the active one.
 Rectangle {
@@ -170,23 +171,23 @@ Rectangle {
     Item {
       id: meters
       anchors { left: parent.left; right: parent.right; bottom: parent.bottom; bottomMargin: Style.space(10) }
-      height: Style.space(55)
+      height: Style.space(30) * 2 + Style.space(3)
       readonly property bool hovered: {
         for (let i = 0; i < children.length; i++) if (children[i].hovered === true) return true
         return false
       }
       Repeater {
-        model: card.wide ? 2 : 0  // always the two bars, Week and 5h, shown by what the account has: a limit that goes or comes does not rebuild the other
+        model: card.wide ? 2 : 0  // always the two rows, 5h and Week, shown by what the account has: a limit that goes or comes does not rebuild the other
         Meter {
           required property int index
-          short: ["tj", "5h"][index]
-          pair: index + 1
+          short: ["5h", "tj"][index]
+          y: index === 1 && card.meterLimits.length > 1 ? height + Style.space(3) : 0  // the week alone takes the first row
         }
       }
     }
   }
 
-  // One limit of the big card: the percent, its name, the time (or the forecast), and the bar. In a row it is brief (smaller, with no
+  // One limit of the big card: its name, the percent, the time (or the forecast), and the bar under them. In a row it is brief (smaller, with no
   // time, tick or bubble, which are the row's), and its 5h is bare: the percent only.
   component Meter: Item {
     id: meter
@@ -195,7 +196,6 @@ Rectangle {
     property bool brief: false
     property bool bare: false
     property bool tagged: false  // a bare one that still says its name (1.90.0)
-    property int pair: 0  // 1.90.0: Week (1) and 5h (2) in one block: the words left and right, a bar each under the other, the times under them
     readonly property real digitSize: Style.space(brief ? 13 : 19)
     readonly property var found: card.meterLimits.find(function(l) { return l.short === meter.short }) || null
     readonly property var limit: found || ({ pct: 0, short: meter.short })  // a bar without its limit is hidden
@@ -225,17 +225,17 @@ Rectangle {
       return r !== "" ? "\u{F0150} Obnova za " + r : ""
     }
     width: parent ? parent.width : 0
-    height: pair > 0 ? Style.space(55) : brief ? Math.max(figures.height, lock.height) : Style.space(32)
-    readonly property real shift: pair === 2 ? width - (figures.width + Style.space(6) + label.implicitWidth) : brief && bare && !tagged ? width - Math.max(figures.width, lock.width) : 0  // the 5h stands at the right; the week of a row at the right of its box, by the bar  // the 5h stands at the right
-    readonly property real trackY1: figures.height + Style.space(6)  // where the shared bar begins (1.90.0: one bar in two halves, the week above, the 5h under)
-    readonly property real trackY: trackY1 + (pair > 0 ? (pair - 1) * Style.space(5) + (pair - 1) : 0)
+    height: brief ? Math.max(figures.height, lock.height) : Style.space(30)
+    // The big card has a column of percents after the words; the week of a row stands at the right of its box, by the bar.
+    readonly property real shift: !brief ? Style.space(40) : bare && !tagged ? width - Math.max(figures.width, lock.width) : 0
     Beat { id: beat; objectName: "limitBeat"; beating: meter.rest <= 5 && meter.rest > 0 && !meter.muted && card.onScreen }
-    // The words sit on the line of the big digits.
-    readonly property real base: locked ? lock.baselineOffset : digits.baselineOffset
+    // The words sit on the line of the big digits; in the big card that line is fixed above the bar, so a lock moves nothing.
+    readonly property real base: !brief ? height - Style.space(9) : locked ? lock.baselineOffset : digits.baselineOffset
     Item {
       id: figures
       objectName: "meterPct"
       x: meter.shift
+      y: meter.brief ? 0 : meter.base - digits.baselineOffset
       visible: !meter.locked
       width: digits.width + pctSign.width + Style.space(1)
       height: digits.height
@@ -263,6 +263,7 @@ Rectangle {
       id: lock
       objectName: "meterLock"
       x: meter.shift
+      y: meter.brief ? 0 : meter.base - baselineOffset
       visible: meter.locked
       elide: Text.ElideNone
       font.pixelSize: meter.digitSize
@@ -273,9 +274,10 @@ Rectangle {
       id: label
       objectName: "meterLabel"
       visible: !meter.bare || meter.tagged
-      x: meter.shift + (meter.locked ? lock.width + Style.space(8) : figures.width + Style.space(6))
+      x: meter.brief ? meter.shift + (meter.locked ? lock.width + Style.space(8) : figures.width + Style.space(6)) : 0
       y: meter.base - baselineOffset
-      elide: Text.ElideNone
+      width: meter.brief ? implicitWidth : meter.shift - Style.space(6)  // a long name is cut before the percents
+      elide: meter.brief ? Text.ElideNone : Text.ElideRight
       font.pixelSize: Style.font.body
       color: card.otok.dim(0.65)
       text: card.word(meter.limit)
@@ -284,9 +286,8 @@ Rectangle {
       id: time
       objectName: "meterTime"
       visible: !meter.brief
-      anchors.right: meter.pair === 1 ? undefined : parent.right
-      x: 0
-      y: meter.pair > 0 ? meter.trackY1 + Style.space(15) : meter.base - baselineOffset
+      anchors.right: parent.right
+      y: meter.base - baselineOffset
       elide: Text.ElideNone
       font.pixelSize: Style.font.bodySmall
       font.bold: meter.runs
@@ -297,37 +298,26 @@ Rectangle {
       objectName: "meterRuns"
       visible: meter.runs
       anchors { right: meter.brief ? parent.right : time.left; rightMargin: meter.brief ? 0 : Style.space(4) }
-      y: meter.pair > 0 ? meter.trackY1 + Style.space(15) : meter.base - baselineOffset
+      y: meter.base - baselineOffset
       elide: Text.ElideNone
       font.pixelSize: Style.font.caption
       font.bold: true
       color: card.otok.ink(Commons.Color.urgent)
       text: "\u25B2"
     }
-    // The one bar both halves sit in: drawn by the week, under both fills.
-    Rectangle {
-      objectName: "meterDuo"
-      visible: meter.pair === 1
-      y: meter.trackY1 - Style.space(1)
-      width: parent.width
-      height: Style.space(13)
-      radius: height / 2
-      color: Util.alpha(Commons.Color.popups.text, 0.12)
-    }
     Rectangle {
       id: track
       visible: !meter.bare
-      anchors { left: parent.left; right: parent.right; bottom: meter.pair > 0 ? undefined : parent.bottom }
-      y: meter.trackY
+      anchors { left: parent.left; right: parent.right; bottom: parent.bottom }
       height: Style.space(5)
       radius: height / 2
-      color: meter.pair > 0 ? "transparent" : Util.alpha(Commons.Color.popups.text, 0.12)
+      color: Util.alpha(Commons.Color.popups.text, 0.12)
       Rectangle {
         objectName: "meterFill"
         height: parent.height
         radius: parent.radius
         width: meter.locked ? parent.width : meter.shown > 0 ? Math.max(height, parent.width * meter.shown / 100) : 0
-        color: meter.locked ? Commons.Color.urgent : meter.pair === 2 && !meter.low && !meter.muted ? Util.alpha(Commons.Color.popups.text, 0.92) : meter.tone
+        color: meter.locked ? Commons.Color.urgent : meter.short === "5h" && !meter.low && !meter.muted ? Util.alpha(Commons.Color.popups.text, 0.92) : meter.tone
         Behavior on width { enabled: !Style.reduceMotion; NumberAnimation { duration: 260; easing.type: Easing.OutCubic } }
       }
       Rectangle {
@@ -335,7 +325,7 @@ Rectangle {
         visible: meter.mark >= 0 && !meter.brief
         x: Math.round(parent.width * Math.max(0, meter.mark) - width / 2)
         anchors.verticalCenter: parent.verticalCenter
-        width: Style.space(2); height: Style.space(meter.pair > 0 ? 5 : 13); radius: width / 2
+        width: Style.space(2); height: Style.space(11); radius: width / 2
         color: Commons.Color.popups.text
       }
     }
