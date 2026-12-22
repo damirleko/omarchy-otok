@@ -431,7 +431,7 @@ PanelWindow {
       x: Math.round((scroll.width - width) / 2)
       width: item ? item.wanted : Style.space(720)
       opacity: win.rowsShown
-      sourceComponent: Overview { otok: win.otok; rows: win.rows; fresh: win.fresh; more: win.more; live: win.up; open: win.wanted && win.all }
+      sourceComponent: Overview { otok: win.otok; rows: win.rows; fresh: win.fresh; more: win.more; live: win.up; open: win.wanted && win.all; revealed: win.rowsShown > 0 }
     }
     Column {
       visible: !win.all
