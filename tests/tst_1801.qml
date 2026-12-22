@@ -250,16 +250,15 @@ Item {
       compare(text(3), "#3", "Damirov ostaje samo broj")
       gone(s)
     }
-    // D: in the wide view the sign of a question is wholly inside the card, beside the clock and clear of the title.
-    function test_d_the_ask_mark_in_the_wide_view_stays_inside_the_card_and_clear_of_clock_and_title() {
+    // D: in the wide view the sign of a question is wholly inside the card and clear of the title.
+    function test_d_the_ask_mark_in_the_wide_view_stays_inside_the_card_and_clear_of_the_title() {
       var box = fakeNotesComp.createObject(root, { groups: [group("g1", 'Claude is waiting for you in "Naslov razgovora koji je dosta dug da popuni red"')] })
       var s = setup({ notes: box, todayView: "rows" }, [])
       wait(100)
       var card = findByName(s.view, "noteEntry") || findByName(s.view, "dayBig") || findAllByName(s.view, "askMark")[0].parent
-      var m = findByName(card, "askMark"), clock = findByName(card, "dayClock"), title = findByName(card, "entryText")
+      var m = findByName(card, "askMark"), title = findByName(card, "entryText")
       verify(m.visible, "znak se vidi")
       verify(m.x >= 0 && m.x + m.width <= card.width, "unutar kartice: " + m.x + " + " + m.width + " / " + card.width)
-      verify(m.x + m.width <= clock.x, "lijevo od sata")
       verify(title.x + title.width <= m.x, "naslov ne dodiruje znak: " + (title.x + title.width) + " > " + m.x)
       gone(s); box.destroy()
     }

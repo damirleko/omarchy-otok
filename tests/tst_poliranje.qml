@@ -1501,7 +1501,7 @@ Item {
       mouseMove(rows[0], rows[0].width / 2 + 2, 11)
       wait(450)
       verify(tip.visible && tip.opacity === 1)
-      compare(tip.text, otok.duration(jobs[0].ms) + " · " + jobs[0].said)
+      compare(tip.text, rows[0].timeText + " · " + otok.duration(jobs[0].ms) + " · " + jobs[0].said)
       // (Item.contains() takes a point, not an item: it was "false" only because the bubble stood outside the list's box by luck.)
       var inList = false
       for (var up = tip.parent; up; up = up.parent) if (up === list) inList = true
@@ -1511,12 +1511,12 @@ Item {
       verify(tip.width <= Style.space(280))
       verify(tip.lines > 1 && tip.height > Style.space(24), "više redaka")
       compare(rows[0].y, y0, "ništa se ne pomiče")
-      // On a row without a reply the bubble says only how long it took.
+      // On a row without a reply the bubble says only its time and how long it took.
       mouseMove(rows[1], rows[1].width / 2, 10)
       mouseMove(rows[1], rows[1].width / 2 + 2, 11)
       wait(450)
       verify(tip.visible)
-      compare(tip.text, otok.duration(jobs[1].ms))
+      compare(tip.text, rows[1].timeText + " · " + otok.duration(jobs[1].ms))
       // A step has its own.
       mouseClick(rows[0], rows[0].width / 2, 10)
       wait(30)

@@ -324,8 +324,9 @@ Item {
       var chips = shown(x.v, "dayTaskChip")
       compare(chips.length, 1)
       compare(chips[0].ident, "H-103")
-      var clk = find(chips[0].parent, "dayClock")[0]
-      verify(chips[0].x + chips[0].width <= clk.x, "u retku dana oznaka stoji lijevo od vremena")
+      var card = chips[0].parent.parent, title = find(card, "entryText")[0]
+      var sign = find(card, "daySign")[0]
+      verify(title.x + title.width <= chips[0].x && chips[0].x + chips[0].width <= sign.x, "u retku dana oznaka stoji između naslova i znaka stanja")
       gone(x)
     }
 
