@@ -476,6 +476,26 @@ Item {
   // A note that could not be saved is offered in the field of the overview that is open, and only when the field is empty and
   // the keyboard is free. It stays in the queue of the service until it is sent again or Damir empties the field (`offered`).
   property bool open: true
+  // The way in (1.98.0): as the overview comes onto the screen its cards appear from the top and the bars of the limits fill.
+  // Only what stands there then moves (it gets its `enterRow`); a card made later is simply there.
+  property bool revealed: false  // said by the island: the words of the overview are on the screen
+  readonly property bool entering: open && revealed
+  property real enterMs: 520  // since the way in began; 520: it is over
+  NumberAnimation { id: enterRun; target: view; property: "enterMs"; from: 0; to: 520; duration: Style.duration(520) }
+  onEnteringChanged: if (entering) enter()
+  function enter() {
+    if (Style.reduceMotion) return
+    enterRun.restart()
+    markRows(view)
+  }
+  // The row of a card is read once, here: 70 px of height to a row, the seventh and all under it together.
+  function markRows(item) {
+    if (item.enterRow !== undefined) item.enterRow = Math.max(0, Math.min(6, item.parent.mapToItem(view, item.x, item.y).y / Style.space(70)))
+    for (let i = 0; i < item.children.length; i++) markRows(item.children[i])
+  }
+  // How far (0 to 1, slower at the end) a step of the way in is that begins at `from` ms and takes `ms`.
+  function enterPart(from, ms) { return 1 - Math.pow(1 - Math.max(0, Math.min(1, (enterMs - from) / ms)), 3) }
+  function come(row) { return row < 0 ? 1 : enterPart(row * 40, 280) }
   property bool offered: false
   property bool blanking: false
   property int lostSeen: 0
@@ -805,6 +825,12 @@ Item {
       onChosen: function(name) { view.otok.setView("jot", name); view.jotPick = false }
     }
   }
+  // A card of the limits comes in without moving, all at once, and then its bars fill.
+  component LimitTile: LimitCard {
+    property real enterRow: -1
+    opacity: enterRow < 0 ? 1 : Math.max(0, Math.min(1, (view.enterMs - 70) / 240))
+    fill: enterRow < 0 ? 1 : view.enterPart(200, 320)
+  }
   // One screenshot (1.87.0): the picture cut to its card; a click copies it, a right click opens it. Its time is in the bubble.
   component ShotCard: Item {
     id: sc
@@ -1040,6 +1066,11 @@ Item {
   // mouse is on it or its steps are open. Nothing moves and nothing grows (1.76.0: but the ground of the big PR card, `heat`).
   component ListCard: Item {
     id: card
+    property real enterRow: -1
+    readonly property real come: view.come(enterRow)
+    opacity: come
+    property alias slide: shift.x  // to the side, for a card that leaves
+    transform: Translate { id: shift; y: (1 - card.come) * Style.space(16) }  // drawn lower, the layout does not move
     property bool big: false
     property color ink: view.signInk.prs  // the color of the kind, for the big card
     property bool lit: false  // open: it looks as if the mouse were on it
@@ -1167,7 +1198,6 @@ Item {
     ink: big ? (red ? Commons.Color.urgent : fxOn && mark === "conf" ? Qt.tint(view.signInk.prs, Util.alpha(Commons.Color.urgent, view.fxHot)) : view.signInk.prs) : view.signInk.prs
     heat: !big ? 0 : fxOn && mark === "conf" ? view.fxHot : mark === "merged" ? 0.88 : 0
     // A new big card comes in, the merged one goes (a second after it says so). Never when the overview has only just opened.
-    transform: Translate { id: leaveShift; x: 0 }
     ParallelAnimation {
       id: enterAnim
       NumberAnimation { target: pc; property: "opacity"; from: 0; to: 1; duration: Style.duration(350); easing.type: Easing.OutCubic }
@@ -1178,7 +1208,7 @@ Item {
       PauseAnimation { duration: Style.duration(1000) }
       ParallelAnimation {
         NumberAnimation { target: pc; property: "opacity"; to: 0; duration: Style.duration(450); easing.type: Easing.OutCubic }
-        NumberAnimation { target: leaveShift; property: "x"; to: -Style.space(60); duration: Style.duration(450); easing.type: Easing.OutCubic }
+        NumberAnimation { target: pc; property: "slide"; to: -Style.space(60); duration: Style.duration(450); easing.type: Easing.OutCubic }
       }
     }
     NumberAnimation { id: wordIn; targets: [bigWord, smallWord]; property: "opacity"; from: 0; to: 1; duration: Style.duration(300); easing.type: Easing.OutCubic }
@@ -3392,6 +3422,10 @@ Item {
         Repeater {
           model: view.jotShots
           ShotCard {
+            id: shotIn
+            property real enterRow: -1
+            opacity: view.come(enterRow)
+            transform: Translate { y: (1 - view.come(shotIn.enterRow)) * Style.space(16) }
             required property var modelData
             required property int index
             readonly property real colW: (jotArea.width - Style.space(210) - Style.space(6)) / 2
@@ -3883,7 +3917,7 @@ Item {
         height: Style.space(104)
         Repeater {
           model: view.bigGroup && view.limitsView === "cards" ? 1 : 0
-          LimitCard {
+          LimitTile {
             otok: view.otok
             big: true
             group: view.bigGroup || view.noGroup
@@ -3901,7 +3935,7 @@ Item {
           columnSpacing: Style.space(6)
           Repeater {
             model: view.limitsView === "cards" ? view.shownMinis.length : 0
-            LimitCard {
+            LimitTile {
               required property int index
               otok: view.otok
               group: view.shownMinis[index] || view.noGroup
@@ -3929,7 +3963,7 @@ Item {
             readonly property real rowHeight: Math.max(Style.space(22), Math.min(Style.space(38), (limitsArea.height - (view.shownGroups.length - 1) * spacing) / Math.max(1, view.shownGroups.length)))
             Repeater {
               model: view.limitsView === "rows" ? view.shownGroups.length : 0
-              LimitCard {
+              LimitTile {
                 required property int index
                 otok: view.otok
                 form: "row"
@@ -3949,7 +3983,7 @@ Item {
           spacing: Style.space(6)
           Repeater {
             model: view.limitsView === "rings" ? view.shownGroups.length : 0
-            LimitCard {
+            LimitTile {
               required property int index
               otok: view.otok
               form: "ring"

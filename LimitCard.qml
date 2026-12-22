@@ -19,6 +19,7 @@ Rectangle {
   readonly property bool wide: big && form === "card"  // the big card with its two bars
   property Item within: null  // the bubbles stay inside this item
   property bool onScreen: true  // for the beat of a limit that is nearly gone
+  property real fill: 1  // how much of its width each bar of the big card has so far (the way in of the overview)
 
   readonly property var limits: group.limits || []
   readonly property double nowSec: otok.now / 1000
@@ -316,9 +317,10 @@ Rectangle {
         objectName: "meterFill"
         height: parent.height
         radius: parent.radius
-        width: meter.locked ? parent.width : meter.shown > 0 ? Math.max(height, parent.width * meter.shown / 100) : 0
+        property real level: meter.locked ? parent.width : meter.shown > 0 ? Math.max(height, parent.width * meter.shown / 100) : 0
+        width: card.fill * level
         color: meter.locked ? Commons.Color.urgent : meter.short === "5h" && !meter.low && !meter.muted ? Util.alpha(Commons.Color.popups.text, 0.92) : meter.tone
-        Behavior on width { enabled: !Style.reduceMotion; NumberAnimation { duration: 260; easing.type: Easing.OutCubic } }
+        Behavior on level { enabled: !Style.reduceMotion; NumberAnimation { duration: 260; easing.type: Easing.OutCubic } }
       }
       Rectangle {
         objectName: "meterMark"
