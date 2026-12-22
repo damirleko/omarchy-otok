@@ -78,6 +78,19 @@ function height(level, k, n, rest, most) {
   return Math.max(rest, most * level * (1 - 0.09 * Math.abs(k - mid)))
 }
 
+// The long wave (1.91.0): the last `n` peaks, the newest last, measured by the loudest as the five dashes are; what is not yet there is 0.
+function trail(history, n) {
+  var h = history || [], top = 0, out = []
+  h.forEach(function(v) { if (v > top) top = v })
+  for (var k = 0; k < n; k++) {
+    var at = h.length - n + k
+    out.push(top < FLOOR || at < 0 ? 0 : Math.min(1, h[at] / top))
+  }
+  return out
+}
+// The ends of the long wave are lower than its middle.
+function trailHeight(level, k, n, rest, most) { return Math.max(rest, most * level * (0.55 + 0.45 * Math.sin(Math.PI * (k + 0.5) / n))) }
+
 // ---- the colors of the cover
 
 function lum(c) {

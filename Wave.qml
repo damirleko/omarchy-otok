@@ -6,7 +6,8 @@ import "Wave.js" as W
 
 // Five dashes that follow the sound of the song (1.77.0), in the small island and in the card of the music. Sound.qml measures, this only
 // draws. `seen` says that it is on a screen that is open; only then is the sound measured. Without a measure (no stream found, reduced
-// motion) the dashes stand low and still.
+// motion) the dashes stand low and still. With more than five dashes (the card of the music over both columns, 1.91.0) they are the last
+// samples in their order, the newest on the right.
 Item {
   id: wave
   property var sound: null
@@ -18,8 +19,10 @@ Item {
   property real dash: Style.space(3)
   property real gap: Style.space(2)
   readonly property color tone: sound ? sound.toneOn(ground, fallback) : W.ink(fallback, ground)
-  readonly property var levels: sound ? sound.levels : [0, 0, 0, 0, 0]
-  implicitWidth: W.BARS * dash + (W.BARS - 1) * gap
+  property int bars: W.BARS
+  readonly property bool trail: bars > W.BARS
+  readonly property var levels: trail ? W.trail(sound ? sound.history : [], bars) : sound ? sound.levels : [0, 0, 0, 0, 0]
+  implicitWidth: bars * dash + (bars - 1) * gap
   implicitHeight: most
 
   // Counted by the sound while it is on a screen.
@@ -38,14 +41,14 @@ Item {
     spacing: wave.gap
     anchors.fill: parent
     Repeater {
-      model: W.BARS
+      model: wave.bars
       Rectangle {
         required property int index
         objectName: "waveDash"
         anchors.verticalCenter: parent.verticalCenter
         width: wave.dash; radius: width / 2
         color: wave.tone
-        height: W.height(wave.levels[index] || 0, index, W.BARS, wave.rest, wave.most)
+        height: wave.trail ? W.trailHeight(wave.levels[index] || 0, index, wave.bars, wave.rest, wave.most) : W.height(wave.levels[index] || 0, index, W.BARS, wave.rest, wave.most)
       }
     }
   }

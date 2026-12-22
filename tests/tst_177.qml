@@ -567,13 +567,13 @@ Item {
     function row(view) { return cards(view) }
     function musicCard(view) { return cards(view)[0] }
 
-    function test_alone_it_is_the_left_half_beside_others_it_is_300_with_three_at_most_a_third() {
+    function test_alone_it_is_the_whole_width_beside_others_it_is_300_with_three_at_most_a_third() {
       var s = setup({ music: player() }, [])
       wait(250)
       var c = cards(s.view)
       compare(c.length, 1)
-      verify(near(c[0].width, 455, 0.5), "sama: lijeva polovica, ne cijela širina: " + c[0].width)
-      verify(c[0].x + c[0].width <= s.view.width / 2)
+      verify(near(c[0].width, s.view.width - 20, 0.5), "sama: cijela širina (1.91.0): " + c[0].width)
+      compare(c[0].height, 86)
       gone(s)
       s = setup({ music: player() }, work(1)); wait(250)
       c = cards(s.view)
@@ -678,6 +678,31 @@ Item {
       verify(near(c.color.r, acc.r) && near(c.color.g, acc.g) && near(c.color.b, acc.b), "bez omota: boja teme")
       verify(near(c.color.a, 0.2))
       gone(s)
+    }
+    function test_alone_it_is_one_row_with_the_cover_the_words_the_buttons_and_a_long_wave() {
+      var s = setup({ music: player(), sound: withSound(player()) }, []); wait(250)
+      var c = musicCard(s.view)
+      var icon = findByName(c, "cardIcon"), title = findByName(c, "cardTitle"), keys = findByName(c, "cardKeys"), wave = findByName(c, "cardLongWave")
+      verify(wave.visible && keys.visible && !findByName(c, "cardWave").visible, "duga crta umjesto pet crtica")
+      compare(icon.width, 66)
+      var ty = title.mapToItem(c, 0, 0), ky = keys.mapToItem(c, 0, 0), wy = wave.mapToItem(c, 0, 0)
+      verify(ty.x + title.width <= ky.x, "naslov ne ide pod gumbe")
+      verify(ky.x + keys.width < wy.x, "gumbi su prije crte")
+      verify(wy.x + wave.width <= c.width, "crta stane")
+      verify(near(ky.y + keys.height / 2, c.height / 2, 1), "gumbi su u istom redu")
+      verify(findByName(c, "cardPlayDisc").visible, "krug iza gumba za pokretanje")
+      compare(find(wave, "waveDash").length, 50)
+      gone(s)
+      s = setup({ music: player() }, work(1)); wait(250)
+      c = musicCard(s.view)
+      verify(!findByName(c, "cardLongWave").visible && !findByName(c, "cardPlayDisc").visible, "uz druge je kartica kakva je bila")
+      gone(s)
+    }
+    function test_the_long_wave_is_the_last_samples_with_the_newest_on_the_right() {
+      compare(W.trail([], 4), [0, 0, 0, 0])
+      compare(W.trail([0.5, 1], 4), [0, 0, 0.5, 1])
+      compare(W.trail([1, 0.5, 0.25, 0.5, 1], 4), [0.5, 0.25, 0.5, 1])
+      compare(W.trail([0.001, 0.002], 2), [0, 0])
     }
     function test_the_dashes_of_the_card_count_as_seen_only_while_the_overview_is_open() {
       var snd = withSound(player())

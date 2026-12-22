@@ -21,6 +21,7 @@ import "Wave.js" as W
 // The card of the music (1.77.0) is 100 high: above the cover, the words and five dashes that follow the sound (Wave.qml), under them
 // the three buttons in a row of their own; its ground is the color of the cover that goes from the left, smoothly, into the dark (grey, or
 // none: the theme's, as before).
+// Alone it is over both columns (1.91.0), 86 high, in one row: the cover 66, the words, the three buttons (play in a light circle) and a long wave of the last 2 s of the sound.
 ClippingRectangle {
   id: card
   required property var view
@@ -32,6 +33,9 @@ ClippingRectangle {
   readonly property bool light: view.lightTheme
   readonly property color text1: Commons.Color.popups.text
   readonly property bool twoRows: act.kind === "music"
+  property bool wide: false  // the music alone, over both columns (1.91.0)
+  readonly property real wideKeysAt: 0.458  // the middle of the play button, as a part of the width
+  readonly property real wideWaveAt: 0.554  // where the long wave begins
   readonly property var coverHue: twoRows && otok.sound ? otok.sound.hue : null
   // The ground of the music with a cover: { from, mid, to } (Wave.js), the words read on it at least 4.5 to 1.
   readonly property var wash: coverHue ? W.wash(coverHue, Commons.Color.popups.background, text1, 0.72) : null
@@ -119,7 +123,7 @@ ClippingRectangle {
   readonly property bool hovered: aim.hovered
   readonly property bool cardTip: true  // its bubble may have 6 lines (the others 4)
 
-  radius: Style.space(16)
+  radius: Style.space(wide ? 18 : 16)
   color: wash ? wash.to : Util.alpha(d.hue, d.art || d.who ? 0.1 : 0.2)
   // The music with a cover: one color that goes from the left into the dark, nothing else under the words.
   Rectangle {
@@ -167,13 +171,31 @@ ClippingRectangle {
   }
 
   // What is above the buttons of the music: the cover, the words and the dashes are centered in it; for the others it is the whole card.
-  Item { id: upper; width: parent.width; height: card.twoRows ? Style.space(64) : card.height }
+  Item { id: upper; width: parent.width; height: card.twoRows && !card.wide ? Style.space(64) : card.height }
+  // Over both columns: a soft light of the cover's color round the cover, and a thin edge round the card (1.91.0).
+  Repeater {
+    model: card.wide ? 4 : 0
+    Rectangle {
+      required property int index
+      readonly property real out: Style.space(3) * (index + 1)
+      x: icon.x - out; y: icon.y - out; width: icon.width + 2 * out; height: width; radius: Style.space(14) + out
+      color: Util.alpha(card.d.hue || card.text1, 0.07)
+    }
+  }
+  Rectangle {
+    objectName: "cardRim"
+    visible: card.wide
+    anchors.fill: parent
+    radius: card.radius
+    color: "transparent"
+    border { width: 1; color: Util.alpha(card.text1, 0.09) }
+  }
   Item {
     id: icon
     objectName: "cardIcon"
     x: Style.space(10)
     anchors.verticalCenter: upper.verticalCenter
-    width: Style.space(44); height: width
+    width: Style.space(card.wide ? 66 : 44); height: width
     Face {
       visible: card.act.kind === "agent"
       width: parent.width
@@ -195,7 +217,7 @@ ClippingRectangle {
     ClippingRectangle {
       visible: card.act.kind !== "agent"
       anchors.fill: parent
-      radius: Style.space(11)
+      radius: Style.space(card.wide ? 14 : 11)
       color: card.act.kind === "main" ? Util.alpha(card.purple, 0.2) : Util.alpha(card.text1, 0.1)
       Image { id: cover; objectName: "cardCover"; anchors.fill: parent; source: card.d.art; sourceSize.width: 128; sourceSize.height: 128; fillMode: Image.PreserveAspectCrop; asynchronous: true }
       Plain { anchors.centerIn: parent; visible: card.act.kind === "music" && cover.status !== Image.Ready; elide: Text.ElideNone; font.pixelSize: Style.font.title; text: "\u{F075A}" }
@@ -206,14 +228,14 @@ ClippingRectangle {
   }
   Column {
     id: textCol
-    anchors { left: icon.right; leftMargin: Style.space(12); right: card.twoRows ? dashes.left : ends.left; rightMargin: Style.space(12); verticalCenter: upper.verticalCenter }
+    anchors { left: icon.right; leftMargin: Style.space(12); right: card.wide ? keys.left : card.twoRows ? dashes.left : ends.left; rightMargin: Style.space(12); verticalCenter: upper.verticalCenter }
     spacing: Style.space(1)
     // A long name goes into a second line (the artist is then in the bubble); an agent's stays one line.
     Plain {
       id: name
       objectName: "cardTitle"
       width: agentTaskChip.visible ? Math.min(implicitWidth, Math.max(0, parent.width - agentTaskChip.width - Style.space(10))) : parent.width
-      font.pixelSize: Style.font.body
+      font.pixelSize: card.wide ? Style.font.subtitle : Style.font.body
       font.bold: true
       text: card.d.title
       wrapMode: card.act.kind === "agent" ? Text.NoWrap : Text.Wrap
@@ -231,7 +253,7 @@ ClippingRectangle {
         color: card.otok.ink(Qt.color("#3FB950"))
         text: D.MARKS.test.glyph
       }
-      Plain { objectName: "cardDatum"; visible: text !== "" && name.lineCount < 2; width: parent.width - (flask.visible ? flask.width + parent.spacing : 0); font.pixelSize: Style.font.bodySmall; color: card.otok.dim(0.85); text: card.datumText }
+      Plain { objectName: "cardDatum"; visible: text !== "" && name.lineCount < 2; width: parent.width - (flask.visible ? flask.width + parent.spacing : 0); font.pixelSize: card.wide ? Style.font.body : Style.font.bodySmall; color: card.otok.dim(0.85); text: card.datumText }
     }
   }
   LinearChip {
@@ -246,7 +268,7 @@ ClippingRectangle {
   Wave {
     id: dashes
     objectName: "cardWave"
-    visible: card.twoRows && !card.ended
+    visible: card.twoRows && !card.wide && !card.ended
     anchors { right: parent.right; rightMargin: Style.space(14); verticalCenter: upper.verticalCenter }
     sound: card.otok.sound || null
     seen: visible && card.view.live && card.view.visible
@@ -255,16 +277,38 @@ ClippingRectangle {
     fallback: card.text1
     most: Style.space(30); dash: Style.space(4); gap: Style.space(3)
   }
+  Wave {
+    id: longWave
+    objectName: "cardLongWave"
+    visible: card.wide && !card.ended
+    x: card.width * card.wideWaveAt
+    width: card.width - x - Style.space(26)
+    anchors.verticalCenter: parent.verticalCenter
+    sound: card.otok.sound || null
+    seen: visible && card.view.live && card.view.visible
+    ground: card.wash ? [W.washAt(card.wash, x / card.width), W.washAt(card.wash, (x + width) / card.width)] : Commons.Color.popups.background
+    fallback: card.text1
+    bars: 50
+    most: Style.space(42); dash: Style.space(4); gap: (width - bars * dash) / (bars - 1)
+  }
   Row {
     id: keys
     objectName: "cardKeys"
     visible: card.twoRows && !card.ended
-    anchors.horizontalCenter: parent.horizontalCenter
-    y: upper.height + (card.height - Style.space(3) - upper.height - height) / 2
-    spacing: Style.space(26)
-    MusicKey { objectName: "cardPrev"; text: "\u{F04AE}"; can: !!card.player && card.player.canGoPrevious === true; onClicked: card.player.previous() }
-    MusicKey { objectName: "cardPlay"; text: card.player && card.player.isPlaying ? "\u{F03E4}" : "\u{F040A}"; can: !!card.player && card.player.canTogglePlaying === true; onClicked: card.player.togglePlaying() }
-    MusicKey { objectName: "cardNext"; text: "\u{F04AD}"; can: !!card.player && card.player.canGoNext === true; onClicked: card.player.next() }
+    x: card.wide ? card.width * card.wideKeysAt - width / 2 : (card.width - width) / 2
+    y: card.wide ? (card.height - height) / 2 : upper.height + (card.height - Style.space(3) - upper.height - height) / 2
+    spacing: Style.space(card.wide ? 30 : 26)
+    MusicKey { objectName: "cardPrev"; font.pixelSize: card.wide ? Style.font.title * 1.5 : Style.font.title; text: "\u{F04AE}"; can: !!card.player && card.player.canGoPrevious === true; onClicked: card.player.previous() }
+    MusicKey {
+      id: playKey
+      objectName: "cardPlay"; text: card.player && card.player.isPlaying ? "\u{F03E4}" : "\u{F040A}"; can: !!card.player && card.player.canTogglePlaying === true; onClicked: card.player.togglePlaying()
+      // Over both columns the play button is dark in a light circle (1.91.0).
+      color: card.wide ? Commons.Color.popups.background : card.text1
+      font.pixelSize: card.wide ? Style.font.title * 1.3 : Style.font.title
+      opacity: !can ? 0.35 : card.wide ? 1 : hovered ? 1 : 0.8
+      Rectangle { objectName: "cardPlayDisc"; z: -1; visible: card.wide; anchors.centerIn: parent; width: Style.space(38); height: width; radius: width / 2; color: card.text1 }
+    }
+    MusicKey { objectName: "cardNext"; font.pixelSize: card.wide ? Style.font.title * 1.5 : Style.font.title; text: "\u{F04AD}"; can: !!card.player && card.player.canGoNext === true; onClicked: card.player.next() }
   }
   Row {
     id: ends

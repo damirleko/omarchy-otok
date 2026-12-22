@@ -12,8 +12,8 @@ Item {
   required property var otok
   readonly property var acts: view.acts
   readonly property real gap: Style.space(10)
-  // 100 high while the card of the music is among them (its buttons are in a row of their own), else 64.
-  readonly property real cardH: Style.space(plan.tall ? 100 : 64)
+  // 86 high while the card of the music is alone (one row over both columns, 1.91.0), 100 while it is among others (its buttons are in a row of their own), else 64.
+  readonly property real cardH: Style.space(plan.wide ? 86 : plan.tall ? 100 : 64)
   readonly property var plan: AC.layout(width, acts.length, gap, Style.space(52), acts.map(function(a) { return a.kind }), Style.space(AC.MUSIC_W))
   readonly property bool any: acts.length > 0
   // The name of an activity that waits behind "+N".
@@ -64,6 +64,7 @@ Item {
       view: strip.view
       otok: strip.otok
       act: keyed.row(rid)
+      wide: !!strip.plan.wide && act.kind === "music"
       go: Style.reduceMotion ? 0.5 : strip.sweep
       x: strip.plan.cards[index] ? strip.plan.cards[index].x : 0
       y: strip.gap

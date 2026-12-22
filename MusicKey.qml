@@ -6,6 +6,7 @@ Plain {
   id: key
   property bool can: true
   signal clicked()
+  readonly property bool hovered: keyMouse.containsMouse
   elide: Text.ElideNone
   font.pixelSize: Style.font.title
   opacity: !can ? 0.35 : keyMouse.containsMouse ? 1 : 0.8
