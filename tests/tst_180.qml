@@ -318,12 +318,12 @@ Item {
       gone(s)
     }
 
-    function test_11_a_small_card_has_the_importance_as_an_edge_the_number_without_the_team_and_a_title_of_two_lines() {
+    function test_11_a_small_card_has_the_importance_as_an_edge_the_whole_identifier_and_a_title_of_two_lines() {
       var long = "Potro\u0161eni boxevi: nedostaje 214 komada Maje Ga\u0161pari\u0107 na boxu 578 ".repeat(3)
       var s = open({ listKind: "linear" }, [task(1), task(102, { priority: 2, title: long })])
       var c = smalls(s)[0]
       compare(big(s).width, 152, "velika je u\u017ea")
-      compare(findByName(c, "linearNum").text, "102")
+      compare(findByName(c, "linearNum").text, "H-102")
       var edge = findByName(findByName(c, "linearPrio"), "linearEdge")
       verify(edge.visible && edge.width === 3 && edge.mapToItem(c, 0, 0).x === 0, "rub uz lijevu stranicu")
       var t = findByName(c, "linearTitle")
