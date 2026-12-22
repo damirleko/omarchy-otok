@@ -535,6 +535,9 @@ Item {
     property string end
     property string sign
     property color tint: view.soft  // the color of the sign
+    property real signSize: Style.space(16)  // of a sign of its own
+    property string hue: ""  // the circle's ground and edge in the sign's color, as a Chip with a hue
+    property bool off: false  // the sign of the list that is not shown: a grey circle
     property string shape: ""  // Amp's icon in place of the sign: "orb" or "cube"
     property var jobs: []  // the icon is the first one's
     property string iconName: ""
@@ -543,7 +546,6 @@ Item {
     property string buttonName: ""
     property string tipWords: ""  // the words of the bubble when they are not the name and "klik mijenja prikaz"
     readonly property string tipText: tipWords !== "" ? tipWords : button ? text + " \u00B7 klik mijenja prikaz" : text
-    readonly property real circleX: signed.contentWidth / 2 - Style.space(13)  // the left edge of the circle of the button on the mouse
     property bool shut: false  // clicked: the bubble stays shut until the mouse has left
     signal clicked()
     // A part with a sign of its own has no title: the sign says what it is, and its words are in the tip and for the reader of the screen.
@@ -552,33 +554,37 @@ Item {
     height: Style.space(26)
     Accessible.role: Accessible.Heading
     Accessible.name: text
-    Small {
+    Glyph {
       id: signed
       objectName: "headSign"
-      width: head.signOnly ? Style.space(22) : Style.space(20)
-      anchors.verticalCenter: parent.verticalCenter
-      font.pixelSize: head.signOnly ? Style.space(18) : Style.font.bodySmall
-      text: parent.sign
+      centered: head.signOnly
+      midX: Style.space(B.SIZE) / 2
+      width: head.signOnly ? implicitWidth : Style.space(20)
+      font.pixelSize: head.signOnly ? head.signSize : Style.font.bodySmall
+      text: head.sign
       color: head.signOnly ? head.tint : view.soft
-      elide: Text.ElideNone
       Accessible.ignored: true  // the Head says its name, the glyph is only a picture
       HoverHandler { id: headAim; enabled: head.signOnly }
       Tip {
         objectName: "headTip"
         open: (headAim.hovered || headButton.containsMouse) && !head.shut
-        anchors { left: parent.right; leftMargin: Style.space(4); verticalCenter: parent.verticalCenter }
+        x: Style.space(B.SIZE + 4) - parent.x  // beside the circle
+        y: (parent.height - height) / 2
         text: head.tipText
       }
     }
-    // The circle of the button on the mouse is 26 x 26 with its middle on the middle of the sign; the place to click is 28 x 26.
+    // The sign's circle, as big as a round Chip.
     Rectangle {
+      id: headCircle
       objectName: "prsHeadCircle"
       visible: head.button
-      x: signed.contentWidth / 2 - width / 2
       y: (parent.height - height) / 2
-      width: Style.space(26); height: width; radius: width / 2
+      width: Style.space(B.SIZE); height: width; radius: width / 2
       z: -1
-      color: Util.alpha(Commons.Color.popups.text, headButton.containsMouse ? 0.16 : 0)
+      color: head.hue !== "" ? Util.alpha(head.hue, headButton.containsMouse ? B.WASH_HOVER : B.WASH)
+        : Util.alpha(Commons.Color.popups.text, headButton.containsMouse ? 0.16 : head.off ? B.GREY : 0.03)
+      border.width: 1
+      border.color: head.hue !== "" ? Util.alpha(head.hue, B.EDGE) : Util.alpha(Commons.Color.popups.text, head.off ? B.GREY_LINE : B.LINE)
       scale: headButton.pressed ? 0.96 : 1
       Behavior on color { ColorAnimation { duration: Style.duration(140) } }
       Behavior on scale { NumberAnimation { duration: Style.duration(120); easing.type: Easing.OutCubic } }
@@ -587,8 +593,7 @@ Item {
       id: headButton
       objectName: head.buttonName
       enabled: head.button
-      x: signed.contentWidth / 2 - width / 2
-      width: Style.space(28); height: Style.space(26)
+      anchors.fill: headCircle
       hoverEnabled: true
       cursorShape: Qt.PointingHandCursor
       Accessible.role: Accessible.Button
@@ -613,11 +618,13 @@ Item {
     property real reveal: 0
     property real extra: 0
     visible: reveal > 0
-    width: Style.space(26) + extra * reveal; height: Style.space(26); radius: height / 2
+    y: (parent.height - height) / 2
+    // As high as the sign's circle and starting on it; the views end where they did beside a circle of 26.
+    width: Style.space(B.SIZE) + (extra - Style.space(2)) * reveal; height: Style.space(B.SIZE); radius: height / 2
     color: Util.alpha(Commons.Color.popups.text, 0.08)
     Rectangle {
       opacity: parent.reveal
-      x: Style.space(29); y: Style.space(7)
+      x: Style.space(31); y: Style.space(8)
       width: 1; height: Style.space(12)
       color: Util.alpha(Commons.Color.popups.text, 0.22)
     }
@@ -706,16 +713,19 @@ Item {
     property string tipText: ""
     property bool shut: false
     signal clicked()
-    width: Style.space(28)
-    height: Style.space(26)
+    width: Style.space(B.SIZE)
+    height: width
+    y: (parent.height - height) / 2
     Accessible.role: Accessible.Button
     Accessible.name: "Linear"
     Accessible.onPressAction: tab.clicked()
     Rectangle {
       objectName: "linearPill"
       anchors.centerIn: parent
-      width: Style.space(24); height: width; radius: width / 2
-      color: tab.on ? Util.alpha(view.linearInk.lilac, tabMouse.containsMouse ? 0.18 : 0.11) : Util.alpha(Commons.Color.popups.text, tabMouse.containsMouse ? 0.12 : 0)
+      width: Style.space(B.SIZE); height: width; radius: width / 2
+      color: tab.on ? Util.alpha(view.linearInk.lilac, tabMouse.containsMouse ? B.WASH_HOVER : B.WASH) : Util.alpha(Commons.Color.popups.text, tabMouse.containsMouse ? 0.16 : B.GREY)
+      border.width: 1
+      border.color: tab.on ? Util.alpha(view.linearInk.lilac, B.EDGE) : Util.alpha(Commons.Color.popups.text, B.GREY_LINE)
       scale: tabMouse.pressed ? 0.96 : 1
       Behavior on color { ColorAnimation { duration: Style.duration(140) } }
       Behavior on scale { NumberAnimation { duration: Style.duration(120); easing.type: Easing.OutCubic } }
@@ -723,13 +733,13 @@ Item {
         objectName: "linearLogo"
         anchors.centerIn: parent
         kind: "logo"
-        size: Style.space(14)
+        size: Style.space(12)
         tone: tab.on ? view.linearInk.lilac : Util.alpha(Commons.Color.popups.text, 0.5)
       }
       Rectangle {
         objectName: "linearDot"
         visible: tab.bad
-        x: parent.width - width - Style.space(2); y: Style.space(2)
+        x: parent.width - width - Style.space(1); y: Style.space(1)
         width: Style.space(7); height: width; radius: width / 2
         color: view.signInk.notes
         border { width: 1; color: Util.alpha(Commons.Color.popups.background, 0.9) }
@@ -2939,12 +2949,12 @@ Item {
         readonly property real extra: Style.space(view.linearOn ? 93 : 65)  // what the capsule has beside the icon: the views
         property real reveal: view.listPick ? 1 : 0
         Behavior on reveal { enabled: !Style.reduceMotion; NumberAnimation { duration: Style.duration(200); easing.type: Easing.OutCubic } }
-        readonly property real capX: view.linearOn ? linearTab.x + Style.space(1) : prsHead.circleX
+        readonly property real capX: view.linearOn ? linearTab.x : prsHead.x
         readonly property real tabsEnd: linearTab.x + linearTab.width + (view.linearOn ? listHead.extra * listHead.reveal : 0)
         // 1.87.0: while the place of the quick notes is gone, a small pen after the icons opens its menu here; the search gives way.
         property real jotReveal: view.jotPick && view.jotGone ? 1 : 0
         Behavior on jotReveal { enabled: !Style.reduceMotion; NumberAnimation { duration: Style.duration(200); easing.type: Easing.OutCubic } }
-        readonly property real afterTabs: tabsEnd + (view.jotGone ? Style.space(30) + view.jotExtra * jotReveal : 0)
+        readonly property real afterTabs: tabsEnd + (view.jotGone ? Style.space(B.SIZE + B.GAP) + view.jotExtra * jotReveal : 0)
         readonly property var views: view.linearOn ? [{ name: "cards", words: "Kartice" }, { name: "board", words: "Ploča" }, { name: "rows", words: "Redci" }]
           : [{ name: "cards", words: "Kartice" }, { name: "rows", words: "Redci" }]
         readonly property string current: view.linearBoard ? "board" : view.rowsMode ? "rows" : "cards"
@@ -2958,13 +2968,15 @@ Item {
           id: prsHead
           width: Style.space(28)
           sign: "\u{F04C2}"; tint: view.linearOn ? view.soft : view.signInk.prs; text: "Otvoreni PR-ovi"
+          hue: view.linearOn ? "" : view.signInk.prs
+          off: view.linearOn
           tipWords: view.linearOn ? "Otvoreni PR-ovi" : "Otvoreni PR-ovi \u00B7 klik bira prikaz"
           button: true; buttonName: "prsHeadButton"
           onClicked: view.linearOn ? view.otok.setList("prs") : view.listPick = !view.listPick
         }
         LinearTab {
           id: linearTab
-          x: Style.space(32) + (view.linearOn ? 0 : listHead.extra * listHead.reveal)
+          x: Style.space(B.SIZE + B.GAP) + (view.linearOn ? 0 : listHead.extra * listHead.reveal)
           on: view.linearOn
           bad: view.linearKeyBad
           tipText: view.linearWhyText !== "" ? view.linearWhyText : "Linear \u00B7 " + view.linearAtText() + (view.linearOn ? " \u00B7 klik bira prikaz" : "")
@@ -2979,12 +2991,12 @@ Item {
           open: view.listPick
           onChosen: function(name) { view.otok.setView(view.linearOn ? "linear" : "prs", name); view.listPick = false }
         }
-        JotMenu { x: jotBack.x - Style.space(1); prefix: "jotBack"; reveal: listHead.jotReveal }
+        JotMenu { x: jotBack.x; prefix: "jotBack"; reveal: listHead.jotReveal }
         Chip {
           id: jotBack
           objectName: "jotBack"
           visible: view.jotGone
-          x: listHead.tabsEnd + Style.space(5)
+          x: listHead.tabsEnd + Style.space(B.GAP)
           anchors.verticalCenter: parent.verticalCenter
           glyph: "\u{F03EB}"
           ink: view.signInk.jot
@@ -2998,6 +3010,7 @@ Item {
           x: listHead.afterTabs + Style.space(6)
           anchors.verticalCenter: parent.verticalCenter
           glyph: "\u{F0349}"
+          signSize: Style.space(17)  // the magnifier and the bin look as large as the signs of the parts
           tip: "Traži"
           tipBelow: true
           onClicked: view.openSearch()
@@ -3238,12 +3251,12 @@ Item {
         z: view.jotPick ? 20 : 0  // the bubbles lie over the cards
         property real reveal: view.jotPick && !view.jotGone ? 1 : 0
         Behavior on reveal { enabled: !Style.reduceMotion; NumberAnimation { duration: Style.duration(200); easing.type: Easing.OutCubic } }
-        readonly property real fieldX: Style.space(28) + view.jotExtra * reveal
-        JotMenu { x: jotSign.circleX; reveal: view.jotGone ? (view.jotPick && !prsPart.visible ? 1 : 0) : jotHead.reveal }
+        readonly property real fieldX: Style.space(B.SIZE + B.GAP) + view.jotExtra * reveal
+        JotMenu { x: jotSign.x; reveal: view.jotGone ? (view.jotPick && !prsPart.visible ? 1 : 0) : jotHead.reveal }
         Head {
           id: jotSign
           width: Style.space(28)
-          sign: view.jotNow.glyph; tint: view.signInk.jot; text: view.jotView === "notes" ? "Zapiši" : view.jotNow.words
+          sign: view.jotNow.glyph; signSize: Style.space(15); tint: view.signInk.jot; hue: view.signInk.jot; text: view.jotView === "notes" ? "Zapiši" : view.jotNow.words
           tipWords: (view.jotView === "notes" ? "Zapiši" : view.jotNow.words) + " \u00B7 klik bira prikaz"
           button: true; buttonName: "jotHeadButton"
           onClicked: view.jotPick = !view.jotPick
@@ -3737,6 +3750,7 @@ Item {
           visible: view.noteGroups.length > 0
           anchors { right: parent.right; verticalCenter: parent.verticalCenter }
           glyph: "\u{F0A7A}"  // a bin: takes away the notifications, never the jobs
+          signSize: Style.space(17)
           tip: "Obriši obavijesti"
           tipRight: true
           onClicked: view.otok.notes.clear()
@@ -3793,14 +3807,14 @@ Item {
         Behavior on reveal { enabled: !Style.reduceMotion; NumberAnimation { duration: Style.duration(200); easing.type: Easing.OutCubic } }
         Capsule {
           objectName: "limitsCapsule"
-          x: gauge.circleX
+          x: gauge.x
           reveal: limitsHead.reveal
           extra: Style.space(93)
         }
         Head {
           id: gauge
           width: Style.space(28)
-          sign: "\u{F04C5}"; tint: view.signInk.limits; text: "Limiti"
+          sign: "\u{F04C5}"; tint: view.signInk.limits; hue: view.signInk.limits; text: "Limiti"
           tipWords: "Limiti \u00B7 klik bira prikaz"
           button: true; buttonName: "limitsHeadButton"
           onClicked: view.limitsPick = !view.limitsPick
@@ -3808,7 +3822,7 @@ Item {
         ViewPicks {
           model: [{ name: "cards", words: "Kartice" }, { name: "rows", words: "Redci" }, { name: "rings", words: "Prsteni" }]
           prefix: "limitsView"
-          from: gauge.circleX
+          from: gauge.x
           reveal: limitsHead.reveal
           current: view.limitsView
           open: view.limitsPick

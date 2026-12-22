@@ -25,6 +25,7 @@ Rectangle {
   property color ink: hue === "" ? Commons.Color.popups.text : Commons.Color.background.hslLightness > 0.5 ? Qt.darker(hue, 1.7) : hue
   property real pad: Style.space(8)
   property string number: ""  // the key that does the same
+  property real signSize: Style.font.body
   property real glow: 0  // how much of the tint it has
   readonly property bool round: glyph !== "" || image !== ""
   readonly property bool pictured: image !== "" && picture.status === Image.Ready
@@ -46,12 +47,10 @@ Rectangle {
   Behavior on scale { NumberAnimation { duration: Style.duration(120); easing.type: Easing.OutCubic } }
   border.width: 1
   border.color: hue !== "" ? Util.alpha(hue, B.EDGE) : Util.alpha(Commons.Color.popups.text, B.LINE)
-  Plain {
+  Glyph {
     id: sign
-    anchors.centerIn: parent
     visible: chip.glyph !== "" && !chip.done && !chip.pictured
-    elide: Text.ElideNone
-    font.pixelSize: Style.font.body
+    font.pixelSize: chip.signSize
     color: chip.ink
     text: chip.glyph
   }
