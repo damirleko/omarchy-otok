@@ -813,7 +813,7 @@ Item {
     property bool big: false
     property bool copied: false
     z: shotMouse.containsMouse ? 20 : 0
-    readonly property real corner: Style.space(big ? 16 : 12)
+    readonly property real corner: Style.space(big ? 16 : 14)
     readonly property string at: shot && shot.at ? Qt.formatTime(new Date(shot.at), "HH:mm") : ""
     readonly property string path: shot ? String(shot.path) : ""
     Accessible.role: Accessible.Button
@@ -837,7 +837,7 @@ Item {
       radius: sc.corner
       color: "transparent"
       border.width: shotMouse.containsMouse ? 2 : 1
-      border.color: shotMouse.containsMouse ? Commons.Color.accent : Util.alpha(Commons.Color.popups.text, 0.14)
+      border.color: shotMouse.containsMouse ? Commons.Color.accent : Util.alpha(Commons.Color.popups.text, 0.12)
     }
     MouseArea {
       id: shotMouse
@@ -1694,18 +1694,18 @@ Item {
       objectName: "linearId"
       visible: lc.big
       x: Style.space(lc.detail ? 44 : 12)
-      y: Style.space(11)
+      y: Style.space(21) - height / 2  // the middle of the importance sign (11 + 20 / 2)
       width: lc.width - Style.space(24) - Style.space(30)
-      font.pixelSize: Style.space(19)
+      font.pixelSize: Style.space(15)
       font.bold: true
-      color: Commons.Color.popups.text
+      color: view.soft
       text: lc.ident
     }
     Plain {
       id: titleText
       objectName: "linearTitle"
       x: lc.titleX
-      y: lc.big ? Style.space(11) + Style.space(19) * 1.3 + Style.space(10) : (lc.height - height) / 2
+      y: lc.big ? Style.space(39) : (lc.height - height) / 2
       width: lc.titleW
       font.pixelSize: Style.font.body
       font.bold: lc.big
@@ -1743,19 +1743,19 @@ Item {
       color: lc.prInk
       elide: Text.ElideNone
     }
-    PickSign {  // the big card: the state at the bottom left
+    PickSign {  // the big card: the state at the bottom left; it and the PR sign are level with the round button's middle
       objectName: "linearState"
       visible: lc.big
       task: lc.modelData; host: lc; field: "state"; lv: lc.lv; above: true
       size: Style.space(19)
       x: Style.space(12)
-      y: lc.height - height - Style.space(10)
+      y: lc.height - Style.space(10) - (Style.space(B.SIZE) + height) / 2
     }
     Plain {
       objectName: "linearPrBig"
       visible: lc.big && lc.prSign !== ""
       x: Style.space(12) + Style.space(28)
-      y: lc.height - height - Style.space(10) - Style.space(1)
+      y: lc.height - Style.space(10) - (Style.space(B.SIZE) + height) / 2
       text: lc.prSign
       font.pixelSize: Style.space(18)
       color: lc.prInk
@@ -1764,7 +1764,7 @@ Item {
     Chip {  // 1.83.0: back to the list
       objectName: "linearBack"
       visible: lc.detail
-      x: Style.space(10); y: Style.space(9)
+      x: Style.space(10); y: Style.space(7)
       glyph: "\u{F0141}"; tip: "Natrag"; tipLeft: true; tipBelow: true
       onClicked: view.otok.linearDetailClose()
     }
@@ -1772,7 +1772,7 @@ Item {
       objectName: "linearComments"
       visible: lc.detail && !!lc.dv && lc.dv.comments > 0
       x: lc.width - Style.space(12) - Style.space(20) - Style.space(12) - width
-      y: Style.space(13)
+      y: Style.space(21) - height / 2  // on one line with the identifier and the importance
       spacing: Style.space(4)
       Plain { text: "\u{F017A}"; font.pixelSize: Style.space(15); color: view.linearInk.card; elide: Text.ElideNone }
       Plain { objectName: "linearCommentsN"; text: lc.dv ? lc.dv.comments + (lc.dv.more ? "+" : "") : ""; font.pixelSize: Style.font.bodySmall; font.bold: true; color: view.soft; elide: Text.ElideNone }
@@ -1877,7 +1877,7 @@ Item {
       radius: lc.round
       color: Qt.darker(Commons.Color.popups.background, 1.4)
       border.width: 1
-      border.color: Util.alpha(Commons.Color.popups.text, 0.14)
+      border.color: Util.alpha(Commons.Color.popups.text, 0.12)
       MouseArea { anchors.fill: parent; hoverEnabled: true }  // nothing under it takes a click
       Image {
         objectName: "linearPicImage"
@@ -1887,7 +1887,7 @@ Item {
         fillMode: Image.PreserveAspectFit
         asynchronous: true
       }
-      Chip { objectName: "linearPicBack"; x: Style.space(10); y: Style.space(9); glyph: "\u{F0141}"; tip: "Natrag"; tipLeft: true; tipBelow: true; onClicked: lc.picAt = -1 }
+      Chip { objectName: "linearPicBack"; x: Style.space(10); y: Style.space(7); glyph: "\u{F0141}"; tip: "Natrag"; tipLeft: true; tipBelow: true; onClicked: lc.picAt = -1 }
       Chip { objectName: "linearPicPrev"; visible: lc.pics.length > 1; x: Style.space(10); y: (parent.height - height) / 2; glyph: "\u{F0141}"; tip: "Prethodna"; tipLeft: true
         onClicked: lc.picAt = (lc.picAt + lc.pics.length - 1) % lc.pics.length }
       Chip { objectName: "linearPicNext"; visible: lc.pics.length > 1; x: parent.width - Style.space(10) - width; y: (parent.height - height) / 2; glyph: "\u{F0142}"; tip: "Sljedeća"; tipRight: true

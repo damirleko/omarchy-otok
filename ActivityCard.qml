@@ -123,7 +123,7 @@ ClippingRectangle {
   readonly property bool hovered: aim.hovered
   readonly property bool cardTip: true  // its bubble may have 6 lines (the others 4)
 
-  radius: Style.space(wide ? 18 : 16)
+  radius: Style.space(16)
   color: wash ? wash.to : Util.alpha(d.hue, d.art || d.who ? 0.1 : 0.2)
   // The music with a cover: one color that goes from the left into the dark, nothing else under the words.
   Rectangle {
@@ -188,7 +188,7 @@ ClippingRectangle {
     anchors.fill: parent
     radius: card.radius
     color: "transparent"
-    border { width: 1; color: Util.alpha(card.text1, 0.09) }
+    border { width: 1; color: Util.alpha(card.text1, 0.12) }
   }
   Item {
     id: icon
