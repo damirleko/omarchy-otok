@@ -2373,13 +2373,16 @@ Item {
     readonly property string timeText: kind === "agent" ? "sada" : job ? Qt.formatTime(new Date(job.at), "HH:mm") : newest ? Qt.formatTime(new Date(newest.at), "HH:mm") : ""
     readonly property string words: view.tlWords(item)
     // What the card does not write, in the bubble on the mouse: how long an agent works and what it said last; what a job took and said;
-    // what a notification says, and how many there are in its group. A title that is cut comes first, whole.
+    // what a notification says, and how many there are in its group. A title that is cut comes first, whole. A row (1.93.0) writes
+    // no time, so the bubble of a job or a notification begins with it.
     readonly property string tipText: {
       if (work) return [view.otok.duration(ran), work.said].filter(Boolean).join(" \u00B7 ")
-      if (job) return view.doneTipText(job)
+      var at = wide ? timeText : ""
+      if (job) return [at, view.doneTipText(job)].filter(Boolean).join(" \u00B7 ")
       if (!newest) return ""
       var body = String(newest.body || "").replace(/\s+/g, " ")
-      return [asked ? newest.summary : "", body, group.notes.length > 1 ? N.notices(group.notes.length) : ""].filter(Boolean).join(" \u00B7 ") || newest.app || ""
+      var said = [asked ? newest.summary : "", body, group.notes.length > 1 ? N.notices(group.notes.length) : ""].filter(Boolean).join(" \u00B7 ") || newest.app || ""
+      return [at, said].filter(Boolean).join(" \u00B7 ")
     }
     readonly property string picture: work ? (work.avatar ? Qt.resolvedUrl("assets/" + work.avatar + ".png") : view.doneIcon(work)) : job ? view.doneIcon(job) : group ? group.icon || "" : ""
     readonly property string corner: work ? view.otok.appBadge(work) : job ? view.otok.appBadge(job) : ""
@@ -2390,15 +2393,15 @@ Item {
     readonly property bool onMouse: hovered || cross.hovered
     readonly property var list: parent && parent.parent && parent.parent.parent && parent.parent.parent.contentY !== undefined ? parent.parent.parent : null
     readonly property real signScale: tall || wide ? 1 : 0.8
-    readonly property real imgX: wide ? Style.space(30) : big ? Style.space(12) : Style.space(10)
+    readonly property real imgX: wide ? Style.space(11) : big ? Style.space(12) : Style.space(10)
     readonly property real titleX: tall ? Style.space(12) : imgX + Style.space(31)
     readonly property real countRoom: many ? countBox.width + Style.space(8) : 0
-    readonly property real askRoom: wide && asked ? askMark.width + Style.space(6) : 0  // the sign of a waiting question stands left of the clock
-    readonly property real taskRoom: wide && dayTask !== null ? dayTaskChip.width + Style.space(6) : 0
-    readonly property real clockRoom: wide ? Math.max(clockText.implicitWidth, kind === "note" ? Style.space(24) : 0) + askRoom + taskRoom : 0
+    readonly property bool crossed: wide && kind === "note" && onMouse  // the cross takes the place of the sign
+    readonly property real taskRoom: wide && dayTask !== null ? dayTaskChip.width + Style.space(8) : 0
+    readonly property real endRoom: wide ? sign.width + Style.space(8) + taskRoom : 0  // a row, from its right edge: the sign and the task
     // The room of the words with nothing else shown on the mouse (this decides whether the bubble needs the whole title) and with the
     // cross of a group (a small card of the column gives it the room only while the mouse is on it).
-    readonly property real titleFull: tall ? width - Style.space(24) : wide ? width - titleX - Style.space(11) - clockRoom - Style.space(8) - countRoom : width - titleX - Style.space(11) - countRoom
+    readonly property real titleFull: tall ? width - Style.space(24) : wide ? width - titleX - Style.space(11) - endRoom - countRoom : width - titleX - Style.space(11) - countRoom
     readonly property real titleW: Math.max(0, titleFull - (!tall && !wide && kind === "note" && onMouse ? Style.space(32) : 0))
     readonly property real lineH: Math.max(1, Math.ceil(boldBodyFont.height))
     objectName: big ? "dayBig" : kind === "job" ? "doneJob" : kind === "note" ? "noteEntry" : kind === "agent" ? "workRow" : kind === "pause" ? "tlPause" : "tlMore"
@@ -2409,7 +2412,7 @@ Item {
     lit: open || cross.hovered || dayTaskChip.hovered  // the card stays lit while the mouse is on its cross or task badge
     z: cross.hovered ? 20 : 0  // the bubble of the cross over the card under it
     tipWords: counted ? (cut ? words + (tipText ? "\n" : "") : "") + tipText : ""
-    Accessible.name: counted ? words : ""
+    Accessible.name: counted ? (wide ? words + ", " + timeText : words) : ""
     // Where it stands with every row closed, which is how the rows lie once it is the one open.
     function closedY() {
       var y = 0, kids = parent.children
@@ -2460,17 +2463,19 @@ Item {
       maximumLineCount: dc.tall ? Math.max(1, Math.min(3, Math.floor((dc.height - y - Style.space(36)) / dc.lineH))) : 1
       text: dc.words
     }
-    // The sign of what it is: a ring (an agent that works), a ring that is full (a job done) or a dot (a notification).
+    // The sign of what it is: a ring (an agent that works), a ring that is full (a job done) or a dot (a notification). In a row
+    // (1.93.0) it stands at the end: the turning ring, a check or a bell; a question that waits has its own sign there (askMark).
     Item {
       id: sign
       objectName: "daySign"
       visible: dc.counted
-      width: (dc.kind === "agent" ? Style.space(16) : Style.space(11)) * dc.signScale
+      width: dc.wide ? Style.space(14) : (dc.kind === "agent" ? Style.space(16) : Style.space(11)) * dc.signScale
       height: width
-      x: dc.wide ? Style.space(15.5) - width / 2 : dc.titleX
+      opacity: dc.crossed ? 0 : 1
+      x: dc.wide ? dc.width - Style.space(11) - width : dc.titleX
       y: dc.tall ? clockText.y + (clockText.implicitHeight - height) / 2 : dc.wide ? (dc.headH - height) / 2 : titleText.y + titleText.height + (clockText.implicitHeight - height) / 2
       Rectangle {
-        visible: dc.kind === "job"
+        visible: dc.kind === "job" && !dc.wide
         anchors.fill: parent
         radius: width / 2
         color: Qt.rgba(0, 0, 0, 0)
@@ -2479,10 +2484,26 @@ Item {
       }
       Rectangle {
         objectName: "tlDot"
-        visible: dc.kind === "note"
+        visible: dc.kind === "note" && !dc.wide
         anchors.centerIn: parent
         width: Style.space(7) * dc.signScale; height: width; radius: width / 2
         color: dc.ink
+      }
+      Ring {
+        objectName: "tlCheck"
+        visible: dc.kind === "job" && dc.wide
+        anchors.fill: parent
+        kind: "done"
+        tint: dc.ink
+      }
+      Plain {
+        objectName: "tlBell"
+        visible: dc.kind === "note" && dc.wide && !dc.asked
+        anchors.centerIn: parent
+        elide: Text.ElideNone
+        font.pixelSize: Style.space(14)
+        color: dc.ink
+        text: "\u{F009A}"
       }
       Ring {
         objectName: "tlRing"
@@ -2496,15 +2517,14 @@ Item {
     Plain {
       id: clockText
       objectName: "dayClock"
-      visible: dc.counted
+      visible: dc.counted && !dc.wide
       elide: Text.ElideNone
-      font.pixelSize: dc.tall ? Style.font.body : dc.wide ? Style.font.bodySmall : Style.font.caption
+      font.pixelSize: dc.tall ? Style.font.body : Style.font.caption
       font.bold: dc.kind === "agent"
       color: dc.kind === "agent" ? view.otok.ink(Commons.Color.accent) : view.soft
       text: dc.timeText
-      opacity: dc.wide && dc.kind === "note" && dc.onMouse ? 0 : 1  // the cross takes its place
-      x: dc.tall ? sign.x + sign.width + Style.space(7) : dc.wide ? dc.width - Style.space(11) - implicitWidth : sign.x + sign.width + Style.space(6)
-      y: dc.tall ? dc.height - Style.space(12) - implicitHeight : dc.wide ? (dc.headH - implicitHeight) / 2 : titleText.y + titleText.height
+      x: sign.x + sign.width + Style.space(dc.tall ? 7 : 6)
+      y: dc.tall ? dc.height - Style.space(12) - implicitHeight : titleText.y + titleText.height
     }
     LinearChip {
       id: dayTaskChip
@@ -2513,21 +2533,23 @@ Item {
       task: dc.counted && !(dc.big && dc.open) ? dc.dayTask : null
       compact: !dc.tall
       x: dc.tall ? clockText.x + clockText.implicitWidth + Style.space(10)
-        : dc.wide ? clockText.x - Style.space(6) - width
+        : dc.wide ? sign.x - Style.space(8) - width
         : clockText.x + clockText.implicitWidth + Style.space(6)
       y: dc.wide ? (dc.headH - height) / 2 : clockText.y + (clockText.implicitHeight - height) / 2
       onHoveredChanged: view.tipHover(dayTaskChip, dayTaskChip.tip)
       Component.onDestruction: view.tipOff(dayTaskChip)
       onClicked: { view.tipOff(dayTaskChip); view.openTaskDetail(dc.dayTask) }
     }
-    // A question that waits (1.80.1): an orange sign of it after the time, in place of the words "Claude is waiting for you".
+    // A question that waits (1.80.1): an orange sign of it after the time (in a row in the place of the sign), in place of the words
+    // "Claude is waiting for you".
     Rectangle {
       id: askMark
       objectName: "askMark"
       visible: dc.asked
       width: Style.space(12); height: width; radius: width / 2
-      x: dc.wide ? dc.width - Style.space(11) - (dc.clockRoom - dc.askRoom) - Style.space(6) - width : clockText.x + clockText.implicitWidth + Style.space(6)
-      y: clockText.y + (clockText.implicitHeight - height) / 2
+      opacity: dc.crossed ? 0 : 1
+      x: dc.wide ? sign.x + (sign.width - width) / 2 : clockText.x + clockText.implicitWidth + Style.space(6)
+      y: dc.wide ? (dc.headH - height) / 2 : clockText.y + (clockText.implicitHeight - height) / 2
       color: dc.ink  // the same as the dot beside the time
       Plain { anchors.centerIn: parent; elide: Text.ElideNone; font.pixelSize: Style.space(9); font.bold: true; color: view.otok.filledInk; text: "?" }
     }
@@ -2540,16 +2562,17 @@ Item {
       height: Style.space(16)
       radius: height / 2
       color: Util.alpha(Commons.Color.popups.text, 0.1)
-      x: dc.tall ? dc.width - Style.space(12) - width : dc.wide ? (dayTaskChip.visible ? dayTaskChip.x : clockText.x) - Style.space(8) - width : dc.width - Style.space(11) - width
+      x: dc.tall ? dc.width - Style.space(12) - width : dc.wide ? (dayTaskChip.visible ? dayTaskChip.x : sign.x) - Style.space(8) - width : dc.width - Style.space(11) - width
       y: dc.tall ? Style.space(11) + (Style.space(36) - height) / 2 : (dc.headH - height) / 2
       Plain { id: countLabel; anchors.centerIn: parent; font.pixelSize: Style.font.caption; color: view.soft; text: dc.steps.length }
     }
-    // The cross takes the whole group of a notification away; it is seen only on the mouse, in room kept for it, so nothing moves.
+    // The cross takes the whole group of a notification away; it is seen only on the mouse, in room kept for it (in a row the place of
+    // the sign), so nothing moves.
     Chip {
       id: cross
       objectName: "noteForget"
       visible: dc.kind === "note"
-      x: dc.tall ? dc.width - Style.space(12) - width : dc.width - Style.space(8) - width
+      x: dc.tall ? dc.width - Style.space(12) - width : dc.wide ? sign.x + (sign.width - width) / 2 : dc.width - Style.space(8) - width
       y: dc.tall ? dc.height - Style.space(12) - height : (dc.headH - height) / 2
       enabled: dc.onMouse  // not a click where it cannot be seen
       opacity: dc.onMouse ? 1 : 0
@@ -2564,7 +2587,7 @@ Item {
       id: stepsBox
       objectName: "doneSteps"
       visible: dc.open && !dc.big
-      x: dc.wide ? Style.space(63) : Style.space(11)
+      x: dc.wide ? dc.titleX : Style.space(11)
       y: dc.baseHeight
       width: dc.width - x - Style.space(11)
       height: dc.steps.length * Style.space(21)

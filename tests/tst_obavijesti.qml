@@ -1078,7 +1078,7 @@ Item {
       mouseMove(row, 100, 10); mouseMove(row, 103, 11)
       wait(450)
       verify(tip.visible)
-      compare(tip.text, "Tijelo " + row.newest.summary, "jedna obavijest: samo tijelo")
+      compare(tip.text, row.timeText + " \u00B7 Tijelo " + row.newest.summary, "jedna obavijest: vrijeme i tijelo")
       // Five of one sender are ONE row, no edges; its bubble says the body and how many.
       ;["Ana", "Ana", "Ana", "Ana"].forEach(function(n) { box.receive(fake({ summary: n, body: "Opet" })) })
       wait(50)
@@ -1088,7 +1088,7 @@ Item {
       compare(findAllByName(pile, "noteEdge").length, 0, "nema hrpe")
       mouseMove(pile, 100, 10); mouseMove(pile, 103, 11)
       wait(450)
-      compare(tip.text, "Opet · 5 obavijesti")
+      compare(tip.text, pile.timeText + " · Opet · 5 obavijesti")
       row = findAllByName(list, "noteEntry").filter(function(e) { return e.group.notes.length === 1 })[0]
       var cross = findByName(row, "noteForget"), at = cross.mapToItem(row, cross.width / 2, cross.height / 2)
       mouseMove(row, at.x, at.y); mouseMove(row, at.x + 1, at.y)
@@ -1249,7 +1249,7 @@ Item {
       hoverDone(view, 0)
       var tip = findByName(view, "rowTip"), row = findAllByName(view, "doneJob")[0], today = svc.doneToday
       verify(tip.visible)
-      compare(tip.text, "2 s · Prvi odgovor")
+      compare(tip.text, row.timeText + " · 2 s · Prvi odgovor")
       var changes = 0
       svc.doneTodayChanged.connect(function() { changes++ })
       svc.take(doneSnap())  // the same words, new objects
@@ -1268,16 +1268,16 @@ Item {
       var view = overviewComp.createObject(root, { otok: svc })
       wait(20)
       hoverDone(view, 0)
-      var tip = findByName(view, "rowTip")
-      compare(tip.text, "2 s · Prvi odgovor")
+      var tip = findByName(view, "rowTip"), at = findAllByName(view, "doneJob")[0].timeText + " · "
+      compare(tip.text, at + "2 s · Prvi odgovor")
       // The same job with a new reply while the mouse stays on its row: the bubble says the new one.
       svc.take(doneSnap(function(jobs) { return jobs.map(function(j) { return j.id === "mark:h-102" ? Object.assign({}, j, { said: "Novi odgovor" }) : j }) }))
       wait(300)
-      compare(tip.text, "2 s · Novi odgovor")
+      compare(tip.text, at + "2 s · Novi odgovor")
       verify(tip.visible, "oblačić ostaje na poslu koji postoji")
       // Another agent finished: a new job on top; the mouse stands on the row of the old first job, now the second.
       svc.take(doneSnap(function(jobs) {
-        var t = Date.now()
+        var t = Date.now() + 60000  // another minute than the first job: the bubble must say the time of its own row
         var top = { id: "chat:c", key: "c", app: "orca", name: "Treći", text: "Treći posao", at: t, ms: 100, said: "Treći kaže", steps: [{ key: "c", app: "orca", name: "Treći", text: "Treći posao", at: t, ms: 100, said: "Treći kaže" }] }
         return [top].concat(jobs)
       }))
@@ -1285,7 +1285,8 @@ Item {
       var rows = findAllByName(findByName(view, "timelineList"), "doneJob")
       compare(rows.length, 3)
       verify(tip.visible, "oblačić je odmah opet na poslu pod mišem")
-      compare(tip.text, "1 s · Treći kaže")
+      var third = rows.filter(function(r) { return r.job.id === "chat:c" })[0]
+      compare(tip.text, third.timeText + " · 1 s · Treći kaže")
       view.destroy(); svc.destroy()
     }
 

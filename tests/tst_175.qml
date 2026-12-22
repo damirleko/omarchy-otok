@@ -705,7 +705,7 @@ Item {
         var words = findByName(card, "entryText"), w0 = words.width
         mouseMove(card, 60, 10); mouseMove(card, 63, 11); wait(300)
         verify(cross.enabled && cross.opacity === 1, mode + ": križić na miš")
-        if (mode === "rows") { compare(words.width, w0, "naslov se ne mijenja"); compare(findByName(card, "dayClock").opacity, 0, "sat se sakrije") }
+        if (mode === "rows") { compare(words.width, w0, "naslov se ne mijenja"); compare(findByName(card, "daySign").opacity, 0, "znak se sakrije") }
         else if (mode === "column") verify(words.width < w0, "naslov se skrati dok je miš na kartici")
         else { compare(words.width, w0); verify(cross.y > card.height / 2, "velika: dolje desno") }
         mouseClick(cross, 12, 12); wait(40)
@@ -771,9 +771,10 @@ Item {
       var s = setup({ todayView: "rows", doneToday: [job("kratko", 5, 1), job("dugo", 10, 1, { text: longTitle })] }, []); wait(60)
       var c = cardsOf(s), tip = findByName(s.view, "rowTip")
       mouseMove(c[0], 60, 12); mouseMove(c[0], 64, 12); wait(450)
-      compare(tip.opacity, 1); compare(tip.text, "1 min")
+      var hm = function(j) { return Qt.formatTime(new Date(j.at), "HH:mm") + " \u00B7 1 min" }
+      compare(tip.opacity, 1); compare(tip.text, hm(c[0].job))
       mouseMove(c[1], 60, 12); mouseMove(c[1], 64, 12); wait(450)
-      compare(tip.text, longTitle + "\n1 min")
+      compare(tip.text, longTitle + "\n" + hm(c[1].job))
       verify(tip.x >= s.view.pad && tip.x + tip.width <= s.view.width - s.view.pad, "unutar pregleda")
       gone(s)
     }
@@ -855,12 +856,13 @@ Item {
       verify(findByName(small, "daySign").y > st.y + st.height - 1, "znak je ispod naslova")
       gone(s)
       var r = setup({ todayView: "rows", doneToday: jobsN(2, 3) }, []); band(r, true)
-      var w = cardsOf(r)[0], wp = findByName(w, "entryIcon"), wt = findByName(w, "entryText"), wc = findByName(w, "dayClock")
-      compare(wp.x, 30); compare(wp.width, 22); compare(wt.x, 61)
+      var w = cardsOf(r)[0], wp = findByName(w, "entryIcon"), wt = findByName(w, "entryText")
+      compare(wp.x, 11); compare(wp.width, 22); compare(wt.x, 42)
       compare(w.width, 430)
-      near(wc.x + wc.implicitWidth, 430 - 11, 0.5, "sat je 11 od desnog ruba")
-      near(findByName(w, "daySign").x + findByName(w, "daySign").width / 2, 15.5, 0.5, "znak stanja u polju od 11 na x 10")
-      verify(findByName(w, "dayCount").x + findByName(w, "dayCount").width <= wc.x, "broj koraka je ispred sata")
+      verify(!findByName(w, "dayClock").visible, "redak ne piše sat (1.93.0)")
+      var ws = findByName(w, "daySign")
+      near(ws.x + ws.width, 430 - 11, 0.5, "znak stanja je 11 od desnog ruba")
+      verify(findByName(w, "dayCount").x + findByName(w, "dayCount").width <= ws.x, "broj koraka je ispred znaka")
       gone(r)
     }
     function test_18_the_cards_of_the_day_use_only_the_colors_of_the_theme() {
