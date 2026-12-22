@@ -212,6 +212,7 @@ Item {
   // The view that is chosen for the shown list ("Redci"), and whether the list has no big card (rows, or Linear's tasks that all have a PR already).
   readonly property bool rowsMode: linearOn ? linearRows : prsRows
   readonly property bool listFlat: linearOn ? (linearRows || linearBigAt < 0) : prsRows
+  readonly property int linearBigW: 152  // 1.92.0: the big card of Linear's is narrower, its list wider (the PRs keep 202)
   function linearById(id) { return linearRaw.find(function(t) { return t.id === id }) || null }
   // 1.83.0: the task whose details are open in place of the list (the big card spread over it); gone with the task.
   readonly property string detailId: linearOn ? String(otok.linearDetailId || "") : ""
@@ -1472,6 +1473,7 @@ Item {
     property real size: Style.space(16)
     property bool alignRight: false  // the strip grows to the left
     property bool above: false  // the strip stands over the sign, not beside it (the big card: beside it, it would cover the round button)
+    property bool edge: false  // 1.92.0: no sign, a coloured line along the left edge of a small card says it (a click on it opens the same choices)
     property alias mouseArea: signMouse
     readonly property string key: String(task.id || "") + "|" + field
     // A card has the sign of its state twice (big and small), only the shown one opens; while the details are open (1.83.0), only theirs (the list under them is faded, not gone).
@@ -1482,7 +1484,7 @@ Item {
     readonly property var choices: view.otok.linearChoices ? view.otok.linearChoices(task, field) : []
     readonly property var current: field === "state" ? lv.stateId : level
     property real pulse: 1
-    width: size; height: size
+    width: edge ? Style.space(9) : size; height: size
     z: opened ? 20 : 0  // over the round button and the signs beside it
     SequentialAnimation on pulse {
       running: ps.pending && !Style.reduceMotion
@@ -1491,7 +1493,16 @@ Item {
       NumberAnimation { to: 1; duration: Style.duration(450); easing.type: Easing.InOutSine }
     }
     onPendingChanged: if (!pending) pulse = 1
+    Rectangle {
+      objectName: "linearEdge"
+      visible: ps.edge
+      width: Style.space(signMouse.containsMouse || ps.opened ? 5 : 3); height: parent.height; radius: Style.space(2)
+      // urgent red, high orange, medium yellow, low grey; none: a faint line, so there is still something to click
+      color: ps.level === 1 ? Commons.Color.urgent : ps.level === 2 ? view.linearInk.high : ps.level === 3 ? view.linearInk.medium : Util.alpha(Commons.Color.popups.text, ps.level === 4 ? 0.45 : 0.16)
+      opacity: ps.pending ? ps.pulse : 1
+    }
     LinearSign {
+      visible: !ps.edge
       kind: ps.field === "state" ? "state" : "prio"
       level: ps.level
       stateType: ps.stateType
@@ -1515,7 +1526,7 @@ Item {
       var at = ps.mapToItem(host, 0, 0)
       var x = alignRight ? at.x - strip.width - Style.space(4) : at.x + ps.width + Style.space(4)  // beside the sign, which stays under the mouse to close it
       var y = 0
-      if (above) { x = at.x; y = at.y - strip.height - Style.space(4) }
+      if (above) { x = at.x; y = Math.min(at.y - strip.height - Style.space(4), host.height - Style.space(B.SIZE + 12) - strip.height) }  // over the round button too (the narrower card, 1.92.0)
       else y = at.y + (ps.height - strip.height) / 2
       strip.x = Math.max(Style.space(2), Math.min(host.width - strip.width - Style.space(2), x)) - at.x
       strip.y = Math.max(Style.space(1), Math.min(host.height - strip.height - Style.space(1), y)) - at.y
@@ -1633,14 +1644,14 @@ Item {
       else if (noted !== "") { if (view.tipRow === tb && view.tipText === noted) view.tipOff(tb); noted = "" }
     }
   }
-  // One of Linear's tasks as a card (1.80.0; not LinearCard.qml, which is the card of its news), made like PrCard: small (the importance, the title, under it the state, the identifier and the pull
-  // request of the task) and big (the identifier, the importance, the title, the state and the round button with Linear's mark); the view of rows is TaskRow (1.81.0).
+  // One of Linear's tasks as a card (1.80.0; not LinearCard.qml, which is the card of its news), made like PrCard: small (1.92.0: the importance as a coloured edge, the state over the number
+  // of the task with the sign of its pull request, the title in up to two lines) and big (the identifier, the importance, the title, the state and the round button with Linear's mark); the view of rows is TaskRow (1.81.0).
   // No words on it: the signs of Linear and of the PRs say them, and the bubble has the whole title and the meanings.
   component TaskCard: TaskBase {
     id: lc
     cut: titleMeasure.truncated
-    readonly property real titleX: big ? Style.space(12) : Style.space(41)
-    readonly property real titleW: big ? width - Style.space(24) : width - titleX - Style.space(11)
+    readonly property real titleX: big ? Style.space(12) : Style.space(50)
+    readonly property real titleW: big ? width - Style.space(24) : width - titleX - Style.space(8) - (lv.undo !== "" ? Style.space(24) : 0)
     objectName: detail ? "linearDetail" : big ? "linearBig" : "linearCard"
     tipInside: big
     lit: branchButton.hovered
@@ -1657,11 +1668,12 @@ Item {
       maximumLineCount: titleText.maximumLineCount
       text: lc.title
     }
-    PickSign {  // the importance: at the left of a small card, at the top right of the big one
+    PickSign {  // the importance: the left edge of a small card, the sign at the top right of the big one
       objectName: "linearPrio"
       task: lc.modelData; host: lc; field: "priority"; lv: lc.lv; alignRight: lc.big
-      size: Style.space(lc.big ? 20 : 16)
-      x: lc.big ? lc.width - Style.space(12) - width : Style.space(10) + (Style.space(22) - width) / 2
+      edge: !lc.big
+      size: Style.space(lc.big ? 20 : 24)
+      x: lc.big ? lc.width - Style.space(12) - width : 0
       y: lc.big ? Style.space(11) : (lc.height - height) / 2
     }
     Plain {
@@ -1680,24 +1692,42 @@ Item {
       id: titleText
       objectName: "linearTitle"
       x: lc.titleX
-      y: lc.big ? Style.space(11) + Style.space(19) * 1.3 + Style.space(10) : (lc.height - height - underRow.height) / 2
+      y: lc.big ? Style.space(11) + Style.space(19) * 1.3 + Style.space(10) : (lc.height - height) / 2
       width: lc.titleW
       font.pixelSize: Style.font.body
       font.bold: lc.big
-      wrapMode: lc.big && !lc.detail ? Text.Wrap : Text.NoWrap
-      maximumLineCount: lc.detail ? 1 : lc.big ? Math.max(1, Math.min(4, Math.floor((lc.height - y - Style.space(44)) / Math.max(1, Math.ceil(boldBodyFont.height))))) : 1
+      wrapMode: lc.detail ? Text.NoWrap : Text.Wrap
+      maximumLineCount: lc.detail ? 1 : lc.big ? Math.max(1, Math.min(4, Math.floor((lc.height - y - Style.space(44)) / Math.max(1, Math.ceil(boldBodyFont.height))))) : 2
       text: lc.title
     }
-    Row {  // under the title of a small card: the state, the identifier, the pull request
-      id: underRow
-      objectName: "linearUnder"
+    PickSign {  // a small card: the state at the top of its left column, the number and the pull request under it
+      objectName: "linearState"
       visible: !lc.big
-      x: lc.titleX
-      y: titleText.y + titleText.height
-      spacing: Style.space(5)
-      PickSign { objectName: "linearState"; task: lc.modelData; host: lc; field: "state"; lv: lc.lv; size: Style.space(12); anchors.verticalCenter: parent.verticalCenter }
-      Plain { text: lc.ident; font.pixelSize: Style.font.caption; color: view.soft; anchors.verticalCenter: parent.verticalCenter }
-      Plain { objectName: "linearPr"; visible: lc.prSign !== ""; text: lc.prSign; font.pixelSize: Style.space(13); color: lc.prInk; elide: Text.ElideNone; anchors.verticalCenter: parent.verticalCenter }
+      task: lc.modelData; host: lc; field: "state"; lv: lc.lv; size: Style.space(12)
+      x: Style.space(10)
+      y: Math.max(0, (lc.height - size - Style.space(2) - numText.height) / 2)
+    }
+    Plain {
+      id: numText
+      objectName: "linearNum"
+      visible: !lc.big
+      x: Style.space(10)
+      y: Math.max(0, (lc.height - Style.space(12) - Style.space(2) - height) / 2) + Style.space(14)
+      font.pixelSize: Style.font.caption
+      font.bold: true
+      color: view.soft
+      elide: Text.ElideNone
+      text: lc.ident.replace(/^.*-/, "")  // the number without the team, as the sketch has it
+    }
+    Plain {
+      objectName: "linearPr"
+      visible: !lc.big && lc.prSign !== ""
+      x: Style.space(35)
+      y: numText.y + (numText.height - height) / 2
+      text: lc.prSign
+      font.pixelSize: Style.space(12)
+      color: lc.prInk
+      elide: Text.ElideNone
     }
     PickSign {  // the big card: the state at the bottom left
       objectName: "linearState"
@@ -3113,7 +3143,7 @@ Item {
             property var kept: ({})
             onFoundChanged: if (found) kept = found
             Component.onCompleted: if (found) kept = found
-            width: view.prListN > 0 ? Style.space(202) : prsArea.width
+            width: view.prListN > 0 ? Style.space(view.linearBigW) : prsArea.width
             height: prsArea.height
             TaskCard {
               big: true
@@ -3150,7 +3180,7 @@ Item {
           // Hidden by opacity, not visibility: a row that is not visible has no height, and the details (and the board) keep the height of the list.
           opacity: view.detailOn || view.linearBoard ? 0 : 1
           enabled: !view.detailOn && !view.linearBoard
-          x: view.listFlat ? 0 : Style.space(210)
+          x: view.listFlat ? 0 : Style.space((view.listLinear ? view.linearBigW : 202) + 8)
           width: parent.width - x
           height: parent.height
           ScrollList {
@@ -4020,8 +4050,10 @@ Item {
     // The bubble of a card says more; that of "+N" has a line for each of those that wait.
     lines: !view.tipRow ? 4 : view.tipRow.tipLines > 0 ? view.tipRow.tipLines : view.tipRow.cardTip === true ? 6 : 4
     maxWidth: Math.min(Style.space(280), view.width - 2 * view.pad)
-    x: Math.max(view.pad, Math.min(view.tipRow && view.tipRow.tipLeftOf === true ? view.tipAnchorX - width - Style.space(6) : view.tipX, view.width - view.pad - width))
-    y: view.tipRow && view.tipRow.tipLeftOf === true ? Math.max(Style.space(6), Math.min(view.tipY + (view.tipH - height) / 2, view.height - height - Style.space(6)))
+    // Left of its button (1.85.0) while there is room; on the narrower big card (1.92.0) there is none, so then over the button.
+    readonly property bool leftOf: !!view.tipRow && view.tipRow.tipLeftOf === true && view.tipAnchorX - width - Style.space(6) >= view.pad
+    x: Math.max(view.pad, Math.min(leftOf ? view.tipAnchorX - width - Style.space(6) : view.tipX, view.width - view.pad - width))
+    y: leftOf ? Math.max(Style.space(6), Math.min(view.tipY + (view.tipH - height) / 2, view.height - height - Style.space(6)))
       : view.tipRow && view.tipRow.tipInside === true ? Math.max(view.tipY + Style.space(8), view.tipY + view.tipH - height - Style.space(46))
       : view.tipY - height - Style.space(3) < 0 ? view.tipY + view.tipH + Style.space(3) : view.tipY - height - Style.space(3)
   }

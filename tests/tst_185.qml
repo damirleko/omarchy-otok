@@ -538,7 +538,7 @@ Item {
       gone(x)
     }
 
-    function test_03_branch_button_hover_keeps_card_lit_and_places_tip_left_unclipped() {
+    function test_03_branch_button_hover_keeps_card_lit_and_places_tip_over_it_unclipped() {
       var x = setup()
       wait(150)
       var big = one(x.v, "linearBig")
@@ -556,8 +556,8 @@ Item {
       compare(tip.text, "Kopiraj granu")
       compare(tip.parent, x.v)
       var btnPos = btn.mapToItem(x.v, 0, 0)
-      verify(tip.x + tip.width <= btnPos.x - 4, "oblačić je lijevo od gumba grane: tipRight=" + (tip.x + tip.width) + " btnX=" + btnPos.x)
-      verify(Math.abs((tip.y + tip.height / 2) - (btnPos.y + btn.height / 2)) <= 1, "oblačić je okomito poravnat s gumbom")
+      // 1.92.0: the big card is narrower, so there is no room left of the button: the bubble stands over it and does not cover it
+      verify(tip.y + tip.height <= btnPos.y, "oblačić je iznad gumba grane: tipBottom=" + (tip.y + tip.height) + " btnY=" + btnPos.y)
       verify(tip.x >= x.v.pad - 1 && tip.x + tip.width <= x.v.width - x.v.pad + 1, "oblačić je unutar širine pregleda")
       verify(tip.y >= 0 && tip.y + tip.height <= x.v.height, "oblačić je unutar visine pregleda")
 
