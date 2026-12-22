@@ -37,7 +37,7 @@ function carded(acts) {
 // Where the cards stand in a row `total` wide with `gap` on both sides and between them: 1 is the whole width, 2 are halves
 // (the gap between them is on the line between the columns), 3 are thirds, more are three and the narrow "+N". The card of the music
 // (`kinds`: the kind of each activity, in order; 1.77.0) is narrower: `musicW`, but no more than the equal share, and the others share
-// the rest; alone it is the left half. `tall`: the row has the card of the music and is higher.
+// the rest; alone it is the whole width, in one row (`wide`; 1.91.0). `tall`: the row has the card of the music among others and is higher.
 function layout(total, count, gap, moreW, kinds, musicW) {
   var s = split(count), more = s.rest > 0 ? moreW + gap : 0
   var avail = total - 2 * gap - (s.shown - 1) * gap - more
@@ -45,8 +45,7 @@ function layout(total, count, gap, moreW, kinds, musicW) {
   var w = s.shown > 0 ? avail / s.shown : 0
   var wide = w
   if (at >= 0) {
-    if (s.shown === 1) w = (total - 3 * gap) / 2
-    else {
+    if (s.shown > 1) {
       w = Math.min(musicW || MUSIC_W, w)
       wide = (avail - w) / (s.shown - 1)
     }
@@ -57,7 +56,7 @@ function layout(total, count, gap, moreW, kinds, musicW) {
     cards.push({ x: x, width: cw })
     x += cw + gap
   }
-  return { cards: cards, rest: s.rest, tall: at >= 0, more: s.rest > 0 ? { x: total - gap - moreW, width: moreW } : null }
+  return { cards: cards, rest: s.rest, tall: at >= 0 && s.shown > 1, wide: at >= 0 && s.shown === 1, more: s.rest > 0 ? { x: total - gap - moreW, width: moreW } : null }
 }
 
 // What "+N" says on the mouse: the hidden ones, one to a line.
