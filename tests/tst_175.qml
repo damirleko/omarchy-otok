@@ -369,16 +369,16 @@ Item {
       wait(40)
       var b = headButton(s), sign = findAllByName(findByName(s.view, "prsPart"), "headSign")[0]
       verify(b !== null)
-      compare(b.width, 28); compare(b.height, 26)
+      compare(b.width, 28); compare(b.height, 28)
       compare(b.Accessible.role, Accessible.Button)
       compare(b.Accessible.name, "Otvoreni PR-ovi · klik bira prikaz")
       var circle = findByName(s.view, "prsHeadCircle")
-      compare(circle.width, 26); compare(circle.height, 26)
-      near(circle.mapToItem(s.view, 13, 13).x, sign.mapToItem(s.view, sign.contentWidth / 2, 0).x, 1, "krug je na sredini znaka")
-      compare(circle.color.a, 0, "u mirovanju bez podloge")
+      compare(circle.width, 28); compare(circle.height, 28)
+      near(circle.mapToItem(s.view, 14, 14).x, sign.mapToItem(s.view, sign.contentWidth / 2, 0).x, 1, "krug je na sredini znaka")
+      compare(String(circle.color), String(Util.alpha(s.view.signInk.prs, 0.16)), "odabrani popis u mirovanju ima podlogu u boji")
       var x0 = sign.mapToItem(s.view, 0, 0).x
       mouseMove(b, 14, 13); wait(450)
-      compare(String(circle.color), String(Util.alpha(Commons.Color.popups.text, 0.16)))
+      compare(String(circle.color), String(Util.alpha(s.view.signInk.prs, 0.28)))
       compare(sign.mapToItem(s.view, 0, 0).x, x0, "ikona se ne pomiče")
       var tip = findByName(findByName(s.view, "prsPart"), "headTip")
       compare(tip.opacity, 1); compare(tip.text, "Otvoreni PR-ovi · klik bira prikaz")
@@ -938,7 +938,7 @@ Item {
         sign.color = "black"; wait(30)
         var gi = grabImage(root), at = sign.mapToItem(root, 0, 0), lo = -1, hi = -1
         for (var cx = 0; cx < 22; cx++) for (var cy = 0; cy < 24; cy++) if (gi.pixel(Math.round(at.x) + cx, Math.round(at.y) + cy).r < 0.6) { if (lo < 0) lo = cx; hi = cx; break }
-        var middle = (lo + hi + 1) / 2  // the columns that have ink in them: the middle that is seen
+        var middle = sign.x + (lo + hi + 1) / 2  // the columns that have ink in them: the middle that is seen
         near(circle.x + circle.width / 2, middle, 0.5, p[0] + ": krug")
         near(btn.x + btn.width / 2, middle, 0.5, p[0] + ": mjesto za klik")
       })
