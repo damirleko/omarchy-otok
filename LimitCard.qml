@@ -4,8 +4,9 @@ import qs.Commons as Commons
 import "Limits.js" as L
 
 // A limit widget of the overview (1.73.0). The big card is the active Claude account: its name, then a row for the 5h and one
-// for the week (1.95.0), each with its word, a big percent, the time to its renewal and under them a bar of its own with a tick
-// for how much of the period has passed. A small card is any other account or group: a ring with the limit nearest to its end,
+// for the week (1.95.0), each with its word, a percent, the time to its renewal and under them a bar of its own with a tick
+// for how much of the period has passed. The 5h is the main one, bigger than the week, and so is the only limit of an account
+// that has one (1.101.0). A small card is any other account or group: a ring with the limit nearest to its end,
 // the name and when that one renews; the bubble lists all of them.
 // The short words (5h, Week, 2d 6h) are only here; the rest of the app keeps Croatian.
 // In the views of rows and rings (1.86.0) every account is drawn alike, as a row or as a big ring; `big` then only lights the active one.
@@ -172,8 +173,8 @@ Rectangle {
     }
     Item {
       id: meters
-      anchors { left: parent.left; right: parent.right; bottom: parent.bottom; bottomMargin: Style.space(10) }
-      height: Style.space(30) * 3  // the two rows of 30 and as much between them
+      anchors { left: parent.left; right: parent.right; bottom: parent.bottom; bottomMargin: Style.space(13) }
+      height: Style.space(117)  // from the top of the main row to the bottom of the week's bar
       readonly property bool hovered: {
         for (let i = 0; i < children.length; i++) if (children[i].hovered === true) return true
         return false
@@ -183,7 +184,8 @@ Rectangle {
         Meter {
           required property int index
           short: ["5h", "tj"][index]
-          y: index === 1 && card.meterLimits.length > 1 ? height + Style.space(30) : 0  // the week alone takes the first row
+          // The 5h at the top and the week at the bottom; one limit alone stands in the middle of the card.
+          y: card.meterLimits.length < 2 ? Style.space(22) : index === 1 ? meters.height - height : 0
         }
       }
     }
@@ -198,7 +200,19 @@ Rectangle {
     property bool brief: false
     property bool bare: false
     property bool tagged: false  // a bare one that still says its name (1.90.0)
-    readonly property real digitSize: Style.space(brief ? 13 : 19)
+    readonly property bool major: !brief && (short === "5h" || card.meterLimits.length === 1)
+    readonly property real fullSize: Style.space(brief ? 13 : major ? 44 : 16)
+    readonly property real digitSize: fitted(String(shown))
+    // A number too wide for the room before the time or the forecast ("100 %") is drawn smaller.
+    function fitted(text) {
+      if (brief) return fullSize
+      var used = (time.text !== "" ? time.width + Style.space(6) : 0) + (runs ? runsSign.width + Style.space(4) : 0)
+      var need = widthAt(text, fullSize) + widthAt("%", Style.space(major ? 24 : 12)) + Style.space(1)
+      return Math.min(fullSize, Math.floor(fullSize * (width - shift - used) / need))
+    }
+    // Measured at one size and scaled: a binding does not see the font change behind a method of FontMetrics.
+    function widthAt(text, size) { return sizing.advanceWidth(text) * size / sizing.font.pixelSize }
+    FontMetrics { id: sizing; font.family: Style.font.family; font.pixelSize: 100; font.bold: true }
     readonly property var found: card.meterLimits.find(function(l) { return l.short === meter.short }) || null
     readonly property var limit: found || ({ pct: 0, short: meter.short })  // a bar without its limit is hidden
     visible: found !== null
@@ -227,7 +241,7 @@ Rectangle {
       return r !== "" ? "\u{F0150} Obnova za " + r : ""
     }
     width: parent ? parent.width : 0
-    height: brief ? Math.max(figures.height, lock.height) : Style.space(30)
+    height: brief ? Math.max(figures.height, lock.height) : Style.space(major ? 70 : 32)
     // The big card has a column of percents after the words; the week of a row stands at the right of its box, by the bar.
     readonly property real shift: !brief ? Style.space(40) : bare && !tagged ? width - Math.max(figures.width, lock.width) : 0
     Beat { id: beat; objectName: "limitBeat"; beating: meter.rest <= 5 && meter.rest > 0 && !meter.muted && card.onScreen }
@@ -245,7 +259,9 @@ Rectangle {
     readonly property bool turning: roll.running
     readonly property real charWidth: digits.width / Math.max(1, digits.text.length)
     // The width of the number as it is drawn: from that of the old one to that of the new, so "%" never jumps.
-    readonly property real numberWidth: turning ? digits.width + (1 - Math.min(1, turn)) * (was.length - digits.text.length) * charWidth : digits.width
+    property int wasSize: 0   // the size the old number had, and its width at that size
+    property real wasWidth: 0
+    readonly property real numberWidth: turning ? digits.width + (1 - Math.min(1, turn)) * (wasWidth - digits.width) : digits.width
     function settle() { roll.stop(); turn = 1 }
     onReadingChanged: {
       var a = seen, b = reading
@@ -254,6 +270,8 @@ Rectangle {
       settle()
       if (!a || !b || a.of !== b.of || Style.reduceMotion || !card.onScreen || !visible) return
       was = a.text
+      wasSize = fitted(was)
+      wasWidth = widthAt(was, wasSize)
       turn = 0
       roll.start()
     }
@@ -262,7 +280,7 @@ Rectangle {
     Connections { target: card; function onOnScreenChanged() { if (!card.onScreen) meter.settle() } }
     NumberAnimation { id: roll; target: meter; property: "turn"; from: 0; to: 1; duration: 400; easing.type: Easing.OutBack; easing.overshoot: 1.2 }
     // The words sit on the line of the big digits; in the big card that line is fixed above the bar, so a lock moves nothing.
-    readonly property real base: !brief ? height - Style.space(9) : locked ? lock.baselineOffset : digits.baselineOffset
+    readonly property real base: !brief ? height - Style.space(major ? 28 : 13) : locked ? lock.baselineOffset : digits.baselineOffset
     Item {
       id: figures
       objectName: "meterPct"
@@ -289,12 +307,13 @@ Rectangle {
         id: digitRoll
         objectName: "digitRoll"
         readonly property real room: meter.charWidth * 2  // for a place that goes away on the left
-        readonly property real inkTop: digits.baselineOffset + Math.floor(inkOfDigit.tightBoundingRect.y) - 1
+        readonly property real grown: Math.max(1, meter.wasSize / meter.digitSize)  // the old number can be the bigger one
+        readonly property real inkTop: digits.baselineOffset + Math.floor(inkOfDigit.tightBoundingRect.y * grown) - 1
         visible: meter.turning
         x: -room
         y: inkTop
         width: room + meter.numberWidth
-        height: Math.ceil(inkOfDigit.tightBoundingRect.height) + 2
+        height: Math.ceil(inkOfDigit.tightBoundingRect.height * grown) + 2
         clip: true
         Repeater {
           model: meter.turning ? Math.max(meter.was.length, digits.text.length) : 0
@@ -310,9 +329,13 @@ Rectangle {
             Plain {
               objectName: "digitOld"
               visible: slot.changed
-              y: -meter.turn * digitRoll.height
+              // At its own size, side by side from the units and on the same line.
+              x: (slot.index + 1) * (meter.charWidth - meter.wasWidth / meter.was.length)
+              y: digits.baselineOffset - baselineOffset - meter.turn * digitRoll.height
               elide: Text.ElideNone
-              font: digits.font
+              font.family: digits.font.family
+              font.bold: true
+              font.pixelSize: meter.wasSize
               color: digits.color
               text: slot.from
             }
@@ -333,7 +356,7 @@ Rectangle {
         x: meter.numberWidth + Style.space(1)
         y: digits.baselineOffset - baselineOffset
         elide: Text.ElideNone
-        font.pixelSize: meter.brief ? Style.font.caption : Style.space(12)
+        font.pixelSize: meter.brief ? Style.font.caption : meter.major ? Math.round(meter.digitSize * 24 / 44) : Style.space(12)
         font.bold: true
         color: digits.color
         text: "%"
@@ -346,7 +369,7 @@ Rectangle {
       y: meter.brief ? 0 : meter.base - baselineOffset
       visible: meter.locked
       elide: Text.ElideNone
-      font.pixelSize: meter.digitSize
+      font.pixelSize: meter.major ? Style.space(32) : meter.fullSize  // the glyph fills its size, a digit does not
       color: card.otok.ink(Commons.Color.urgent)
       text: "\u{F033E}"
     }
@@ -375,6 +398,7 @@ Rectangle {
       text: meter.runs ? String((meter.limit.forecast || ({})).text || "") : meter.muted || card.when(meter.limit) === "" ? "" : "\u{F0150} " + card.when(meter.limit)
     }
     Plain {
+      id: runsSign
       objectName: "meterRuns"
       visible: meter.runs
       anchors { right: meter.brief ? parent.right : time.left; rightMargin: meter.brief ? 0 : Style.space(4) }
@@ -389,7 +413,7 @@ Rectangle {
       id: track
       visible: !meter.bare
       anchors { left: parent.left; right: parent.right; bottom: parent.bottom }
-      height: Style.space(5)
+      height: Style.space(meter.major ? 10 : 5)
       radius: height / 2
       color: Util.alpha(Commons.Color.popups.text, 0.12)
       // The bar lights up shortly while its number turns: a few faint rings around what is filled, no blur.
@@ -428,7 +452,7 @@ Rectangle {
         visible: meter.mark >= 0 && !meter.brief
         x: Math.round(parent.width * Math.max(0, meter.mark) - width / 2)
         anchors.verticalCenter: parent.verticalCenter
-        width: Style.space(2); height: Style.space(11); radius: width / 2
+        width: Style.space(2); height: Style.space(meter.major ? 16 : 11); radius: width / 2
         color: Commons.Color.popups.text
       }
     }
@@ -449,25 +473,27 @@ Rectangle {
       LimitRing {
         id: ring
         visible: !!card.near
-        anchors { left: parent.left; leftMargin: Style.space(10); verticalCenter: parent.verticalCenter }
+        anchors { left: parent.left; leftMargin: Style.space(9); verticalCenter: parent.verticalCenter }
         otok: card.otok
         modelData: card.near || ({ pct: 0 })
-        size: Style.space(22)
+        size: Style.space(40)  // the ring drawn is 36 across
+        textSize: Style.space(13)
         onScreen: card.onScreen
       }
       AccountMark {
         id: miniMark
         objectName: "miniMark"
         visible: !!card.mark
-        anchors { left: ring.right; leftMargin: Style.space(9); verticalCenter: parent.verticalCenter }
+        anchors { left: ring.right; leftMargin: Style.space(8); verticalCenter: parent.verticalCenter }
+        width: Style.space(20); height: width
         kind: card.mark ? card.mark.kind : ""
         tone: card.mark ? card.mark.color : "transparent"
         opacity: card.muted ? 0.55 : 1
       }
       Plain {
         objectName: "miniName"
-        anchors { left: miniMark.visible ? miniMark.right : ring.right; leftMargin: miniMark.visible ? Style.space(6) : Style.space(9); right: miniTime.left; rightMargin: Style.space(8); verticalCenter: parent.verticalCenter }
-        font.pixelSize: Style.font.body
+        anchors { left: miniMark.visible ? miniMark.right : ring.right; leftMargin: Style.space(8); right: miniTime.left; rightMargin: Style.space(8); verticalCenter: parent.verticalCenter }
+        font.pixelSize: Style.space(14)
         color: card.muted ? card.otok.dim(0.65) : Commons.Color.popups.text
         text: card.mark ? card.mark.rest : String(card.group.name || "")
       }
@@ -476,7 +502,7 @@ Rectangle {
         objectName: "miniTime"
         anchors { right: parent.right; rightMargin: Style.space(11); verticalCenter: parent.verticalCenter }
         elide: Text.ElideNone
-        font.pixelSize: Style.font.bodySmall
+        font.pixelSize: Style.space(13)
         color: card.otok.dim(0.65)
         text: card.nearTime
       }

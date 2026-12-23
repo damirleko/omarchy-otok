@@ -1191,6 +1191,45 @@ Item {
       verify(svc.isEcho(note("Orca", "Doktor - Claude finished", "")))
       svc.destroy()
     }
+    // 1.101.0: T3 Code's "Thread completed", "Input needed" and "Approval needed" about a conversation the island follows.
+    function test_42b_echoes_of_t3_code() {
+      var names = ["Popravi gumb u pregledu", "a".repeat(89) + "\u2026"]
+      var t = function(title, body, app, extra) { return N.echoes(note(app || "T3 Code Beta", title, body, Object.assign({ entry: "com.t3tools.T3Code" }, extra || {})), false, [], names) }
+      ;["Thread completed", "Input needed", "Approval needed"].forEach(function(title) {
+        verify(t(title, "Popravi gumb u pregledu"), title)
+        verify(t(title, "Popravi gumb u pregledu", "T3 Code"), title + " bez Beta")
+        verify(!t(title, "Neka druga nit"), title + ": nepoznata nit ostaje")
+        verify(!t(title, "Popravi gumb u pregledu", "T3 Code Beta", { urgency: 2 }), title + ": hitna ostaje")
+      })
+      verify(t("Thread completed", "a".repeat(89) + "bcd"), "skraćeno ime niti")
+      verify(N.echoes(note("T3 Code", "Thread completed", "Popravi gumb u pregledu"), false, [], names), "ime aplikacije dovoljno je i bez entry")
+      verify(!t("Thread failed", "Popravi gumb u pregledu"), "svaki drugi naslov ostaje")
+      verify(!t("Thread completed", ""), "bez imena ostaje")
+      verify(!t("Thread completed", "Popravi gumb u pregledu", "Signal", { entry: "signal" }), "druga aplikacija ostaje")
+      verify(!N.echoes(note("T3 Code", "Thread completed", "Popravi gumb u pregledu"), false, names, []), "Claudeova imena nisu T3 niti")
+    }
+
+    function test_42c_service_knows_the_threads_of_t3_code() {
+      var svc = loadRealService()
+      svc.take({ active: [{ key: "cc:1", app: "t3", name: "Claude", text: "Nit koja radi", since: 1 }],
+                 wait: [{ key: "cc:2:1", app: "t3", kind: "need", text: "Pitanje?", where: "Nit koja pita" }],
+                 done: [{ key: "cc:3", app: "t3", name: "Claude", text: "Gotova nit", at: Date.now(), ms: 1000 },
+                        { key: "cc:4", app: "claude", name: "Claude", text: "Desktop sesija", at: Date.now(), ms: 1000 }],
+                 tools: { installed: {}, orcaUp: false } })
+      var t3 = function(title, body) { return note("T3 Code Beta", title, body, { entry: "com.t3tools.T3Code" }) }
+      verify(svc.isEcho(t3("Thread completed", "Gotova nit")))
+      verify(svc.isEcho(t3("Input needed", "Nit koja pita")))
+      verify(svc.isEcho(t3("Approval needed", "Nit koja radi")))
+      verify(!svc.isEcho(t3("Thread completed", "Desktop sesija")), "Claudeova sesija nije T3 nit")
+      verify(!svc.isEcho(note("Claude", "Gotova nit", "")), "a T3 nit nije Claudeova sesija")
+      svc.notes.receive(fake({ appName: "T3 Code Beta", desktopEntry: "com.t3tools.T3Code", summary: "Thread completed", body: "Gotova nit" }))
+      svc.notes.receive(fake({ appName: "T3 Code Beta", desktopEntry: "com.t3tools.T3Code", summary: "Thread failed", body: "Gotova nit" }))
+      var view = overviewComp.createObject(root, { otok: svc, rows: [], fresh: ({}), more: 0, live: false })
+      wait(20)
+      compare(view.noteList.map(function(n) { return n.summary }), ["Thread failed"], "popis pregleda")
+      compare(svc.notes.history.length, 2, "povijest ostaje cijela")
+      view.destroy(); svc.destroy()
+    }
     // Isti sadržaj u novom snimku ne gradi popis obavijesti iznova (klik se ne izgubi).
     function test_43_same_snapshot_does_not_rebuild_the_notes_list() {
       var svc = loadRealService()

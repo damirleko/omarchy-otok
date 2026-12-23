@@ -174,18 +174,26 @@ function tally(list) {
 }
 
 // Is it only a repeat of what the island already follows? Orca's "<name> - <agent> finished|stopped|needs input" and
-// "<name> asked you" while Orca is up, and Claude's, titled with the name of a session of Claude the island knows
-// (watch.py clips a name to 90 characters with an ellipsis). Urgent ones and unknown shapes are never repeats.
-function echoes(note, orcaUp, claudeNames) {
+// "<name> asked you" while Orca is up; Claude's, titled with the name of a session of Claude the island knows; and T3
+// Code's "Thread completed", "Input needed" and "Approval needed", whose body is the name of a conversation of T3 Code the
+// island knows. Urgent ones and unknown shapes are never repeats.
+function echoes(note, orcaUp, claudeNames, t3Names) {
   if (!note || note.urgency === CRITICAL) return false
   var app = String(note.app || "").trim().toLowerCase(), title = String(note.summary || "").replace(/\s+/g, " ").trim()
   if (app === "orca") return orcaUp === true && (/^.+ - .+ (finished|stopped|needs input)$/.test(title) || /^.+ asked you$/.test(title))
-  if (app !== "claude" || !title) return false
-  return (claudeNames || []).some(function(name) {
+  if (/^t3 code( beta)?$/.test(app) || note.entry === "com.t3tools.T3Code")
+    return /^(Thread completed|Input needed|Approval needed)$/.test(title) && known(note.body, t3Names)
+  return app === "claude" && known(title, claudeNames)
+}
+
+// Is the text one of the names of the conversations (watch.py clips a name to 90 characters with an ellipsis)?
+function known(text, names) {
+  text = String(text || "").replace(/\s+/g, " ").trim()
+  return !!text && (names || []).some(function(name) {
     name = String(name || "").replace(/\s+/g, " ").trim()
-    if (name === title) return !!name
+    if (name === text) return true
     // Only a name really clipped (to about 90) is compared by its start.
-    return name.length >= 80 && name.slice(-1) === "\u2026" && title.indexOf(name.slice(0, -1)) === 0
+    return name.length >= 80 && name.slice(-1) === "\u2026" && text.indexOf(name.slice(0, -1)) === 0
   })
 }
 
