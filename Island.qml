@@ -54,7 +54,14 @@ PanelWindow {
   screen: modelData
   // Not over fullscreen, which then goes to the screen directly.
   // An urgent notification shows over fullscreen too (5A, as Omarchy's).
-  visible: !otok.locked && (!otok.full(Hyprland.monitorFor(modelData)) || (wanted && otok.shown.k === "urgent"))
+  readonly property bool present: !otok.locked && (!otok.full(Hyprland.monitorFor(modelData)) || (wanted && otok.shown.k === "urgent"))
+  // Applied a turn later (1.102.1): Quickshell deletes a hidden layer window only later, and a window hidden and shown in one
+  // turn never asked for its blur again. The latest value is taken.
+  property bool shownWindow: false
+  function showWindow() { shownWindow = present }
+  onPresentChanged: Qt.callLater(showWindow)
+  Component.onCompleted: showWindow()
+  visible: shownWindow
   color: "transparent"
   anchors { top: true; left: true; right: true }
   // As high as its screen, so a long card is cut only there; the empty part lets clicks through (mask).
