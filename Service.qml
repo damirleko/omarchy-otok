@@ -2211,14 +2211,17 @@ Item {
   property bool snapped: false
   readonly property bool hideEchoes: snapped
   // A string is the key: a new reading with the same names does not tell the list that it changed.
-  readonly property string claudeKey: {
+  function namesKey(app) {
     var out = []
-    active.concat(wait).forEach(function(j) { if (j.app === "claude" && (j.where || j.text)) out.push(j.where || j.text) })
-    doneToday.forEach(function(j) { j.steps.forEach(function(s) { if (s.app === "claude" && s.text) out.push(s.text) }) })
+    active.concat(wait).forEach(function(j) { if (j.app === app && (j.where || j.text)) out.push(j.where || j.text) })
+    doneToday.forEach(function(j) { j.steps.forEach(function(s) { if (s.app === app && s.text) out.push(s.text) }) })
     return JSON.stringify(out)
   }
+  readonly property string claudeKey: namesKey("claude")
   readonly property var claudeNames: JSON.parse(claudeKey)
-  function isEcho(note) { return N.echoes(note, orcaUp, claudeNames) }
+  readonly property string t3Key: namesKey("t3")
+  readonly property var t3Names: JSON.parse(t3Key)
+  function isEcho(note) { return N.echoes(note, orcaUp, claudeNames, t3Names) }
   property var notesMissed: []  // what came while quiet
   readonly property bool isNote: !!shown && isNoteKind(shown.k)
   function noteCame(note) {

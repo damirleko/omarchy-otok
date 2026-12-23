@@ -68,10 +68,11 @@ Item {
       compare(String(one(r[0], "meterFill").color), String(Util.alpha(Commons.Color.popups.text, 0.92)), "the 5h is light")
       compare(String(one(r[1], "meterFill").color), String(Commons.Color.accent), "the week is accent")
     }
-    function test_one_limit_alone_stands_in_the_first_row() {
-      var first = spots(make([five(), week()]))[0]
-      compare(spots(make([week()])), [first], "the week alone")
-      compare(spots(make([five()])), [first], "the 5h alone")
+    // 1.101.0: one limit alone is drawn as the main one, in the middle of the card (not at the top with a gap under it).
+    function test_one_limit_alone_stands_in_the_middle() {
+      var both = spots(make([five(), week()])), alone = spots(make([week()]))
+      compare(spots(make([five()])), alone, "the 5h alone as the week alone")
+      verify(alone[0][1] > both[0][1] && alone[0][1] < both[1][1], "between the two rows: " + alone[0][1])
     }
     function test_a_long_word_is_cut_and_neither_moves_nor_covers_the_percent() {
       var x = one(rows(make([five(), week()]))[1], "meterPct").x
