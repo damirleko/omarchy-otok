@@ -220,6 +220,85 @@ Item {
   // 1.83.0: the task whose details are open in place of the list (the big card spread over it); gone with the task.
   readonly property string detailId: linearOn ? String(otok.linearDetailId || "") : ""
   readonly property bool detailOn: detailId !== "" && linearById(detailId) !== null
+  // 1.99.0: the details grow out of the card or the row that was clicked and go back into it (about 0.3 s); where there is no
+  // such place (the board, a job's badge, a task that is gone or scrolled away) they only fade.
+  property string shownDetail: ""  // the task the detail card shows, also on its way out
+  property var growFrom: null      // {x, y, w, h, r} in the area of the list
+  property var growHeld: null      // the place it was lost in the middle of the way: it fades there
+  property real growHeldAt: 1
+  property real growT: 1           // the time of the way: 0 at the start, 1 the details
+  property string clickedId: ""    // set only while a click on a card or a row is being handled
+  readonly property string wantDetail: detailOn ? detailId : ""
+  onWantDetailChanged: followDetail()
+  // What lies under the details fades out early on the way there, and comes back late on the way back.
+  readonly property real restOpacity: shownDetail === "" ? 1 : 1 - Math.min(1, growT * 2.5)
+  readonly property bool restGone: restOpacity <= 0
+  readonly property real detailText: growFrom ? Math.max(0, Math.min(1, (growT - 0.6) / 0.4)) : 1  // the words of the details come last
+  NumberAnimation { id: growRun; target: view; property: "growT"; onFinished: if (view.growT === 0) view.endDetail() }
+  // Where the card or the row of a task stands now, the part of it that is in view; null when there is none to speak of.
+  function taskRect(id) {
+    if (linearBoard) return null
+    if (id === linearBigId) return { x: 0, y: 0, w: prListN > 0 ? Style.space(linearBigW) : prsArea.width, h: prsArea.height, r: Style.space(16) }
+    var row = prsList.rowOf(id)
+    if (!row) return null
+    var at = row.mapToItem(prsList, 0, 0), top = Math.max(0, at.y), bottom = Math.min(prsList.height, at.y + row.height)
+    if (bottom - top < row.height / 2) return null
+    var p = row.mapToItem(prsArea, 0, 0)
+    return { x: p.x, y: p.y + top - at.y, w: row.width, h: bottom - top, r: row.round }
+  }
+  // Where the detail card is at this moment; its final place is the whole area of the list.
+  function detailRect() {
+    if (growHeld) return growHeld
+    var full = { x: 0, y: 0, w: prsArea.width, h: prsArea.height, r: Style.space(16) }, a = growFrom
+    if (!a) return full
+    var k = 1 - Math.pow(1 - growT, 3)
+    function mix(u, v) { return u + (v - u) * k }
+    return { x: mix(a.x, full.x), y: mix(a.y, full.y), w: mix(a.w, full.w), h: mix(a.h, full.h), r: mix(a.r, full.r) }
+  }
+  function followDetail() {
+    var id = wantDetail
+    growRun.stop()
+    if (id !== "") {
+      if (id !== shownDetail) {
+        var from = clickedId === id ? taskRect(id) : null
+        growT = shownDetail !== "" && !from ? 1 : 0  // one task after another with no place to grow from: swapped at once, the list does not flash
+        growHeld = null
+        growFrom = from
+        shownDetail = id
+      } else if (growHeld) {  // back before it had faded
+        growHeld = null
+        growFrom = null
+      }
+      runDetail(1)
+    } else if (shownDetail !== "") {
+      if (!linearOn) { endDetail(); return }
+      if (growFrom) {
+        var back = linearById(shownDetail) ? taskRect(shownDetail) : null
+        if (back) growFrom = back
+        else { growHeld = detailRect(); growHeldAt = growT; growFrom = null }
+      }
+      runDetail(0)
+    }
+  }
+  function runDetail(to) {
+    if (Style.reduceMotion || !open) {
+      growT = to
+      if (to === 0) endDetail()
+      return
+    }
+    growRun.from = growT
+    growRun.to = to
+    growRun.duration = Math.round(Style.duration(300) * Math.abs(to - growT))
+    growRun.restart()
+  }
+  // Nothing is left half way: the details stand whole, or are gone.
+  function endDetail() {
+    growRun.stop()
+    shownDetail = wantDetail
+    growFrom = null
+    growHeld = null
+    growT = 1
+  }
   readonly property var prsModel: linearOn ? (listFlat ? linearAll : linearAll.filter(function(t, i) { return i !== linearBigAt }))
     : prsRows ? prsFiltered : prsFiltered.filter(function(p, i) { return i !== bigPrAt })
   readonly property int prListN: prsModel.length
@@ -356,22 +435,24 @@ Item {
   // the room of the area (3 beside the big one, 6 in two columns without it) wait behind the open row, as bars.
   readonly property var noGroup: ({ name: "", info: "", limits: [] })
   function cardGroup(g) { return { name: g.accountFull || g.account || "Claude", info: accountTip(g), limits: g.limits } }
-  readonly property var bigRaw: mainLimitGroups.find(function(g) { return g.active }) || null
-  readonly property var bigGroup: bigRaw ? cardGroup(bigRaw) : null
-  readonly property var miniGroups: {
-    var out = mainLimitGroups.filter(function(g) { return g !== bigRaw }).map(cardGroup), at = {}
+  // Who is big and who is small comes from one reading in one step: two steps would show an account twice for a moment, and the
+  // rows and rings would be made anew, with nothing left to turn a number over (1.99.0).
+  readonly property var split: {
+    var raw = mainLimitGroups.find(function(g) { return g.active }) || null
+    var out = mainLimitGroups.filter(function(g) { return g !== raw }).map(cardGroup), at = {}
     otherLimits.forEach(function(l) {
       var name = String(l.group || "").replace("Claude Google", "Google")
       if (at[name] === undefined) { at[name] = out.length; out.push({ name: name, info: "", limits: [] }) }
       out[at[name]].limits.push(l)
     })
-    return out
+    var big = raw ? cardGroup(raw) : null, room = big ? 3 : 6
+    // shown: the accounts of the area in a row or a ring each: the same ones as the cards, so the part is as high in every view.
+    return { big: big, minis: out.slice(0, room), rest: out.slice(room), shown: (big ? [big] : []).concat(out.slice(0, room)) }
   }
-  readonly property int miniRoom: bigGroup ? 3 : 6
-  readonly property var shownMinis: miniGroups.slice(0, miniRoom)
-  readonly property var restMinis: miniGroups.slice(miniRoom)
-  // The accounts of the area in a row or a ring each: the same ones as the cards, so the part is as high in every view.
-  readonly property var shownGroups: (bigGroup ? [bigGroup] : []).concat(shownMinis)
+  readonly property var bigGroup: split.big
+  readonly property var shownMinis: split.minis
+  readonly property var restMinis: split.rest
+  readonly property var shownGroups: split.shown
   readonly property var restLimits: restMinis.reduce(function(all, g) { return all.concat(g.limits) }, [])
   readonly property string otherLimitNames: restMinis.map(function(g) { return g.name }).join(" · ")
   readonly property int otherMinRest: {
@@ -508,7 +589,7 @@ Item {
     jotInput.text = lost[0]
     offered = true
   }
-  onOpenChanged: { if (open) offerJot(); else clearSearch() }
+  onOpenChanged: { if (open) offerJot(); else { clearSearch(); endDetail() } }
   onSettledChanged: if (settled) offerJot()  // not before the heights are counted: typing freezes them
   Connections {
     target: view.otok
@@ -1068,7 +1149,11 @@ Item {
     id: card
     property real enterRow: -1
     readonly property real come: view.come(enterRow)
-    opacity: come
+    property bool away: false  // 1.99.0: the details are on their way out of it, or back into it
+    opacity: away ? 0 : come
+    property real groundW: width   // 1.99.0: the ground and what it shows may be smaller than the card (the details while they grow)
+    property real groundH: height
+    property real contentOpacity: 1
     property alias slide: shift.x  // to the side, for a card that leaves
     transform: Translate { id: shift; y: (1 - card.come) * Style.space(16) }  // drawn lower, the layout does not move
     property bool big: false
@@ -1090,7 +1175,8 @@ Item {
     Rectangle {
       objectName: "cardGround"
       visible: !card.bare
-      anchors.fill: parent
+      width: card.groundW
+      height: card.groundH
       radius: card.round
       color: card.big ? Util.alpha(card.ink, (card.on ? 0.16 : 0.11) + 0.17 * card.heat) : Util.alpha(Commons.Color.popups.text, card.on ? 0.12 : 0.07)
       border.width: 1
@@ -1102,15 +1188,15 @@ Item {
     MouseArea {
       id: cardMouse
       enabled: !card.bare
-      width: parent.width
-      height: card.hitHeight >= 0 ? card.hitHeight : parent.height
+      width: card.groundW
+      height: card.hitHeight >= 0 ? card.hitHeight : card.groundH
       hoverEnabled: true
       cursorShape: Qt.PointingHandCursor
       acceptedButtons: Qt.LeftButton | Qt.RightButton
       onPositionChanged: function(m) { if (view.mouseMoved(cardMouse, m)) card.moved() }
       onClicked: function(e) { if (e.button === Qt.RightButton) card.rightClicked(); else card.clicked() }
     }
-    Item { id: inner; anchors.fill: parent }
+    Item { id: inner; width: card.groundW; height: card.groundH; opacity: card.contentOpacity; clip: card.groundW < card.width || card.groundH < card.height }
     onHoveredChanged: view.tipHover(card, tipWords)
     onMoved: view.tipMove(card, tipWords)
     onTipWordsChanged: if (view.tipRow === card && tipWords) view.tipText = tipWords
@@ -1676,10 +1762,18 @@ Item {
     property bool cut: false  // the title is cut, so the bubble has it whole
     property bool detail: false  // 1.83.0: the big card spread over the list, with the details of the task
     ink: prio === 1 ? view.linearInk.urgent : view.linearInk.lilac
+    away: !detail && view.growFrom !== null && view.shownDetail === ident
     tipWords: lv.note ? lv.note : detail ? "" : [cut ? title : "", [lv.stateName || "", prioWord, prWord].filter(function(t) { return t !== "" }).join(" \u00B7 ")].filter(function(t) { return t !== "" }).join("\n")
     Accessible.name: ident + " " + title
     // 1.83.0: a click shows the details on the island; Linear itself opens with the round button (a service without details opens Linear, as before).
-    onClicked: if (!detail) { if (view.otok.linearDetailOpen) view.otok.linearDetailOpen(modelData); else view.otok.linearOpen(modelData) }
+    onClicked: {
+      if (detail) return
+      if (!view.otok.linearDetailOpen) { view.otok.linearOpen(modelData); return }
+      var v = view  // the big card is gone by the time the call returns
+      v.clickedId = ident
+      v.otok.linearDetailOpen(modelData)
+      v.clickedId = ""
+    }
     // Why a change did not go through: said in the overview's bubble while it stays, and gone with it.
     property string noted: ""
     onLvChanged: {
@@ -1695,9 +1789,10 @@ Item {
     cut: titleMeasure.truncated
     readonly property real titleX: big ? Style.space(12) : Math.max(Style.space(50), Style.space(10 + 4) + view.boldIdentRoom)  // one x for all the small cards
     readonly property real titleW: big ? width - Style.space(24) : width - titleX - Style.space(8) - (lv.undo !== "" ? Style.space(24) : 0)
-    objectName: detail ? "linearDetail" : big ? "linearBig" : "linearCard"
+    objectName: !detail ? (big ? "linearBig" : "linearCard") : view.detailOn ? "linearDetail" : "linearClosing"
     tipInside: big
     lit: branchButton.hovered
+    readonly property real textPart: detail ? view.detailText : 1
     readonly property var dv: detail && view.otok.linearDetails ? view.otok.linearDetails[ident] || null : null
     readonly property var pics: dv ? dv.pics : []
     property int picAt: -1  // the picture shown over the card; -1: none
@@ -1776,6 +1871,7 @@ Item {
     PickSign {  // the big card: the state at the bottom left; it and the PR sign are level with the round button's middle
       objectName: "linearState"
       visible: lc.big
+      opacity: lc.textPart
       task: lc.modelData; host: lc; field: "state"; lv: lc.lv; above: true
       size: Style.space(19)
       x: Style.space(12)
@@ -1784,6 +1880,7 @@ Item {
     Plain {
       objectName: "linearPrBig"
       visible: lc.big && lc.prSign !== ""
+      opacity: lc.textPart
       x: Style.space(12) + Style.space(28)
       y: lc.height - Style.space(10) - (Style.space(B.SIZE) + height) / 2
       text: lc.prSign
@@ -1794,6 +1891,7 @@ Item {
     Chip {  // 1.83.0: back to the list
       objectName: "linearBack"
       visible: lc.detail
+      z: lc.textPart < 1 ? 1 : 0  // over the guard below: it works in the middle of the way too
       x: Style.space(10); y: Style.space(7)
       glyph: "\u{F0141}"; tip: "Natrag"; tipLeft: true; tipBelow: true
       onClicked: view.otok.linearDetailClose()
@@ -1801,6 +1899,7 @@ Item {
     Row {  // how many comments, left of the importance
       objectName: "linearComments"
       visible: lc.detail && !!lc.dv && lc.dv.comments > 0
+      opacity: lc.textPart
       x: lc.width - Style.space(12) - Style.space(20) - Style.space(12) - width
       y: Style.space(21) - height / 2  // on one line with the identifier and the importance
       spacing: Style.space(4)
@@ -1811,6 +1910,7 @@ Item {
       id: descFlick
       objectName: "linearDesc"
       visible: lc.detail
+      opacity: lc.textPart
       x: Style.space(12)
       y: titleText.y + titleText.height + Style.space(6)
       width: lc.width - Style.space(30)
@@ -1833,6 +1933,7 @@ Item {
     Rectangle {  // where the wheel is in the description
       objectName: "linearDescBar"
       visible: lc.detail && descFlick.contentHeight > descFlick.height + 1
+      opacity: lc.textPart
       x: lc.width - Style.space(8)
       width: Style.space(3); radius: width / 2
       height: Math.max(Style.space(8), descFlick.height * descFlick.height / Math.max(1, descFlick.contentHeight))
@@ -1842,6 +1943,7 @@ Item {
     Row {  // the pictures of the description: three, then "+N"
       objectName: "linearPics"
       visible: lc.detail && lc.pics.length > 0 && lc.picAt < 0
+      opacity: lc.textPart
       x: Style.space(12) + Style.space(30) + (lc.prSign !== "" ? Style.space(26) : 0)
       y: lc.height - Style.space(10) - Style.space(30)
       spacing: Style.space(6)
@@ -1875,6 +1977,7 @@ Item {
       id: branchButton
       objectName: "linearBranchButton"
       visible: lc.big && lc.branch !== ""
+      opacity: lc.textPart
       x: lc.width - Style.space(10) - Style.space(B.SIZE) - Style.space(8) - width
       y: lc.height - Style.space(10) - height
       glyph: "\u{F062C}"
@@ -1889,16 +1992,23 @@ Item {
     LinearButton {  // the round button of the big card: the task opens in Linear
       objectName: "linearOpenButton"
       visible: lc.big
+      opacity: lc.textPart
       x: lc.width - Style.space(10) - width
       y: lc.height - Style.space(10) - height
       task: lc.modelData
     }
     UndoButton {  // for 6 s after a change: the big card has it beside the round button, a small one at its right edge
       visible: lc.lv.undo !== ""
+      opacity: lc.textPart
       task: lc.modelData; field: lc.lv.undo
       size: Style.space(lc.big ? 24 : 20)
       x: lc.big ? lc.width - Style.space(10) - Style.space(B.SIZE) - Style.space(8) - (branchButton.visible ? branchButton.width + Style.space(8) : 0) - width : lc.width - Style.space(8) - width
       y: lc.big ? lc.height - Style.space(10) - Style.space(B.SIZE) + (Style.space(B.SIZE) - height) / 2 : (lc.height - height) / 2
+    }
+    MouseArea {  // 1.99.0: while the details grow, a second click of a double one must not land on a button that is not seen yet
+      objectName: "linearGuard"
+      anchors.fill: parent
+      visible: lc.detail && lc.textPart < 1
     }
     Rectangle {  // 1.83.0: one picture over the whole card; ‹ › go through them, the top ‹ back to the details
       objectName: "linearPicView"
@@ -2731,6 +2841,11 @@ Item {
     readonly property real most: Math.max(0, contentHeight - height)
     readonly property bool more: contentY < most - 1
     signal wheeled()  // Damir scrolled it
+    function rowOf(ident) {
+      var kids = col.children
+      for (var i = 0; i < kids.length; i++) if (kids[i].visible && kids[i].ident === ident) return kids[i]
+      return null
+    }
     // How much one more row takes: the first row and the gap before the next.
     function firstHeight() {
       var kids = col.children
@@ -3205,7 +3320,7 @@ Item {
           }
         }
         Repeater {  // the big card of Linear's list: kept by the identifier of its task
-          model: view.linearBigId && !view.detailOn && !view.linearBoard ? [view.linearBigId] : []
+          model: view.linearBigId && !view.restGone && !view.linearBoard ? [view.linearBigId] : []
           Item {
             id: lslot
             required property string modelData
@@ -3215,6 +3330,8 @@ Item {
             Component.onCompleted: if (found) kept = found
             width: view.prListN > 0 ? Style.space(view.linearBigW) : prsArea.width
             height: prsArea.height
+            opacity: view.restOpacity
+            enabled: !view.detailOn
             TaskCard {
               big: true
               anchors.fill: parent
@@ -3223,17 +3340,43 @@ Item {
           }
         }
         Repeater {  // 1.83.0: the details of a task, the big card spread over the list (the height stays the list's)
-          model: view.detailOn ? [view.detailId] : []
+          model: view.shownDetail ? [view.shownDetail] : []
           Item {
             id: dslot
             required property string modelData
+            readonly property var found: view.linearById(modelData)
+            property var kept: ({ id: modelData, title: "" })
+            onFoundChanged: if (found) kept = found
+            Component.onCompleted: if (found) kept = found
+            readonly property var box: view.detailRect()
             width: prsArea.width
             height: prsArea.height
+            z: 1  // over the list while that one fades
+            Rectangle {  // while it grows the list does not show through it; gone before it stands, so the details look as ever
+              objectName: "linearBacking"
+              readonly property color ground: view.otok.cardGround
+              x: dslot.box.x; y: dslot.box.y; width: dslot.box.w; height: dslot.box.h
+              radius: dslot.box.r
+              color: Qt.rgba(ground.r, ground.g, ground.b, 1)
+              visible: !!view.growFrom && view.growT < 1
+              opacity: Math.min(1, (1 - view.growT) / 0.3)
+            }
             TaskCard {
+              enabled: view.detailOn
               big: true
               detail: true
-              anchors.fill: parent
-              modelData: view.linearById(dslot.modelData) || ({ id: dslot.modelData, title: "" })
+              x: dslot.box.x; y: dslot.box.y
+              width: dslot.width; height: dslot.height  // the words keep their final layout, the ground shows as much as it has grown
+              groundW: dslot.box.w; groundH: dslot.box.h
+              round: dslot.box.r
+              opacity: come * (view.growHeld ? view.growT / Math.max(0.001, view.growHeldAt) : view.growFrom ? 1 : view.growT)
+              contentOpacity: view.growFrom ? Math.min(1, view.growT / 0.35) : 1
+              modelData: dslot.found || dslot.kept
+            }
+            MouseArea {  // on its way back a click on it must not open what lies under it and is not seen yet
+              x: dslot.box.x; y: dslot.box.y; width: dslot.box.w; height: dslot.box.h
+              visible: !view.detailOn
+              acceptedButtons: Qt.AllButtons
             }
           }
         }
@@ -3242,13 +3385,13 @@ Item {
           TaskBoard {
             width: prsArea.width
             height: prsArea.height
-            opacity: view.detailOn ? 0 : 1
+            opacity: view.restOpacity
             enabled: !view.detailOn
           }
         }
         Item {
           // Hidden by opacity, not visibility: a row that is not visible has no height, and the details (and the board) keep the height of the list.
-          opacity: view.detailOn || view.linearBoard ? 0 : 1
+          opacity: view.linearBoard ? 0 : view.restOpacity
           enabled: !view.detailOn && !view.linearBoard
           x: view.listFlat ? 0 : Style.space((view.listLinear ? view.linearBigW : 202) + 8)
           width: parent.width - x
@@ -3720,6 +3863,7 @@ Item {
     trimLater()  // what came while typing: the gaps follow now
   }
   Component.onCompleted: {
+    if (wantDetail !== "") shownDetail = wantDetail  // made with the details already open: they are simply there
     takePrSnap()
     if (live) warming.restart()
     jotIds = (otok.jots || []).map(function(n) { return n.id })

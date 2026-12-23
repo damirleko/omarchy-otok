@@ -230,6 +230,36 @@ Rectangle {
     // The big card has a column of percents after the words; the week of a row stands at the right of its box, by the bar.
     readonly property real shift: !brief ? Style.space(40) : bare && !tagged ? width - Math.max(figures.width, lock.width) : 0
     Beat { id: beat; objectName: "limitBeat"; beating: meter.rest <= 5 && meter.rest > 0 && !meter.muted && card.onScreen }
+    // A percent that changes while it is looked at turns over (1.99.0): only the digit that changed, about 0.4 s. What it
+    // is of and its number are read in one go, so another account or "used" instead of "left" is never taken for a change.
+    // A lock is no number, so it neither turns into one nor from it.
+    readonly property var reading: {
+      var l = found
+      if (!l || (card.otok.limitLeft(l) === 0 && l.stale !== true)) return null
+      return { of: [l.accountId, l.group, l.name, l.rowLabel, card.otok.limitsUsed].join("|"), text: String(card.otok.limitShown(l)) }
+    }
+    property var seen: null   // the reading before this one
+    property string was: ""   // the number that is turning away
+    property real turn: 1     // how far the turn is
+    readonly property bool turning: roll.running
+    readonly property real charWidth: digits.width / Math.max(1, digits.text.length)
+    // The width of the number as it is drawn: from that of the old one to that of the new, so "%" never jumps.
+    readonly property real numberWidth: turning ? digits.width + (1 - Math.min(1, turn)) * (was.length - digits.text.length) * charWidth : digits.width
+    function settle() { roll.stop(); turn = 1 }
+    onReadingChanged: {
+      var a = seen, b = reading
+      seen = b
+      if (a && b && a.of === b.of && a.text === b.text) return  // the same again: a turn goes on
+      settle()
+      if (!a || !b || a.of !== b.of || Style.reduceMotion || !card.onScreen || !visible) return
+      was = a.text
+      turn = 0
+      roll.start()
+    }
+    Component.onCompleted: seen = reading
+    onVisibleChanged: if (!visible) settle()
+    Connections { target: card; function onOnScreenChanged() { if (!card.onScreen) meter.settle() } }
+    NumberAnimation { id: roll; target: meter; property: "turn"; from: 0; to: 1; duration: 400; easing.type: Easing.OutBack; easing.overshoot: 1.2 }
     // The words sit on the line of the big digits; in the big card that line is fixed above the bar, so a lock moves nothing.
     readonly property real base: !brief ? height - Style.space(9) : locked ? lock.baselineOffset : digits.baselineOffset
     Item {
@@ -238,20 +268,68 @@ Rectangle {
       x: meter.shift
       y: meter.brief ? 0 : meter.base - digits.baselineOffset
       visible: !meter.locked
-      width: digits.width + pctSign.width + Style.space(1)
+      width: meter.numberWidth + pctSign.width + Style.space(1)
       height: digits.height
       opacity: 1 - 0.4 * beat.value
       Plain {
         id: digits
+        objectName: "meterNumber"
+        opacity: meter.turning ? 0 : 1  // drawn by the roll meanwhile; it keeps its place and size
         elide: Text.ElideNone
         font.pixelSize: meter.digitSize
         font.bold: true
         color: meter.muted ? card.otok.dim(0.55) : meter.low ? card.otok.ink(meter.tone) : card.otok.dim(0.95)
         text: String(meter.shown)
       }
+      // The digits by their place from the units: the one that changed goes up and the new one comes from under it, seen
+      // only as high as a digit is, so none of it goes under the bar or into the line above.
+      TextMetrics { id: inkOfDigit; font: digits.font; text: "0" }
+      Item {
+        id: digitRoll
+        objectName: "digitRoll"
+        readonly property real room: meter.charWidth * 2  // for a place that goes away on the left
+        readonly property real inkTop: digits.baselineOffset + Math.floor(inkOfDigit.tightBoundingRect.y) - 1
+        visible: meter.turning
+        x: -room
+        y: inkTop
+        width: room + meter.numberWidth
+        height: Math.ceil(inkOfDigit.tightBoundingRect.height) + 2
+        clip: true
+        Repeater {
+          model: meter.turning ? Math.max(meter.was.length, digits.text.length) : 0
+          Item {
+            id: slot
+            objectName: "digitSlot"
+            required property int index
+            readonly property string from: meter.was.charAt(meter.was.length - 1 - index)
+            readonly property string to: digits.text.charAt(digits.text.length - 1 - index)
+            readonly property bool changed: from !== to
+            x: digitRoll.width - (index + 1) * meter.charWidth
+            y: -digitRoll.inkTop
+            Plain {
+              objectName: "digitOld"
+              visible: slot.changed
+              y: -meter.turn * digitRoll.height
+              elide: Text.ElideNone
+              font: digits.font
+              color: digits.color
+              text: slot.from
+            }
+            Plain {
+              objectName: "digitNew"
+              y: slot.changed ? (1 - meter.turn) * digitRoll.height : 0
+              elide: Text.ElideNone
+              font: digits.font
+              color: digits.color
+              text: slot.to
+            }
+          }
+        }
+      }
       Plain {
         id: pctSign
-        x: digits.width + Style.space(1)
+        objectName: "meterSign"
+        x: meter.numberWidth + Style.space(1)
         y: digits.baselineOffset - baselineOffset
         elide: Text.ElideNone
         font.pixelSize: meter.brief ? Style.font.caption : Style.space(12)
@@ -313,7 +391,29 @@ Rectangle {
       height: Style.space(5)
       radius: height / 2
       color: Util.alpha(Commons.Color.popups.text, 0.12)
+      // The bar lights up shortly while its number turns: a few faint rings around what is filled, no blur.
+      Item {
+        objectName: "meterGlow"
+        width: bar.width
+        height: parent.height
+        visible: meter.turning
+        opacity: Math.sin(Math.PI * Math.max(0, Math.min(1, meter.turn)))
+        Repeater {
+          model: [0.4, 0.22, 0.1]
+          Rectangle {
+            required property int index
+            required property real modelData
+            anchors.fill: parent
+            anchors.margins: -Style.space(index + 1)
+            radius: height / 2
+            color: "transparent"
+            border.width: Style.space(1)
+            border.color: Util.alpha(bar.color, modelData)
+          }
+        }
+      }
       Rectangle {
+        id: bar
         objectName: "meterFill"
         height: parent.height
         radius: parent.radius

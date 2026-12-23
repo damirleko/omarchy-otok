@@ -547,6 +547,7 @@ Item {
     var shape = job.app !== "amp" || !job.chat ? "" : job.exec === "orb" ? "orb" : job.exec === "runner" ? "cube" : ""
     dropFace = { avatar: job.avatar, worker: job.worker === true, appIcon: appIcon(job), amp: shape ? { id: job.chat, shape: shape } : null }
     dropKind = kind
+    if (kind === "done") doneAt = Date.now()
     dropAt = name
     dropping = true
     dropRun(0)
@@ -1149,7 +1150,10 @@ Item {
     var j = jobs[jobs.length - 1]
     if (k === "pr" && j.kind === "prdone") ended = { id: "done:" + j.key, job: j, icon: "pr", name: "", text: "" }
   }
+  // When the last job was done, for the light around the pill (PillGlow.qml): as a mark in the capsule or as a drop.
+  property double doneAt: 0
   function nudge(jobs) {
+    doneAt = Date.now()
     var j = jobs[jobs.length - 1], many = jobs.length > 1
     ended = person(j, { id: "done:" + j.key, nudge: true, name: many ? names(jobs) : j.name, text: many ? "gotovo" : "gotov · " + duration(j.ms || 0), tone: Commons.Color.accent })
     nudged.restart()
@@ -1518,7 +1522,23 @@ Item {
   // (Damir, 7.12.2026.). Once for each; what he closes does not come back expanded.
   property string poppedKey: ""
   readonly property int popMs: 30000
-  onWaitChanged: { popAnswers(); pruneDrafts() }
+  onWaitChanged: { countQuestions(); popAnswers(); pruneDrafts() }
+  // A question that was not waiting before: the light around the pill pulses for it.
+  property int questions: 0
+  property var questionIds: ({})
+  readonly property bool questionWaits: Object.keys(questionIds).length > 0
+  readonly property var glowShown: ({})  // what the pill of each screen has shown already (PillGlow.qml)
+  function countQuestions() {
+    var now = {}, fresh = false
+    wait.forEach(function(j) {
+      if (j.kind === "error") return
+      var id = [j.key, j.perm ? j.perm.id : j.to || j.ask || ""].join(" ")
+      now[id] = true
+      if (!questionIds[id]) fresh = true
+    })
+    questionIds = now
+    if (fresh) questions++
+  }
   function popAnswers() {
     if (!shown || shown.k !== "alert" || typingKey !== "" || replyKey !== "") return
     var mine = shown.jobs.map(function(j) { return j.key })
