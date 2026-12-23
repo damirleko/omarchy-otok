@@ -220,21 +220,23 @@ Item {
         ;["rows", "rings", "cards"].forEach(function(v) {
           s.otok.limitsView = v; wait(60)
           compare(part.implicitHeight, height, n + " " + v)
-          compare(findByName(s.view, "limitsArea").height, 104)
+          compare(findByName(s.view, "limitsArea").height, 162)
           var area = findByName(s.view, "limitsArea")
           cards(s).forEach(function(c) {
             var p = c.mapToItem(area, 0, 0)
-            verify(p.x >= 0 && p.x + c.width <= area.width + 0.5 && p.y >= 0 && p.y + c.height <= 104.5, n + " " + v + " inside")
+            verify(p.x >= 0 && p.x + c.width <= area.width + 0.5 && p.y >= 0 && p.y + c.height <= 162.5, n + " " + v + " inside")
           })
           compare(cards(s).length, Math.min(n, 4), "the same accounts in every view")
         })
         gone(s)
       })
     }
-    function test_07_without_an_active_claude_six_rows_scroll() {
+    function test_07_without_an_active_claude_six_rows_fit_and_scroll_only_when_lower() {
       var s = open({ limitsView: "rows", limits: [0, 1, 2, 3, 4, 5].map(function(i) { return other("Codex" + i, "tj", 10) }) })
       compare(cards(s).length, 6)
       var list = findByName(s.view, "limitRowsFlick")
+      verify(list.contentHeight <= list.height + 0.5 && !list.interactive && !list.clip, "šest redaka stane u 162")
+      findByName(s.view, "limitsArea").height = 104; wait(60)
       verify(list.contentHeight > list.height && list.interactive && list.clip)
       gone(s)
     }

@@ -284,7 +284,8 @@ Item {
       var job = findByName(view, "doneJob")
       verify(pause.height < job.height, "niži redak")
       var list = findByName(view, "timelineList")
-      compare(list.rows, 4, "pauza se ne broji")
+      compare(view.tlCounted, 4, "pauza se ne broji")
+      compare(list.rows, 3, "u 162 stanu tri kartice i pauza")
       view.destroy(); otok.destroy()
     }
 
@@ -304,15 +305,15 @@ Item {
       var view = overviewComp.createObject(root, { otok: otok, rows: work(1) })
       wait(20)
       var list = findByName(view, "timelineList")
-      compare(view.tlRows, 5, "38 + 4 x (38 + 6) = 214 od najviše 216")
-      compare(list.height, 5 * 38 + 4 * 6)
+      compare(view.tlRows, 4, "36 + 3 x (36 + 6) = 162")
+      compare(list.height, 4 * 36 + 3 * 6)
       verify(list.contentHeight > list.height, "ostalo se skrola")
       view.rows = work(6)
       wait(20)
-      compare(view.tlRows, 5, "agenti prvi popune popis (1.75.0: nema najmanje 5 događaja)")
+      compare(view.tlRows, 4, "agenti prvi popune popis (1.75.0: nema najmanje 5 događaja)")
       view.rows = work(2)
       wait(20)
-      compare(view.tlRows, 5)
+      compare(view.tlRows, 4)
       view.destroy(); otok.destroy()
     }
 
@@ -401,7 +402,7 @@ Item {
       otok.typingKey = "jot"  // Damir is typing into the field
       otok.openPrs = prs
       wait(50)
-      compare(view.prShown, 5, "PR-ovi dolaze dok se tipka: ništa se ne pomiče")
+      compare(view.prShown, 4, "PR-ovi dolaze dok se tipka: ništa se ne pomiče")
       var field = findByName(view, "jotInput"), at = field.mapToItem(view, 0, 0).y
       otok.openPrs = prs.slice(0, 7)
       wait(50)
@@ -456,7 +457,7 @@ Item {
       var b = overviewComp.createObject(root, { otok: early, rows: work(2) })
       wait(150)
       compare(a.prShown, b.prShown, "PR-ovi nakon otvaranja")
-      compare(notesOf(a).area, 104)
+      compare(notesOf(a).area, 162)
       compare(notesOf(a).cards, notesOf(b).cards, "isti broj bilješki")
       verify(a.prShown >= a.prMost)
       a.destroy(); b.destroy(); late.destroy(); early.destroy()
@@ -500,7 +501,7 @@ Item {
       var b = overviewComp.createObject(root, { otok: early, rows: work(2) })
       wait(150)
       compare(a.prShown, b.prShown, "PR-ovi uračunati nakon tipkanja")
-      compare(notesOf(a).area, 104)
+      compare(notesOf(a).area, 162)
       compare(notesOf(a).cards, notesOf(b).cards, "isti broj bilješki")
       verify(a.prsCounted)
       a.destroy(); b.destroy(); late.destroy(); early.destroy()
@@ -606,13 +607,13 @@ Item {
       wait(150)
       verify(view.settled, "ustaljeno i bez PR-ova")
       var rowsShown = view.tlRows, notes = notesOf(view)
-      compare(notes.area, 104)
+      compare(notes.area, 162)
       verify(notes.fieldY > 0 && notes.cards > 0, "polje i kartice postoje: " + JSON.stringify(notes))
       for (var k = 0; k < 4; k++) {
         view.rows = work(k % 2 ? 0 : 3)
         wait(120)
         var now = notesOf(view)
-        compare(now.area, 104, "područje bilješki ne skače")
+        compare(now.area, 162, "područje bilješki ne skače")
         compare(now.cards, notes.cards, "broj bilješki ne skače")
         compare(now.fieldY, notes.fieldY, "polje bilješke stoji")
       }
@@ -688,13 +689,13 @@ Item {
         ;["5h", "tj", "ft"].forEach(function(sh) { accounts.push({ provider: "claude", accountId: id, account: id, active: true, group: "Claude", short: sh, rowLabel: sh, pct: 10, stale: false, main: true }) })
       })
       var amp = function(n, exec) { return { key: "amp:t" + n, app: "amp", chat: "t" + n, exec: exec, name: "Amp", avatar: "", text: "x", since: 1765642000000 } }
-      var otok = mockOtokComp.createObject(root, { doneToday: jobs, jots: jotList(5), openPrs: prList(8), limits: accounts,
+      var otok = mockOtokComp.createObject(root, { doneToday: jobs, jots: jotList(5), openPrs: prList(5), limits: accounts,
         ampOrbs: [amp(1, "orb")], ampRunner: [amp(2, "runner"), amp(3, "runner")] })
       var view = overviewComp.createObject(root, { otok: otok, rows: work(3) })
       wait(200)
       var list = findByName(view, "prsList")
-      compare(view.prListN, 7, "velika kartica je jedan od osam")
-      compare(view.prShown, 7, "7 od 7")
+      compare(view.prListN, 4, "velika kartica je jedan od pet")
+      compare(view.prShown, 4, "4 od 4")
       compare(list.most, 0)
       verify(!list.more && !list.clip && !list.layer.enabled, "nema izblijedjelog retka")
       view.destroy(); otok.destroy()
@@ -711,8 +712,8 @@ Item {
       compare(rows.length, 3)
       rows.forEach(function(r) {
         // From 1.74.0 the first note is the big card (126, up to four lines); the others are small, one line.
-        if (r.big) compare(r.height, Style.space(104))
-        else { compare(findByName(r, "jotText").lineCount, 1, "jedan redak"); compare(r.height, Style.space(30)) }
+        if (r.big) compare(r.height, Style.space(162))
+        else { compare(findByName(r, "jotText").lineCount, 1, "jedan redak"); compare(r.height, Style.space(36)) }
         verify(!findAllByName(r, "entryText").length)
       })
       var tick = findByName(rows[0], "jotTick")
@@ -943,17 +944,18 @@ Item {
       var otok = mockOtokComp.createObject(root, tallRight({ openPrs: prList(12), limits: accountList() }))
       var view = overviewComp.createObject(root, { otok: otok, rows: work(2) })
       wait(300)
-      var prs = view.prShown, line = view.tlExtra, notes = notesOf(view), gap = view.leftGapH
-      verify(prs > view.prMost, "ima viška: " + prs)
+      var prs = view.prShown, line = findByName(view, "todayArea").height, notes = notesOf(view), gap = view.leftGapH
+      compare(prs, view.prMost, "ni kad je druga strana viša nema redaka preko četiri")
+      compare(line, 162)
       var jobs = otok.doneToday, jots = otok.jots
       otok.openPrs = prList(2); otok.doneToday = jobs.slice(0, 3); otok.jots = jots.slice(0, 1)
       wait(300)
       otok.openPrs = prList(12); otok.doneToday = jobs; otok.jots = jots
       wait(300)
       compare(view.prShown, prs, "PR-ovi se vrate")
-      compare(view.tlExtra, line, "crta dana se vrati")
+      compare(findByName(view, "todayArea").height, line, "crta dana se vrati")
       var back = notesOf(view)
-      compare(back.area, 104, "područje bilješki je isto")
+      compare(back.area, 162, "područje bilješki je isto")
       compare(back.cards, notes.cards, "bilješke se vrate")
       compare(back.fieldY, notes.fieldY, "polje bilješke stoji")
       verify(Math.abs(view.leftGapH - gap) < 1.5, "razmak " + view.leftGapH + " umjesto " + gap)
@@ -962,8 +964,8 @@ Item {
       view.destroy(); otok.destroy()
     }
 
-    // Point 4: the left side really is the higher one: music, 12 PRs, few jobs, no Amp. Five rows, not more.
-    function test_when_the_left_side_is_higher_there_are_five_rows() {
+    // Point 4: the left side really is the higher one: music, 12 PRs, few jobs, no Amp. Four rows, not more.
+    function test_when_the_left_side_is_higher_there_are_four_rows() {
       ;[true, false].forEach(function(lim) {
         var otok = mockOtokComp.createObject(root, { jots: jotList(3), doneToday: [done("a", 1), done("b", 2)], openPrs: prList(12), music: player, limits: lim ? accountList() : [] })
         var view = overviewComp.createObject(root, { otok: otok, rows: work(1) })
@@ -979,12 +981,12 @@ Item {
       var otok = mockOtokComp.createObject(root, tallRight({ openPrs: prList(12), limits: accountList(), music: player }))
       var view = overviewComp.createObject(root, { otok: otok, rows: work(2) })
       wait(300)
-      var prs = view.prShown, line = view.tlExtra
+      var prs = view.prShown, line = findByName(view, "todayArea").height
       otok.music = null
       view.rows = work(0)
       wait(300)
       verify(view.prShown <= prs, "bez novih redaka: " + view.prShown + " > " + prs)
-      verify(view.tlExtra <= line)
+      compare(findByName(view, "todayArea").height, line)
       view.destroy(); otok.destroy()
     }
 

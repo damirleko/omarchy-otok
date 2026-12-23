@@ -301,7 +301,7 @@ Item {
     function band(s, on) { s.otok.setFilm(on ? 1 : 0, []); wait(400) }
     function areaOf(s) { return findByName(s.view, "prsArea") }
     function topOf(s, name) { return findByName(s.view, name).mapToItem(s.view, 0, 0).y }
-    function cardH(s) { return s.view.bandH > 0 ? 36 : 38 }
+    function cardH(s) { return 36 }
 
     function test_20_area_and_cards_for_1_2_4_5_and_20_prs_in_both_views_with_and_without_the_band() {
       ;[false, true].forEach(function(withBand) {
@@ -310,15 +310,15 @@ Item {
             var s = setup({ openPrs: prs(n), prsView: mode, limits: day(), jots: jots(3) }, [])
             band(s, withBand)
             var tag = (withBand ? "traka " : "bez trake ") + mode + " " + n + " PR-ova"
-            compare(s.view.prMost, withBand ? 4 : 5, tag + ": najviše kartica")
+            compare(s.view.prMost, 4, tag + ": najviše kartica")
             // The rows of the view "Redci" are lower and closer than the small cards (1.81.0, seven of them in the area).
             var h = mode === "rows" ? 21 : cardH(s), gap = mode === "rows" ? 2 : 6, list = findByName(s.view, "prsList"), listed = mode === "cards" ? n - 1 : n
             var shown = Math.min(s.view.prShown, listed)
             var stack = shown > 0 ? shown * h + (shown - 1) * gap : 0
-            compare(list.height, mode === "cards" ? Math.max(stack, 104) : stack, tag + ": visina popisa")
+            compare(list.height, mode === "cards" ? 162 : stack, tag + ": visina popisa")
             compare(areaOf(s).height, list.height, tag + ": visina područja")
             if (n >= 4 || mode === "cards") compare(findByName(s.view, "prsList").rows, s.view.prShown)
-            if (s.view.prShown === s.view.listMost) verify(list.height <= (withBand ? 162 : 216), tag + ": najviše " + list.height)
+            if (s.view.prShown === s.view.listMost) verify(list.height <= 162, tag + ": najviše " + list.height)
             if (mode === "cards") {
               compare(big(s).height, areaOf(s).height, tag + ": velika je visoka kao područje")
               compare(big(s).width, n === 1 ? areaOf(s).width : 202, tag + ": širina velike")
@@ -571,11 +571,11 @@ Item {
             var s = setup({ todayView: mode, doneToday: jobsN(n, 1), limits: day(), jots: jots(3) }, [])
             band(s, withBand)
             var tag = (withBand ? "traka " : "bez trake ") + mode + " " + n
-            var h = withBand ? 36 : 38, most = withBand ? 162 : 216
+            var h = 36, most = 162
             if (n === 0) { verify(!findByName(s.view, "timelinePart").visible, tag + ": bez događaja nema odjeljka"); gone(s); return }
             var col = mode === "cards" ? n - 1 : n, st = stackOf(col, h, most)
-            compare(tarea(s).height, mode === "cards" ? Math.max(104, st.h) : st.h, tag + ": visina područja")
-            compare(tl(s).height, mode === "cards" ? Math.max(104, st.h) : st.h, tag + ": visina popisa")
+            compare(tarea(s).height, mode === "cards" ? 162 : st.h, tag + ": visina područja")
+            compare(tl(s).height, mode === "cards" ? 162 : st.h, tag + ": visina popisa")
             if (mode === "cards") {
               compare(dbig(s).height, tarea(s).height, tag + ": velika je visoka kao područje")
               compare(dbig(s).width, n === 1 ? tarea(s).width : 202, tag + ": širina velike")
@@ -646,7 +646,7 @@ Item {
       compare(dbig(s).job.text, "Posao a")
       compare(names(s), ["tlPause", "doneJob"])
       compare(cardsOf(s)[0].y, 0); compare(cardsOf(s)[1].y, 22)
-      compare(tarea(s).height, 104)
+      compare(tarea(s).height, 162)
       gone(s)
     }
     function test_07_the_open_small_card_grows_inside_the_list_one_is_open_and_a_step_opens_its_chat() {
@@ -961,11 +961,11 @@ Item {
       gone(s); box.destroy()
     }
     function test_64_the_steps_of_the_big_card_stand_in_whole_steps_so_the_fifth_does_not_fade() {
-      ;[[true, 105], [false, 147]].forEach(function(c) {
+      ;[[true, 105], [false, 105]].forEach(function(c) {
         var s = setup({ todayView: "cards", doneToday: jobsN(12, 8) }, []); band(s, c[0])
         s.view.jobOpen = "mark:p0"; wait(150)
         var steps = findByName(dbig(s), "bigSteps")
-        compare(tarea(s).height, c[0] ? 162 : 214)
+        compare(tarea(s).height, 162)
         compare(steps.height, c[1], (c[0] ? "traka" : "bez trake") + ": visina koraka")
         compare(steps.height % 21, 0)
         gone(s)
@@ -981,10 +981,13 @@ Item {
             var s = setup({ todayView: mode, prsView: mode, openPrs: prs(20), doneToday: jobs, limits: day(), jots: jots(3) }, [])
             band(s, withBand)
             var tag = (withBand ? "traka " : "bez trake ") + mode + " " + cs[1]
-            var most = withBand ? 162 : 214  // what four (five) whole cards take; the same as the PRs at the left
+            var most = 162  // the area, as that of the PRs at the left
             if (s.view.tlCounted > s.view.tlRows) compare(tarea(s).height, most, tag + ": ima još kartica, visina je najveća")
             else verify(tarea(s).height <= most + 2, tag + ": sve stane")
-            if (cs[1] === "sve stane") verify(tarea(s).height < most - 1, tag + ": kad sve stane, visina se smanjuje")
+            if (cs[1] === "sve stane") {
+              if (mode === "cards") compare(tarea(s).height, most, tag + ": kartice: područje je uvijek cijelo")
+              else verify(tarea(s).height < most - 1, tag + ": redci: kad sve stane, visina se smanjuje")
+            }
             if (mode === "cards") {
               compare(dbig(s).height, tarea(s).height, tag + ": velika Danas")
               if (s.view.tlCounted > s.view.tlRows) compare(findByName(s.view, "prBig").height, dbig(s).height, tag + ": velike kartice lijevo i desno iste visine")

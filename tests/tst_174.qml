@@ -192,7 +192,7 @@ Item {
         compare(all.filter(function(r) { return r.big }).length, n > 0 ? 1 : 0, n + " bilješki: jedna velika")
         if (n > 0) compare(big.note.id, "n0", "velika je najnovija")
         compare(small.length, Math.max(0, Math.min(n, 5) - 1))
-        compare(findByName(s.view, "jotArea").height, 104, n + " bilješki: područje")
+        compare(findByName(s.view, "jotArea").height, 162, n + " bilješki: područje")
         gone(s)
       })
     }
@@ -213,7 +213,7 @@ Item {
       var one = setup({ limits: day(), jots: jots(1) }, [])
       wait(40)
       var area = findByName(one.view, "jotArea"), b = bigRow(one.view)
-      compare(b.height, 104)
+      compare(b.height, 162)
       compare(b.width, area.width, "jedna bilješka: cijela širina, bez rupe")
       gone(one)
       var two = setup({ limits: day(), jots: jots(2) }, [])
@@ -244,15 +244,15 @@ Item {
       wait(60)
       var small = smallRows(s.view), mini = minisOf(s.view)[0]
       compare(small.length, 3)
-      small.forEach(function(r) { compare(r.height, 30); compare(findByName(r, "jotTile").radius, 14) })
-      compare(pos(small[1], s.view).y - pos(small[0], s.view).y, 30 + 7, "razmak 6")
+      small.forEach(function(r) { compare(r.height, 36); compare(findByName(r, "jotTile").radius, 14) })
+      compare(pos(small[1], s.view).y - pos(small[0], s.view).y, 36 + 6, "razmak 6")
       var tile = findByName(small[0], "jotTile")
       compare(String(tile.color), String(Util.alpha(Commons.Color.popups.text, 0.07)))
       compare(String(tile.border.color), String(Util.alpha(Commons.Color.popups.text, 0.12)))
       compare(tile.radius, mini.radius)
       var tick = findByName(small[0], "jotTick"), ring = findByName(small[0], "jotRing")
       near(tick.mapToItem(small[0], tick.width / 2, tick.height / 2).x, 24, 0.5, "krug je na mjestu prstena limita")
-      near(tick.mapToItem(small[0], tick.width / 2, tick.height / 2).y, 15, 0.5, "i usred visine")
+      near(tick.mapToItem(small[0], tick.width / 2, tick.height / 2).y, 18, 0.5, "i usred visine")
       compare(findByName(small[0], "jotText").x, 47, "tekst kao ime računa")
       compare(ring.width, 22)
       compare(findByName(small[0], "jotText").maximumLineCount, 1)
@@ -314,6 +314,7 @@ Item {
       var s = setup({ limits: day(), jots: jots(5) }, [])
       wait(60)
       var list = findByName(s.view, "jotList")
+      list.fixed = 120; wait(40)  // since 1.100.0 all four fit the area: made lower, so there is something to scroll
       list.contentY = list.most
       verify(list.contentY > 0, "pomaknuto")
       s.otok.jots = jots(5).slice(1)
@@ -329,7 +330,9 @@ Item {
       var list = findByName(s.view, "jotList"), big = bigRow(s.view)
       compare(rows(s.view).length, 5)
       compare(smallRows(s.view).length, 4)
-      near(list.most, 4 * 30 + 3 * 7 - 104, 0.5, "četiri male čine 170")
+      compare(list.most, 0, "sve četiri male su cijele u području")
+      list.fixed = 120; wait(40)  // made lower, so there is something to scroll
+      near(list.most, 4 * 36 + 3 * 6 - 120, 0.5, "četiri male čine 162")
       var bigAt = pos(big, s.view).y
       var spot = list.mapToItem(s.view, list.width / 2, list.height / 2)
       mouseWheel(s.view, spot.x, spot.y, 0, -120)
@@ -343,7 +346,7 @@ Item {
       var was = list.contentY
       mouseWheel(s.view, on.x, on.y, 0, 120)
       compare(list.contentY, was, "kotačić na velikoj ne pomiče")
-      compare(snap(s.view).areaJ, 104)
+      compare(snap(s.view).areaJ, 162)
       gone(s)
     }
     function test_up_to_four_notes_have_no_track_and_no_wheel() {

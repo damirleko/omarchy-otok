@@ -84,11 +84,11 @@ Item {
       verify(!one(r[0], "meterLabel").truncated, "5h is whole")
       verify(!one(rows(make([week()]))[0], "meterLabel").truncated, "Week is whole")
     }
-    function test_two_rows_fit_in_104_under_the_name_without_overlap() {
+    function test_two_rows_fit_in_162_under_the_name_without_overlap() {
       var full = { pct: 0, forecast: { text: "sub 15:40", tip: "" } }
       ;[[five(), week()], [five(full), week(full)], [five({ pct: 100 }), week({ pct: 100 })]].forEach(function(limits) {
         var c = make(limits), r = rows(c), name = one(c, "cardName")
-        compare(c.height, 104)
+        compare(c.height, 162)
         compare(r.length, 2)
         words(r[0]).forEach(function(w) { verify(topIn(w, c) >= bottomIn(name, c), w.objectName + " under the name: " + topIn(w, c) + " " + bottomIn(name, c)) })
         var tick = one(r[0], "meterMark")

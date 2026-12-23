@@ -53,7 +53,9 @@ Item {
   readonly property real pad: Style.space(18)
   // A long list shows this many rows and scrolls the rest in the same place, with no "Još" row
   // (Damir, 14.12.2026.; the row went 15.12.2026.).
-  readonly property int prMost: bandH > 0 ? 4 : 5  // cards in the area of the PRs: 4 under a row of cards (162 high), else 5 (216)
+  // Each of the four areas (the list, the day, the quick notes, the limits) is this high, with a row of cards on top or without it (1.100.0).
+  readonly property real areaH: Style.space(162)
+  readonly property int prMost: 4  // cards in the area of the PRs: four of 36 and three gaps of 6 make areaH
   // The view of the PRs (1.75.0, the choice is kept by the service): "cards" is the big card and small ones, "rows" is a row for each (1.81.0).
   // Linear's tasks have a view of their own (1.81.0); a service that lacks it (a test) is "cards".
   readonly property bool prsRows: otok.prsView === "rows"
@@ -63,9 +65,8 @@ Item {
   readonly property real boardCardH: Style.space(62)
   // The view of the day (1.75.0): "cards" is the big card and small ones beside it, "rows" small ones only.
   readonly property bool todayRows: otok.todayView === "rows"
-  readonly property real prCardH: Style.space(bandH > 0 ? 36 : 38)
-  // The view "Redci" (1.81.0): low rows, seven of them whole in the area (7 x 21 + 6 x 2 = 159, under the 162 that four small cards take under a row of
-  // cards, so the overview is no higher than it was). Cards keep prCardH and their gap of 6.
+  readonly property real prCardH: Style.space(36)
+  // The view "Redci" (1.81.0): low rows, seven of them whole in the area (7 x 21 + 6 x 2 = 159, under areaH). Cards keep prCardH and their gap of 6.
   readonly property real lineH: Style.space(21)
   readonly property real lineGap: Style.space(2)
   readonly property int lineMost: 7
@@ -338,7 +339,7 @@ Item {
   onTodayRowsChanged: { tlList.contentY = 0; tipOff(null); todayFade.restart(); settled = false; settleLater() }
   onPrMostChanged: { settled = false; settleLater() }
   function changeTodayView() { otok.toggleTodayView(); jobOpen = ""; tlList.contentY = 0 }
-  readonly property int notesMost: 5  // quick notes in their area; the fourth and the fifth come with the wheel
+  readonly property int notesMost: 5  // quick notes in their area: the big card and four small ones
   // A note that was not there before (new, or one given back) comes first in the list; one that comes at the end (the file gives the fifth back after a tick) is not new: the list goes to its top so it is seen. The
   // same notes read again, or one ticked off, leave a scrolled list where it is.
   property var jotIds: []  // the ids of the last reading; a plain value, not a binding, so it still has the old ones in the handler
@@ -909,6 +910,7 @@ Item {
   // A card of the limits comes in without moving, all at once, and then its bars fill.
   component LimitTile: LimitCard {
     property real enterRow: -1
+    tall: view.areaH
     opacity: enterRow < 0 ? 1 : Math.max(0, Math.min(1, (view.enterMs - 70) / 240))
     fill: enterRow < 0 ? 1 : view.enterPart(200, 320)
   }
@@ -971,7 +973,7 @@ Item {
     property var entry: null  // not `clip`: that is Item's own
     property bool copied: false
     width: parent ? parent.width : 0
-    height: Style.space(18)
+    height: Style.space(30)
     Accessible.role: Accessible.Button
     Accessible.name: "Kopiraj ponovno"
     Rectangle {
@@ -1062,8 +1064,8 @@ Item {
     }
     MouseArea { id: tickMouse; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: tick.clicked() }
   }
-  // One quick note as a card like the cards of the limits (1.74.0). The newest is the big card (202 x 104, the yellow of the notes,
-  // bold words in up to four lines, the ring below); the others are small (38, gray, the ring where the ring of a limit is, one
+  // One quick note as a card like the cards of the limits (1.74.0). The newest is the big card (202 x 162, the yellow of the notes,
+  // bold words in up to four lines, the ring below); the others are small (36, gray, the ring where the ring of a limit is, one
   // line). While the mouse is on a card, when it was written is in it (dim), and "Gotovo" in its place while the mouse is on the
   // ring; a small card gives that room to the date only then, so its words are never short for nothing. A note that does not
   // fit (measured at the whole width, so the date alone does not count) has a bubble with all its words.
@@ -1073,7 +1075,7 @@ Item {
     property bool big: false
     objectName: "jotRow"
     width: parent ? parent.width : 0
-    height: Style.space(big ? 104 : 30)
+    height: big ? view.areaH : Style.space(36)
     z: jotAim.hovered ? 20 : 0  // its bubble over the cards under it
     readonly property string said: jotRow.note ? view.jotWhen(jotRow.note.at) : ""
     readonly property real dateRoom: Math.max(whenText.implicitWidth, doneText.implicitWidth) + Style.space(8)
@@ -3243,8 +3245,8 @@ Item {
         }
       }
       Item { width: 1; height: Style.space(5) }
-      // The open PRs as cards (1.75.0): the big one and the small ones beside it, or small ones only. The area is as high as its
-      // cards, the big one as the small ones are (at least 104 beside them), up to 162 under a row of cards and 216 without it.
+      // The open PRs as cards (1.75.0): the big one and the small ones beside it, or small ones only. In the view of cards the area
+      // is areaH whatever their number (1.100.0); in the view of rows it is as high as the rows.
       Component {
         id: prRow
         PrCard {
@@ -3403,7 +3405,7 @@ Item {
             keep: Math.min(view.prShown, view.prListN)  // never an empty row
             gap: view.listLines ? view.lineGap : Style.space(6)
             fadeOnCut: true
-            minHeight: view.listFlat ? 0 : Style.space(104)
+            minHeight: view.listFlat ? 0 : view.areaH
             model: !view.listGate ? [] : view.listLinear ? keyedLinear : view.prsModel
             row: view.listLinear ? (view.listLines ? linearLine : linearRow) : (view.listLines ? prLine : prRow)
           }
@@ -3530,13 +3532,13 @@ Item {
       }
       Item { width: 1; height: Style.space(4); visible: !view.jotGone }
       // The area of the notes is as high as the limits: the newest note is the big card (the whole width when it is alone), the
-      // others are small cards beside it; the fourth of them comes with the wheel, the big one stays. The screenshots, the clipboard
+      // others are small cards beside it, four of them whole (1.100.0). The screenshots, the clipboard
       // and the timer (1.87.0) have the same area.
       Item {
         id: jotArea
         objectName: "jotArea"
         width: parent.width
-        height: Style.space(104)
+        height: view.areaH
         visible: !view.jotGone
         Repeater {
           model: view.jotView === "notes" && view.jotCount > 0 ? 1 : 0
@@ -3549,13 +3551,13 @@ Item {
         Item {
           x: Style.space(210)
           width: parent.width - x
-          height: Style.space(104)
+          height: view.areaH
           visible: view.jotView === "notes" && view.jotCount > 1
           ScrollList {
             id: jotList
             objectName: "jotList"
-            fixed: Style.space(104)
-            gap: Style.space(7)  // three of 30 and two gaps make the 104 of the big card
+            fixed: view.areaH
+            gap: Style.space(6)  // four of 36 and three gaps make the 162 of the big card
             fades: false
             model: view.jotsFiltered.slice(1, view.notesMost)
             row: JotRow { required property var modelData; note: modelData }
@@ -3575,9 +3577,9 @@ Item {
             shot: modelData
             big: index === 0
             x: big ? 0 : Style.space(210) + ((index - 1) % 2) * (colW + Style.space(6))
-            y: big ? 0 : Math.floor((index - 1) / 2) * Style.space(55)
+            y: big ? 0 : Math.floor((index - 1) / 2) * Style.space(84)  // two of 78 and a gap of 6 make areaH
             width: big ? (view.jotShots.length > 1 ? Style.space(202) : jotArea.width) : colW
-            height: Style.space(big ? 104 : 49)
+            height: big ? view.areaH : Style.space(78)
           }
         }
         Hint {
@@ -3589,7 +3591,7 @@ Item {
         Column {
           visible: view.jotView === "clips"
           width: parent.width
-          spacing: Style.space(3)  // five of 18 make 102 of the 104
+          spacing: Style.space(3)  // five of 30 and four gaps make the 162 of the area
           Repeater {
             model: view.jotClips
             ClipRow { required property var modelData; entry: modelData }
@@ -3714,13 +3716,11 @@ Item {
   readonly property int tlCounted: tlModel.filter(function(i) { return i.kind !== "pause" && i.kind !== "more" }).length
   // The big card gives way to a new one: an open job stays open as the first small card and the list goes to its top.
   onTlBigIdChanged: if (jobOpen !== "") Qt.callLater(function() { tlList.contentY = 0 })
-  readonly property bool tlBigOpen: !!tlBig && tlBig.kind === "job" && jobOpen === tlBig.id && (jobById(tlBig.id) ? (jobById(tlBig.id).steps || []).length > 1 : false)
-  // The area of the day is as high as its cards (and the pauses between them), up to 162 under a row of cards and 216 without it; the
-  // big card beside a list is at least 104 high (as the notes and the limits), and 157 while its steps are open: the five of them.
-  readonly property real tlMost: Style.space(bandH > 0 ? 162 : 216)
-  // As high as the PRs at the left (four or five whole cards) while more cards wait behind a pause, so the next one is under the edge
-  // and fades; when all of them fit, as high as they are.
-  readonly property real tlMin: tlCounted > tlRows ? prMost * prCardH + (prMost - 1) * Style.space(6) : todayRows || !tlBig ? 0 : tlBigOpen ? Math.min(tlMost, Style.space(157)) : Style.space(104)
+  // In the view of cards the area of the day is areaH whatever is in it (1.100.0); in the view of rows it is as high as the rows, up
+  // to areaH.
+  readonly property real tlMost: areaH
+  // Also the whole area while more cards wait behind a pause, so the next one is under the edge and fades.
+  readonly property real tlMin: tlCounted > tlRows || !todayRows ? areaH : 0
   // How many cards of the list fit in the most (counted from the kinds of the rows, as the list counts the heights of its rows).
   readonly property int tlRows: {
     var gap = Style.space(6), line = Style.space(16), total = 0, kids = 0, n = 0, waiting = []
@@ -3735,7 +3735,6 @@ Item {
     }
     return n
   }
-  function tlH(n) { return Math.max(tlMin, tlList.heightOf(n)) }
   // The words of a row, by kind (the row draws them; a title longer than the row ends in "…").
   function tlWords(it) {
     if (it.kind === "agent") {
@@ -3751,21 +3750,16 @@ Item {
   function jobById(id) { return otok.doneToday.find(function(j) { return jobId(j) === id }) || null }
   function groupById(id) { return noteGroups.find(function(g) { return "note:" + g.key === id }) || null }
 
-  // What the left side shows in the room the right one leaves (1.69.0): the open PRs past the fifth (the notes have an area of their
-  // own since 1.73.0). Counted when it opens, and kept while it is open, so the field of a note does not run away under the
-  // fingers: counted again only until two counts agree (the PRs come a moment after it opens) and nothing is typed.
   // 1.69.1: the bottom parts (Zapiši, Limiti) begin at the same height, the height of the higher top part (music, asks,
-  // PRs; Amp, the line of the day). The PRs past the fifth and the rows of the line past the eighth fill what the lower
-  // side lacks to it, as many as there are and fit; what is left is a gap over the bottom part. What comes after the
-  // count (the music, an agent) may only take rows away (late), never add: the window does not grow for rows and the
-  // side that is taller than the other is never cut.
+  // PRs; Amp, the line of the day); what the lower side lacks to it is a gap over its bottom part. The areas of the lists
+  // never take more rows to fill it (1.100.0): all four areas are as high as each other. Only with the quick notes gone
+  // ("Ništa", 1.87.0) does the list of the PRs take their room, counted when it opens and kept while it is open (counted
+  // again only until two counts agree: the PRs come a moment after it opens).
   property int prShown: listMost
-  property int tlExtra: 0
   property real leftGapH: 0
   property real rightGapH: 0
   // What the settled count gave: a later count may give less (no room), never more, and gives it back when the room returns.
   property int prCap: 0
-  property int tlCap: 0
   property bool settled: false
   property bool prsCounted: false  // the PRs have been seen by a settled count; those that come later are counted once
   readonly property bool typingNote: otok.typingKey === "jot"
@@ -3773,7 +3767,7 @@ Item {
   readonly property bool freezeLayout: typingNote || searchActive
   property real prsRestH: 0
   // How high the place of the quick notes is while it is there (pen, field and area): the room the list gets when it is gone.
-  property real jotRestH: Style.space(187)
+  property real jotRestH: Style.space(223)
   property real tlRestH: 0
   function rememberHeights() {
     if (freezeLayout) return
@@ -3785,52 +3779,34 @@ Item {
   // Room for the PR rows that are over: a row that lacks a few pixels is let in.
   readonly property real prSlack: Style.space(6)
   function fitRows(spare, each, most) { return each > 0 ? Math.max(0, Math.min(most, Math.floor((spare + prSlack) / each))) : 0 }
-  // Rows of the line past the ones shown that fit in `room` (pauses between them have their height).
-  function fitLine(room, most) {
-    var k = 0, base = tlH(tlRows)
-    while (k < most && tlH(tlRows + k + 1) - base <= room) k++
-    return k
-  }
   // Counted after the layout is composed (the heights of both sides change), not at the moment the PRs come: the left
   // side does not yet have them then. Settled when a second count gives the same; `late` is a count after that.
   function count(late) {
-    var n = prListN, first = prsList.firstHeight()
-    var prs = listMost, line = 0, leftBase = 0, rightBase = 0, lineHad = 0, common = 0, leftTop = 0, rightTop = 0, top = 0, extra = 0
-    var spare = facts.implicitHeight - people.implicitHeight + (n > listMost ? (prShown - listMost) * first : 0)
-    if (jotGone && !jotPart.visible) spare += jotRestH  // 1.87.0: the list takes the room of the quick notes that are gone (sketch 5)
+    var n = prListN, first = prsList.firstHeight(), prs = listMost, leftBase = 0, rightBase = 0, top = 0
+    var over = n > listMost ? (prShown - listMost) * first : 0  // the height of the rows that are over now
+    if (jotGone && !jotPart.visible) {  // 1.87.0: the list takes the room of the quick notes that are gone (sketch 5)
+      if (n > listMost && first > 0) prs += fitRows(facts.implicitHeight - people.implicitHeight + over + jotRestH, first, n - listMost)
+      if (late) prs = Math.min(prs, prCap)
+    }
     if (aligned) {
       // Tops without the rows that are over, and the common height of the bottoms.
-      leftBase = people.implicitHeight - jotPart.implicitHeight - leftGapH - (n > listMost ? (prShown - listMost) * first : 0)
-      lineHad = tlH(tlRows + tlExtra) - tlH(tlRows)
-      rightBase = facts.implicitHeight - limitsPart.implicitHeight - rightGapH - lineHad
-      common = Math.max(leftBase, rightBase)
-      if (n > listMost && first > 0) prs += fitRows(common - leftBase, first, n - listMost)
-      line = fitLine(common - rightBase, tlCounted - tlRows)
-      if (late) { prs = Math.min(prs, prCap); line = Math.min(line, tlCap) }
-      leftTop = leftBase + (prs - listMost) * (n > listMost ? first : 0)
-      rightTop = rightBase + tlH(tlRows + line) - tlH(tlRows)
-      top = Math.max(leftTop, rightTop)
-      if (Math.abs(top - leftTop - leftGapH) > 0.5) leftGapH = Math.max(0, top - leftTop)
-      if (Math.abs(top - rightTop - rightGapH) > 0.5) rightGapH = Math.max(0, top - rightTop)
+      leftBase = people.implicitHeight - jotPart.implicitHeight - leftGapH - over
+      rightBase = facts.implicitHeight - limitsPart.implicitHeight - rightGapH
+      top = Math.max(leftBase, rightBase)
+      if (Math.abs(top - leftBase - leftGapH) > 0.5) leftGapH = top - leftBase
+      if (Math.abs(top - rightBase - rightGapH) > 0.5) rightGapH = top - rightBase
     } else {
       leftGapH = 0
       rightGapH = 0
-      if (n > listMost && first > 0) {
-        extra = fitRows(spare, first, n - listMost)
-        prs += extra
-        spare -= extra * first
-      }
-      if (late) prs = Math.min(prs, prCap)
     }
-    var same = prs === prShown && line === tlExtra
+    var same = prs === prShown
     prShown = prs
-    tlExtra = line
     return same
   }
   function settle() {
     if (settled || freezeLayout) return
     settled = count(false)
-    if (settled) { prCap = prShown; tlCap = tlExtra }
+    if (settled) prCap = prShown
     if (settled && listHas) prsCounted = true
   }
   function settleLater() { if (!settled) Qt.callLater(settle) }
@@ -3961,7 +3937,7 @@ Item {
           ScrollList {
             id: tlList
             objectName: "timelineList"
-            rows: view.tlRows + view.tlExtra
+            rows: view.tlRows
             gap: Style.space(6)
             fadeOnCut: true
             minHeight: view.tlMin
@@ -4058,7 +4034,7 @@ Item {
         id: limitsArea
         objectName: "limitsArea"
         width: parent.width
-        height: Style.space(104)
+        height: view.areaH
         Repeater {
           model: view.bigGroup && view.limitsView === "cards" ? 1 : 0
           LimitTile {
@@ -4075,7 +4051,7 @@ Item {
           x: view.bigGroup ? Style.space(210) : 0
           width: parent.width - x
           columns: view.bigGroup ? 1 : 2
-          rowSpacing: Style.space(7)  // three of 30 and two gaps make the 104 of the big card
+          rowSpacing: Style.space(6)  // three of 50 and two gaps make the 162 of the big card
           columnSpacing: Style.space(6)
           Repeater {
             model: view.limitsView === "cards" ? view.shownMinis.length : 0
@@ -4089,7 +4065,7 @@ Item {
             }
           }
         }
-        // One row for each account; past four they get too low, so they scroll (six of them, when no Claude is active).
+        // One row for each account; even six of them (the most, when no Claude is active) fit the area whole.
         Flickable {
           id: limitRowsFlick
           objectName: "limitRowsFlick"

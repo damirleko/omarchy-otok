@@ -985,7 +985,7 @@ Item {
       // number of them never makes the card taller. There is no "jotMore" holder, the rows are one repeater.
       verify(!findByName(view, "jotMore"))
       compare(shown.length, otok.jots.length)
-      compare(findByName(view, "jotArea").height, 104)
+      compare(findByName(view, "jotArea").height, 162)
       // Five notes, a taller right side (Amp orbs, runner and many limits): all five are rows, in order, and tick off like the others.
       var five = otok.jots.concat([{ id: "2025-11-29 09:05 peta", text: "peta", at: "2025-11-29 09:05" }])
       var amp = function(n, exec) { return { key: "amp:t" + n, app: "amp", chat: "t" + n, exec: exec, name: "Amp", avatar: "", text: "x", since: 1765642000000 } }
@@ -998,7 +998,7 @@ Item {
       var tall = overviewComp.createObject(root, { otok: roomy })
       wait(50)
       compare(findAllByName(tall, "jotRow").length, 5)
-      compare(findByName(tall, "jotArea").height, 104)
+      compare(findByName(tall, "jotArea").height, 162)
       findAllByName(tall, "jotTick")[4].clicked()
       compare(roomy.ticked, ["2025-11-29 09:05 peta"])
       // The PRs that come later do not move the field of the note.
@@ -1254,7 +1254,7 @@ Item {
       var doneList = findByName(view, "timelineList")
       verify(doneList)
       verify(!findByName(view, "moreDoneRow"))
-      compare(doneList.rows, 5, "1.75.0: 5 kartica od 38 u najviše 216")
+      compare(doneList.rows, 4, "1.100.0: 4 kartice od 36 u 162")
       verify(doneList.contentHeight > doneList.height)  // more under the wheel
       verify(doneList.most > 0)
       verify(!doneList.layer.enabled)  // 1.75.0: whole cards at the edge need no fade; it fades while a card is cut there
@@ -1290,13 +1290,13 @@ Item {
       var shownCards = findAllByName(prsPart, "prBig").concat(findAllByName(prsPart, "prCard"))
       compare(shownCards.length, 4)  // all four in view (1.75.0: the big one and three small ones); the 4th takes its repo from the address
       compare(shownCards.sort(function(x, y) { return x.number < y.number ? -1 : 1 }).map(function(c) { return c.tag }), ["omarchy-otok", "horvind-admin", "omarchy", "extra-repo"])
-      // Twelve PRs: as many in view as were counted when it opened (at least five), the rest under the wheel, no "Još" row.
+      // Twelve PRs: four in view (1.100.0), the rest under the wheel, no "Još" row.
       var twelve = []
       for (var k = 0; k < 12; k++) twelve.push({ url: "https://github.com/damir/r/pull/" + (k + 1), repo: "r", text: "PR " + k, kind: "pr" })
       otok.openPrs = twelve
       wait(20)
       verify(!findByName(prsPart, "morePrsRow"))
-      verify(view.prShown >= 5)
+      compare(view.prShown, 4)
       compare(prsList.rows, view.prShown)
       verify(prsList.contentHeight > prsList.height)
       verify(findAllByName(prsList, "listTrack")[0].visible)
@@ -1412,7 +1412,7 @@ Item {
       var jobs = findAllByName(list, "doneJob")
       compare(jobs.length, 10)
       var closed = list.height
-      compare(closed, 5 * jobs[0].baseHeight + 4 * 6, "5 kartica poslova u najviše 216 (1.75.0; bilo 8 redaka)")
+      compare(closed, 4 * jobs[0].baseHeight + 3 * 6, "4 kartice poslova u 162 (1.100.0)")
       compare(findAllByName(list, "dayCount").filter(function(c) { return c.visible }).length, 3, "broj koraka samo od 2")
       verify(!findByName(list, "doneSteps").visible)
       // One step: opens the chat, as before.
