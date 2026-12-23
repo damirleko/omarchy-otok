@@ -130,6 +130,22 @@ BarWidget {
     color: root.otok ? root.otok.capsule : Commons.Color.background  // full black, no line (A, Damir, 14.12.2026.)
     transform: Press { origin.x: pill.width / 2 }
   }
+  // Orange while an agent asks, green once when a job is done. Under the face and the rhythm, and it takes no click.
+  PillGlow {
+    objectName: "pillGlow"
+    parent: pill
+    anchors.fill: parent
+    kind: root.face ? root.face.rhythm : ""
+    asks: !!root.otok && root.otok.questionWaits
+    askTone: root.otok ? root.otok.attention : "transparent"
+    questions: root.otok ? root.otok.questions : 0
+    doneAt: root.otok ? root.otok.doneAt : 0
+    live: root.filled && !root.otok.covered && !root.otok.shown
+    hold: !!root.otok && root.otok.opening
+    reach: Math.min(Style.space(4), (root.barSize - pill.height) / 2)
+    memory: root.otok ? root.otok.glowShown : ({})
+    place: root.screenName
+  }
   // Who works: the face and name left of the clock, the rhythm of the job right of it (R3).
   PillFace {
     id: lead
