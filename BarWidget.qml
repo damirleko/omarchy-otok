@@ -92,6 +92,30 @@ BarWidget {
   // not under what is beside it.
   function spout() { var b = box(); return Qt.point(b.x + Math.max(side + Style.space(30), Math.min(b.width / 2, side + clockWidth - Style.space(30))), b.y + b.height - 0.5) }
 
+  // A new error shakes the agent's sign and the red line once (1.102.0), as the pill turns red: 3 to each side and back, dying out in
+  // 400 ms. What cannot be seen then (a question shows, fullscreen, the lock, the calendar, a face the mouse holds) is not made up later.
+  property real shook: 1  // 0 to 1 through the shake
+  readonly property real jolt: shook < 1 && !!face && face.rhythm === "error" ? Style.space(3) * Math.sin(12.57 * shook) * (1 - shook) : 0
+  NumberAnimation { id: quake; target: root; property: "shook"; from: 0; to: 1; duration: Style.duration(400) }
+  function quakeCheck() {
+    if (!otok || !screenName) return
+    var seen = otok.shookShown, n = otok.errorsCame
+    if (seen[screenName] === n || otok.opening || otok.startComing) return  // the face still waits
+    var news = seen[screenName] !== undefined
+    var unseen = Style.reduceMotion || otok.covered || otok.calendar || otok.looking || hit.hovered || trailHit.hovered
+    // Linear's card has the pill for a moment, with its own sign: the pill turns red after it.
+    if (news && !unseen && !!face && !!face.linear) return
+    seen[screenName] = n
+    if (news && !unseen && !!face && face.rhythm === "error" && !quake.running) quake.start()
+  }
+  onFaceChanged: Qt.callLater(quakeCheck)
+  Connections {
+    target: root.otok
+    function onErrorsCameChanged() { Qt.callLater(root.quakeCheck) }
+    function onOpeningChanged() { Qt.callLater(root.quakeCheck) }
+    function onStartComingChanged() { Qt.callLater(root.quakeCheck) }
+  }
+
   // A click presses the capsule in for a moment. The bar passes on only the click, not the button held down.
   property real squeeze: 1
   function bump() { if (!Style.reduceMotion) push.restart() }
@@ -109,8 +133,9 @@ BarWidget {
     joined = otok
     if (joined) joined.addMini(root)
   }
-  onOtokChanged: join()
-  Component.onCompleted: { if (joined !== otok) join(); look.restart(); registerHit() }
+  onOtokChanged: { join(); quakeCheck() }
+  onScreenNameChanged: quakeCheck()  // the window comes a moment after this
+  Component.onCompleted: { if (joined !== otok) join(); look.restart(); registerHit(); quakeCheck() }
   Component.onDestruction: {
     if (joined && (hit.hovered || trailHit.hovered || leadHit.hovered || beforeHit.hovered || useHit.hovered)) joined.unlook()
     if (joined) joined.removeMini(root)
@@ -155,6 +180,7 @@ BarWidget {
     width: root.leadRoom
     face: root.face
     music: root.musicOn
+    jolt: root.jolt
     art: root.sound ? root.sound.art : ""
     cut: pill.color
     opacity: root.leadRoom === 0 ? 0 : 1  // an empty clip does not cut everything off
@@ -167,12 +193,14 @@ BarWidget {
     y: pill.y
     face: root.face
     music: root.musicOn
+    jolt: root.jolt
     sound: root.sound
     blind: root.blindOn
-    trailCount: root.trailOn ? root.otok.trailRows.length : 0
-    trailAvatar: root.trailAvatar
-    trailLinear: root.trailLinear
-    trailTone: root.trailOn ? root.otok.kindTone(root.otok.trailRows[0].kind) : "transparent"
+    trailCount: root.flying ? root.flying.count : root.trailOn ? root.otok.trailRows.length : 0
+    trailEmpty: !!root.flying && root.flying.count === 0
+    trailAvatar: root.kept ? root.kept.avatar : root.trailAvatar
+    trailLinear: root.kept ? root.kept.linear : root.trailLinear
+    trailTone: root.kept ? root.kept.tone : root.trailOn ? root.otok.kindTone(root.otok.trailRows[0].kind) : "transparent"
     trailInk: root.otok ? root.otok.filledInk : "#0F1215"
     cut: pill.color
     opacity: root.room === 0 ? 0 : 1
@@ -262,14 +290,15 @@ BarWidget {
   readonly property bool trailOn: !!otok && otok.trailRows.length > 0
   readonly property real trailFrom: Math.max(0, tail.trailFrom)  // its place in the tail starts here
   readonly property real hitEnd: trailOn ? trailFrom : blindOn ? dotFrom : room  // what the rest of the capsule takes ends here
-  readonly property bool trailLinear: trailOn && otok.trailRows.every(function(r) { return String(r.kind).indexOf("linear") === 0 })  // all Linear's: its logo
-  readonly property string trailAvatar: {
-    if (!trailOn) return ""
-    var rows = otok.trailRows
-    if (!rows.every(function(r) { return String(r.kind).indexOf("karlo") === 0 })) return ""
-    var r = rows.find(function(r) { return !!r.avatar })
-    return r ? r.avatar : ""
-  }
+  readonly property var trailFace: trailOn ? otok.trailFace(otok.trailRows) : ({ avatar: "", linear: false })
+  readonly property bool trailLinear: trailFace.linear
+  readonly property string trailAvatar: trailFace.avatar
+  // While a card flies to the picture (1.102.0), this screen's pill keeps what was there before; `kept` while there was something.
+  readonly property var flying: !!otok && !!otok.flight && otok.flight.at === screenName ? otok.flight : null
+  readonly property var kept: flying && flying.count > 0 ? flying : null
+  // Where the card flies to: the middle of the picture, on the screen.
+  function trailSpot() { return tail.picSpot() }
+  Connections { target: root.otok; function onLandedChanged() { if (root.otok.landedAt === root.screenName) tail.pop() } }
   readonly property bool onBlind: blindHit.hovered
   onOnBlindChanged: if (otok) otok.blindTip(screenName, onBlind, box())
   // Not for a mouse that only passes by.
@@ -282,7 +311,7 @@ BarWidget {
     root.otok.miniClicked(button, root.screenName, hovered)
     root.face = root.otok.face  // what was clicked may be settled, and the mouse is still here
   }
-  function hoverFace(hovered) { if (hovered) rest.restart(); else { rest.stop(); if (root.otok) root.otok.unlook() } }
+  function hoverFace(hovered) { if (hovered) { rest.restart(); quakeCheck() } else { rest.stop(); if (root.otok) root.otok.unlook() } }
   Spot {
     id: leadHit
     parent: pill

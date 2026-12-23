@@ -47,6 +47,7 @@ Item {
   property double since: 0
   property int hold: 0
   property bool hovered: false
+  property double pausedAt: 0  // since when the mouse holds what is shown (0: it does not)
   property bool demo: false
   readonly property bool waitIsError: wait.length > 0 && wait.every(function(j) { return j.kind === "error" })
   readonly property color waitColor: waitIsError ? Commons.Color.urgent : attention
@@ -450,6 +451,7 @@ Item {
   property bool filmHidden: false
   readonly property bool filmBlinks: filmRest.running
   onFilmingChanged: {
+    if (filming) endFlight(false)
     if (!filming) { filmBack(); later(0); return }  // Ne ometaj may stay on: what a recording held opens now
     useBack()
     var name = Hyprland.focusedMonitor ? Hyprland.focusedMonitor.name : ""
@@ -976,6 +978,43 @@ Item {
     }
     return trail.filter(function(r) { return !hidden[r.id] })
   }
+  // Whose picture the trail has: Karlo's when every event is his, Linear's logo when every one is Linear's, else GitHub's sign.
+  function trailFace(rows) {
+    var linear = rows.length > 0 && rows.every(function(r) { return String(r.kind).indexOf("linear") === 0 })
+    var karlo = rows.length > 0 && rows.every(function(r) { return String(r.kind).indexOf("karlo") === 0 })
+    var r = karlo ? rows.find(function(r) { return !!r.avatar }) : null
+    return { avatar: r ? r.avatar : "", linear: linear }
+  }
+  // ---- a card whose time is up and that nobody looked at flies to the picture by the clock (1.102.0; TrailFlight.qml draws it).
+  // The trail is right at once; only the pill of that screen keeps the old number until the card lands. The service ends the flight,
+  // so that no window has to be there for the number to come.
+  property var flight: null  // { at, count, tone, avatar, linear, card }: the screen, what stood by the clock before, and the card
+  property int landed: 0     // grows with each flight that ends by itself
+  property string landedAt: ""
+  readonly property int flightMs: Style.duration(640)
+  Timer { id: flightEnd; interval: root.flightMs; onTriggered: root.endFlight(true) }
+  // Before `shown` goes: the island must know it flies.
+  function flyAway() {
+    var s = shown
+    // A new event still being gathered melts the card into the next: a flight would be cut short at once.
+    if (!lineCard || gather.running || Style.reduceMotion || covered || calendar || filming || !miniOn(at)) return
+    if (!s.jobs.every(trailKind)) return  // a failed or a new pull request goes home as before: it is not in the trail
+    if (!s.jobs.some(function(j) { var id = trailId(j); return trail.some(function(r) { return r.id === id }) })) return
+    var rows = trailRows, face = trailFace(rows)
+    // What the card's own picture is, so that the flight starts as it (TrailFlight.qml).
+    var own = { karlo: s.jobs.every(function(j) { return String(j.kind).indexOf("karlo") === 0 }), pictured: !!s.jobs[0].avatar,
+      main: s.jobs.length === 1 && String(s.jobs[0].kind).indexOf("main") === 0 }
+    own.middle = own.main || (s.k === "linear" && s.jobs.length > 1)  // where the picture stands: main's sign and the list of Linear's
+    flight = { at: at, count: rows.length, tone: rows.length ? kindTone(rows[0].kind) : "transparent", avatar: face.avatar, linear: face.linear, card: own }
+    flightEnd.restart()
+  }
+  function endFlight(lands) {
+    if (!flight) return
+    var screen = flight.at
+    flightEnd.stop()
+    flight = null
+    if (lands) { landedAt = screen; landed++ }
+  }
   // The card of the trail, opened and closed by a click on the picture by the clock.
   function toggleTrail(screenName, there) {
     if (shown && shown.k === "trail") { close(); return }
@@ -1217,7 +1256,7 @@ Item {
 
   // The calendar hangs from the clock: the island waits until it is closed.
   readonly property bool calendar: minis.some(function(m) { return m.calendarOpen })
-  onCalendarChanged: { if (calendar) { filmBack(); dropAbort(); useBack() } if (calendar && shown) close(); else pump() }
+  onCalendarChanged: { if (calendar) { filmBack(); dropAbort(); useBack(); endFlight(false) } if (calendar && shown) close(); else pump() }
 
   // ---- events, gathered for 0.4 s so several at once become one row
 
@@ -1233,6 +1272,8 @@ Item {
     if (!shown || shown.k !== "all") linearDetailId = ""  // a task's details are of the overview that is open (1.83.0)
     if (!shown || shown.k !== "all") linearDragging = false  // the board went with it (1.84.0)
     if (shown) { filmBack(); dropAbort(); useBack(); if (!looking) { live = false; calm.stop() }; return }
+    leftAt = 0  // the line of a card that goes stays as it is
+    pausedAt = 0
     musicHeld = false
     olderOpen = false  // a closed card or overview opens again with the group shut
     if (ended) rest.restart()
@@ -1264,7 +1305,9 @@ Item {
     var seen = looking && lookJob ? (events || []).find(function(e) { return (e.k === "done" || e.job.kind === "prdone") && e.job.key === root.lookJob.key }) : null
     if (seen) { lookJob = seen.job; events = events.filter(function(e) { return e !== seen }) }
     if (!events || !events.length) return
+    endFlight(false)  // something new: the number is right at once, and its card comes from under the clock
     opening = true
+    countError(events)
     buffer = buffer.concat(events.slice(0, 50))
     gather.restart()
   }
@@ -1368,13 +1411,37 @@ Item {
     target: Hyprland
     function onRawEvent(event) { if (event.name === "fullscreen") Hyprland.refreshToplevels() }
   }
-  onCoveredChanged: { if (covered) { dropAbort(); useBack() } notifyDone(!covered); pump() }
+  onCoveredChanged: { if (covered) { dropAbort(); useBack(); endFlight(false) } notifyDone(!covered); pump() }
   onHeldChanged: {
+    var now = Date.now()
+    if (held) { pausedAt = now; leftStop() }
+    else {
+      // The time of GitHub's or Linear's card stood still under the mouse: it goes on from where it was (1.102.0).
+      if (pausedAt && lineCard) since += now - pausedAt
+      pausedAt = 0
+    }
     if (typingKey !== "" || keys) { if (held) leftField.stop(); else leftField.restart(); return }
     if (!shown) return
     if (held) pumpTimer.stop()
-    else { hold = leaveHold(); pump() }
+    else { hold = leaveHold(); leftRun(); pump() }
   }
+  // ---- how long a card still stands (1.102.0): the line along its edge (IslandRow.qml), full when the card is whole and
+  // empty when it starts to go. It never grows back, stands under the mouse, and takes the last second whole.
+
+  property real cardLeft: 1       // 1 to 0, what the line shows
+  property real leftFrom: 1       // how much there was when it last began to run
+  property double leftAt: 0       // when it did (0: it stands)
+  property bool cardIsWhole: false
+  readonly property bool lineCard: !!shown && (shown.k === "pr" || shown.k === "linear")  // only these have the line and stand still
+  function leftNow(now) {
+    if (!leftAt) return leftFrom
+    var end = since + hold
+    return leftFrom * Math.max(0, Math.min(1, (end - now) / Math.max(1, end - leftAt)))
+  }
+  function leftStop() { if (leftAt) { cardLeft = leftFrom = leftNow(Date.now()); leftAt = 0 } }
+  function leftRun() { if (cardIsWhole && !held && lineCard && !Style.reduceMotion) leftAt = Date.now() }
+  function cardWhole() { if (shown && !cardIsWhole) { cardIsWhole = true; leftRun() } }  // Island.qml
+  function leftStep() { cardLeft = leftNow(Date.now()) }  // IslandRow.qml asks, only while it draws the line
   // How long what the mouse left stays (1.71.0, Damir: "kad maknem miš prebrzo se makne"): the overview and what a click
   // opened 3 s (a list: at least), the small card that the mouse only passed over 1.5 s, the rest of the cards as before.
   function leaveHold() {
@@ -1489,6 +1556,8 @@ Item {
       if (!(k && (age >= until || (higher && age >= 2500)))) {
         if (age < until) { later(higher && age < 2500 ? 2500 - age : until - age); return }
         var was = shown.k
+        if (lineCard && !Style.reduceMotion) cardLeft = 0  // its time is up: it goes with an empty line
+        flyAway()
         if (sticky && p.start) p.start = { jobs: p.start.jobs, at: now }
         shown = null
         if (was === "alert" || was === "sum") notify()
@@ -1503,6 +1572,7 @@ Item {
     open(k, next)
   }
   function open(k, jobs, screenName) {
+    endFlight(false)
     if (k !== "list") { looking = false; lookJob = null }
     if (k === "all") { tell("poke"); if (!demo && news.running) news.write("poke\n"); noteBox.prune() }
     if (!shown) at = screenName || (Hyprland.focusedMonitor || Quickshell.screens[0] || { name: "" }).name
@@ -1511,6 +1581,10 @@ Item {
     // The answers that were open belong to the card before: only a card with that question keeps them.
     if (soft && !jobs.some(function(j) { return j.key === replyKey })) replyKey = ""
     setEnded(k, jobs)
+    cardLeft = leftFrom = 1
+    leftAt = 0
+    cardIsWhole = false
+    pausedAt = held ? since : 0
     hold = jobs.some(function(j) { return j.critical }) ? holdMs.alert : k === "note" ? noteHold(jobs[0]) : holdMs[k] + (jobs.length > 1 ? 1000 : 0)
     shown = { k: k, jobs: jobs }
     // A sticky one's hold is a day: with something already waiting, pump() looks at once how long it really stays.
@@ -1528,6 +1602,14 @@ Item {
   property var questionIds: ({})
   readonly property bool questionWaits: Object.keys(questionIds).length > 0
   readonly property var glowShown: ({})  // what the pill of each screen has shown already (PillGlow.qml)
+  // Grows with each new error: the pill of each screen shakes once for it (BarWidget.qml, 1.102.0). It goes by the event and not by
+  // `wait`, so that old errors do not shake after a restart. One that comes while a card of an error is up does not count.
+  property int errorsCame: 0
+  readonly property var shookShown: ({})  // what each screen has seen already
+  function countError(events) {
+    var error = function(j) { return !!j && j.kind === "error" }
+    if (events.some(function(e) { return e.k === "alert" && error(e.job) }) && !(shown && shown.k === "alert" && shown.jobs.some(error))) errorsCame++
+  }
   function countQuestions() {
     var now = {}, fresh = false
     wait.forEach(function(j) {
@@ -2081,8 +2163,11 @@ Item {
   property var lookJob: null
   readonly property bool held: hovered || onMini || linearDragging
   function look(line, screenName) {
-    if (!line || !line.job || covered || calendar || typingKey !== "") return
+    if (!line || covered || calendar || typingKey !== "") return
     var job = line.job, there = onScreen(screenName)
+    // Where the mouse opens nothing over an event's card, the card stays, and its time stands (1.102.0).
+    var stays = there && lineCard
+    if (!job) { if (stays) onMini = true; return }
     // What a click opened stays, and so does a question Damir is answering, and the card of a notification until its time is up.
     if (!there && shown && isNote) return  // the pill of another screen does not take it, nor does it hold its time
     if (there && shown && (replyKey !== "" || isNote || (browsing && !looking))) { onMini = true; return }
@@ -2090,7 +2175,7 @@ Item {
       if (there) { onMini = true; return }  // back from the island
       job = lookJob  // it may have ended meanwhile
     }
-    if (!lookRows(job).length) return
+    if (!lookRows(job).length) { if (stays) onMini = true; return }
     if (!there) shown = null  // it opens anew, on this screen
     lookJob = job
     looking = true

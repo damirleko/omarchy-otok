@@ -23,8 +23,10 @@ Rectangle {
   radius: height / 2
   color: sign ? cut : ring
   border { width: sign ? 1 : 0; color: ring }
-  Behavior on color { ColorAnimation { duration: Style.duration(240) } }
-  Behavior on border.color { ColorAnimation { duration: Style.duration(240) } }
+  // Red comes fast, the shake goes with it (1.102.0); every other change is calm.
+  function turn(to) { return Style.duration(Qt.colorEqual(to, Commons.Color.urgent) ? 80 : 240) }
+  Behavior on color { id: fill; ColorAnimation { duration: face.turn(fill.targetValue) } }
+  Behavior on border.color { id: rim; ColorAnimation { duration: face.turn(rim.targetValue) } }
 
   Item {
     visible: face.sign === "claude"

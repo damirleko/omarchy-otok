@@ -15,6 +15,7 @@ Item {
   property bool live: true  // on screen, so it may move
   property color cut: "black"  // the capsule behind it
   property bool music: false
+  property real jolt: 0  // the agent's sign moves aside as it shakes (BarWidget.qml)
   property string art: ""
   readonly property bool shown: !!face && !face.idle
   readonly property bool withCover: music && !shown
@@ -50,7 +51,7 @@ Item {
       height: parent.height
       spacing: Style.space(4)
       Glyph { visible: !!one.d && one.d.pin === true; text: "\u{F0403}"; color: Commons.Color.accent }
-      MiniFace { visible: one.icon === "face"; d: one.d; cut: root.cut; anchors.verticalCenter: parent.verticalCenter }
+      MiniFace { visible: one.icon === "face"; d: one.d; cut: root.cut; anchors.verticalCenter: parent.verticalCenter; transform: Translate { x: root.jolt } }
       Glyph { visible: one.icon === "pr"; text: "\u{F04C2}"; font.pixelSize: Style.space(14) }
       Checks { visible: one.icon === "checks"; live: root.live; width: Style.space(14); anchors.verticalCenter: parent.verticalCenter }
       Glyph { visible: one.icon === "failed"; text: "\u{F05D6}"; color: Commons.Color.urgent; font.pixelSize: Style.space(14) }
