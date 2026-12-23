@@ -63,6 +63,7 @@ Item {
     return out
   }
   readonly property bool result: alone && (kind === "mainok" || kind === "mainfail" || karloAny || linearAny)  // the card is all green or all red (1.78.0), or the color of Karlo's event
+  readonly property bool timed: result && !karlos && !linears  // one event: its full line shows how long the card still stands (1.102.0)
   readonly property color resultTone: karloAny || linearAny ? otok.kindTone(job.kind) : otok.ink(kind === "mainok" ? Qt.color("#3FB950") : Commons.Color.urgent)  // as the result of tests on ActivityCard
   readonly property bool pr: kind.indexOf("pr") === 0 || kind.indexOf("main") === 0 || karloAny  // also the result of the checks on main (1.78.0)
   readonly property bool clickable: !karlos && (alert || pr || kind === "work" || kind === "sum" || (!many && (kind === "start" || kind === "done")))
@@ -138,20 +139,37 @@ Item {
       }
     }
     Rectangle {
-      objectName: "rowResultLine"
-      visible: !row.karlos && !row.linears
-      anchors { left: parent.left; right: parent.right; bottom: parent.bottom }
-      height: Style.space(3); color: row.resultTone
+      id: track
+      objectName: "rowResultTrack"
+      visible: row.timed
+      anchors { left: parent.left; right: parent.right; bottom: parent.bottom; leftMargin: Style.space(24); rightMargin: Style.space(24); bottomMargin: Style.space(4) }
+      height: Style.space(3); radius: height / 2; color: Util.alpha(row.resultTone, 0.22)
     }
+    Rectangle {
+      objectName: "rowResultLine"
+      visible: row.timed
+      anchors { left: track.left; bottom: track.bottom }
+      // A dot at the least, and nothing when the time is up.
+      width: row.otok.cardLeft > 0 ? Math.max(height, track.width * row.otok.cardLeft) : 0
+      height: track.height; radius: height / 2; color: row.resultTone
+    }
+    // Thirty steps a second are enough, and only while the line is seen.
+    Timer { interval: 33; repeat: true; running: row.timed && row.live && row.otok.leftAt > 0; onTriggered: row.otok.leftStep() }
     // A list of Karlo's events: the line is cut by how many of each kind there are.
     Row {
+      id: cut
       objectName: "karloLine"
       visible: row.karlos
-      anchors { left: parent.left; right: parent.right; bottom: parent.bottom }
+      anchors { left: parent.left; right: parent.right; bottom: parent.bottom; leftMargin: Style.space(24); rightMargin: Style.space(24); bottomMargin: Style.space(4) }
       height: Style.space(3)
+      spacing: Style.space(2)
       Repeater {
         model: row.karloKinds
-        Rectangle { required property var modelData; width: parent.width * modelData.n / row.jobs.length; height: parent.height; color: row.otok.kindTone(modelData.kind) }
+        Rectangle {
+          required property var modelData
+          width: (cut.width - cut.spacing * (row.karloKinds.length - 1)) * modelData.n / row.jobs.length
+          height: parent.height; radius: height / 2; color: row.otok.kindTone(modelData.kind)
+        }
       }
     }
   }

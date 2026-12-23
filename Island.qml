@@ -47,7 +47,9 @@ PanelWindow {
   readonly property color rim: Commons.Color.popups.border
 
   BackgroundEffect.blurRegion: Region { item: win.up ? behind : null }
-  Item { id: behind; x: pill.x; width: pill.width; height: pill.y + pill.height }
+  // While it flies the blur goes with it.
+  readonly property rect back: flight.item ? flight.item.box : Qt.rect(pill.x, pill.y, pill.width, pill.height)
+  Item { id: behind; x: win.back.x; width: win.back.width; height: win.back.y + win.back.height }
 
   screen: modelData
   // Not over fullscreen, which then goes to the screen directly.
@@ -70,6 +72,9 @@ PanelWindow {
   readonly property bool solid: out && (!drips || flow > 640 || !otok.soft)
   mask: Region { item: win.solid ? pill : null }
 
+  // Its time is up and nobody looked: the card flies to the picture by the clock (Service.flight) instead of going back.
+  readonly property bool flying: !!otok.flight && otok.flight.at === modelData.name
+  onFlyingChanged: if (!flying && !wanted && up) up = false  // landed, or cut short: the next card comes from under the clock
   function findHome() {
     mini = otok.miniOn(modelData.name)
     drips = !!mini && !Style.reduceMotion && !otok.covered && mini.spout().y < pill.openY  // no bar over fullscreen
@@ -183,7 +188,10 @@ PanelWindow {
   }
   Connections {
     target: win.otok
-    function onShownChanged() { if (win.take() && win.out) { win.arrive(); if (pour.running) win.drip() } }  // a click hurries a drop on its way
+    function onShownChanged() {
+      if (win.take() && win.out) { win.arrive(); if (pour.running) win.drip() }  // a click hurries a drop on its way
+      if (win.whole) win.otok.cardWhole()  // new words in the card that is up
+    }
     function onWaitChanged() { Qt.callLater(win.refill) }
     function onActiveChanged() { Qt.callLater(win.refill) }
     function onHelpingChanged() { Qt.callLater(win.refill) }
@@ -209,6 +217,7 @@ PanelWindow {
     if (dripped !== drips) { pour.stop(); drain.stop(); flow = drips && out ? 800 : 0 }
   }
   function goHome() {
+    if (flying) { out = false; return }  // the words fade, and the flight takes the card
     var whole = !drips || flow >= 800
     rehome()
     if (!out || (!drips && !whole)) { up = false; return }  // no card yet that could go
@@ -228,7 +237,7 @@ PanelWindow {
   function drip() {
     pour.stop()
     drain.stop()
-    if (!drips) return
+    if (!drips || flying) return
     if (out) {
       pour.duration = (800 - flow) * pace
       pour.start()
@@ -267,6 +276,9 @@ PanelWindow {
     drip()
   }
   onDrawnChanged: if (drawn) Qt.callLater(otok.opened)
+  // Open to the end: from now on the time of the card runs (Service.cardWhole).
+  readonly property bool whole: wanted && out && (!drips || flow >= 800)
+  onWholeChanged: if (whole) otok.cardWhole()
 
   Drop {
     id: drop
@@ -369,8 +381,8 @@ PanelWindow {
     scale: win.out || win.drips ? 1 : 0.97
     opacity: win.up && (win.out || win.drips) ? 1 : 0
     clip: true
-    color: wet ? "transparent" : win.ground
-    border.width: wet ? 0 : 1
+    color: wet || win.flying ? "transparent" : win.ground
+    border.width: wet || win.flying ? 0 : 1
     border.color: win.rim
 
     // Moves only between its shapes, never while it is being laid out.
@@ -563,6 +575,15 @@ PanelWindow {
       function tell() { if (win.wanted) win.otok.hovered = hovered && win.out }
       onHoveredChanged: tell()
       onPointChanged: if (hovered) tell()
+    }
+  }
+  Loader {
+    id: flight
+    active: win.flying && win.up
+    sourceComponent: TrailFlight {
+      otok: win.otok
+      mini: win.mini
+      from: Qt.rect(pill.x, pill.y, pill.width, pill.height)
     }
   }
   // Under the whole card, not in a row: nothing of the card is covered, the card keeps its size and the mouse never
