@@ -989,7 +989,7 @@ Item {
       var list = findByName(view, "timelineList")
       var entries = findAllByName(list, "noteEntry")
       compare(entries.length, 10, "skupina je jedan redak; ostali skrolom, bez retka Još")
-      compare(list.height, 5 * entries[0].height + 4 * 6, "vidi se 5 kartica od 38 u 216 (1.75.0; bilo 8 redaka)")
+      compare(list.height, 4 * entries[0].height + 3 * 6, "vide se 4 kartice od 36 u 162 (1.100.0)")
       verify(list.contentHeight > list.height)
       for (var w = 0; w < 10; w++) mouseWheel(list, list.width / 2, list.height / 2, 0, -120)
       verify(list.contentY > 0)

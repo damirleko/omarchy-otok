@@ -19,6 +19,7 @@ Rectangle {
   readonly property bool wide: big && form === "card"  // the big card with its two bars
   property Item within: null  // the bubbles stay inside this item
   property bool onScreen: true  // for the beat of a limit that is nearly gone
+  property real tall: Style.space(162)  // the height of the area: the big card fills it, three small ones and their gaps make it
   property real fill: 1  // how much of its width each bar of the big card has so far (the way in of the overview)
 
   readonly property var limits: group.limits || []
@@ -90,7 +91,7 @@ Rectangle {
     return word(l) + (what !== "" ? "  " + what : "")
   }
 
-  height: wide ? Style.space(104) : Style.space(30)
+  height: wide ? tall : Style.space(50)
   radius: Style.space(wide ? 16 : 14)
   color: alarm ? Util.alpha(Commons.Color.urgent, 0.11) : muted ? Util.alpha(Commons.Color.popups.text, 0.04) : big ? Util.alpha(Commons.Color.accent, 0.11) : Util.alpha(Commons.Color.popups.text, 0.07)
   border.width: 1
@@ -172,7 +173,7 @@ Rectangle {
     Item {
       id: meters
       anchors { left: parent.left; right: parent.right; bottom: parent.bottom; bottomMargin: Style.space(10) }
-      height: Style.space(30) * 2 + Style.space(3)
+      height: Style.space(30) * 3  // the two rows of 30 and as much between them
       readonly property bool hovered: {
         for (let i = 0; i < children.length; i++) if (children[i].hovered === true) return true
         return false
@@ -182,7 +183,7 @@ Rectangle {
         Meter {
           required property int index
           short: ["5h", "tj"][index]
-          y: index === 1 && card.meterLimits.length > 1 ? height + Style.space(3) : 0  // the week alone takes the first row
+          y: index === 1 && card.meterLimits.length > 1 ? height + Style.space(30) : 0  // the week alone takes the first row
         }
       }
     }
@@ -578,7 +579,7 @@ Rectangle {
           anchors.horizontalCenter: parent.horizontalCenter
           otok: card.otok
           modelData: card.near || ({ pct: 0 })
-          size: Math.min(Style.space(64), card.width - Style.space(16))
+          size: Math.min(Style.space(84), card.width - Style.space(16))
           line: Style.space(6)
           textSize: size < Style.space(52) ? Style.font.bodySmall : Style.space(18)
           onScreen: card.onScreen
