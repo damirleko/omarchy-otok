@@ -2,6 +2,7 @@ import QtQuick
 import Quickshell.Widgets
 import qs.Commons
 import qs.Commons as Commons
+import "theme"
 import "LinearInk.js" as LI
 
 // Who works, left of the clock: only the face, no name and no words about the job (R3, Damir, 14.12.2026.;
@@ -50,11 +51,11 @@ Item {
       id: lead
       height: parent.height
       spacing: Style.space(4)
-      Glyph { visible: !!one.d && one.d.pin === true; text: "\u{F0403}"; color: Commons.Color.accent }
+      Glyph { visible: !!one.d && one.d.pin === true; text: "\u{F0403}"; color: Theme.accent }
       MiniFace { visible: one.icon === "face"; d: one.d; cut: root.cut; anchors.verticalCenter: parent.verticalCenter; transform: Translate { x: root.jolt } }
       Glyph { visible: one.icon === "pr"; text: "\u{F04C2}"; font.pixelSize: Style.space(14) }
       Checks { visible: one.icon === "checks"; live: root.live; width: Style.space(14); anchors.verticalCenter: parent.verticalCenter }
-      Glyph { visible: one.icon === "failed"; text: "\u{F05D6}"; color: Commons.Color.urgent; font.pixelSize: Style.space(14) }
+      Glyph { visible: one.icon === "failed"; text: "\u{F05D6}"; color: Theme.urgent; font.pixelSize: Style.space(14) }
       LinearSign { objectName: "pillLinear"; visible: one.icon === "linear"; kind: "logo"; tone: LI.ink.card; size: Style.space(15); anchors.verticalCenter: parent.verticalCenter }
     }
     Small {
@@ -71,8 +72,8 @@ Item {
     visible: root.withCover
     x: Style.space(8)
     anchors.verticalCenter: parent.verticalCenter
-    width: Style.space(18); height: width; radius: Style.space(5)
-    color: Util.alpha(Commons.Color.popups.text, 0.12)
+    width: Style.space(18); height: width; radius: Theme.radius(Style.space(5))
+    color: Theme.fg(0.12)
     Plain { anchors.centerIn: parent; visible: pic.status !== Image.Ready; elide: Text.ElideNone; font.pixelSize: Style.font.bodySmall; text: "\u{F075A}" }
     Image { id: pic; anchors.fill: parent; source: root.art; sourceSize.width: 64; sourceSize.height: 64; fillMode: Image.PreserveAspectCrop; asynchronous: true }
   }

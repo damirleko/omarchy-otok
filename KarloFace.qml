@@ -2,6 +2,7 @@ import QtQuick
 import Quickshell.Widgets
 import qs.Commons
 import qs.Commons as Commons
+import "theme"
 import "LinearInk.js" as LI
 
 // Karlo's round picture, with the sign of the kind of his event in its corner (`badge`). Without a picture (none, or one that cannot
@@ -25,7 +26,7 @@ Item {
     objectName: "karloGround"
     anchors.fill: parent
     radius: width / 2
-    color: kf.bare && !kf.pictured ? "transparent" : !kf.pictured && kf.initials !== "" ? Util.alpha(LI.ink.lilac, 0.3) : Util.alpha(Commons.Color.popups.text, 0.1)
+    color: kf.bare && !kf.pictured ? "transparent" : !kf.pictured && kf.initials !== "" ? Util.alpha(LI.ink.lilac, 0.3) : Theme.fg(0.1)
     Image {
       id: photo
       objectName: "karloPhoto"
@@ -55,7 +56,7 @@ Item {
     width: Style.space(22); height: width; radius: width / 2
     x: parent.width - width + Style.space(5); y: parent.height - height + Style.space(4)
     color: kf.otok ? kf.otok.kindTone(kf.job.kind) : "transparent"
-    border { width: Style.space(2); color: Qt.rgba(Commons.Color.popups.background.r, Commons.Color.popups.background.g, Commons.Color.popups.background.b, 1) }
+    border { width: Style.space(2); color: Theme.solid }
     Plain {
       objectName: "karloBadgeText"
       anchors.centerIn: parent

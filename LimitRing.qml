@@ -1,6 +1,7 @@
 import QtQuick
 import qs.Commons
 import qs.Commons as Commons
+import "theme"
 
 // The ring of a small limit card in the overview (1.73.0), bigger in the view of rings (1.86.0): the number of the limit in it, a lock when it is used up, a triangle
 // when it will not last. The words and the bubble are the card's.
@@ -20,10 +21,10 @@ Item {
   readonly property int shown: otok.limitShown(modelData)
   readonly property bool locked: rest === 0 && !stale
   readonly property bool runs: !muted && otok.runsOut(modelData)
-  readonly property color tone: muted ? Util.alpha(Commons.Color.popups.text, 0.28) : otok.limitTint(rest)
+  readonly property color tone: muted ? Theme.fg(0.28) : otok.limitTint(rest)
   width: size; height: size
   Beat { id: beat; objectName: "limitBeat"; beating: one.rest <= 5 && one.rest > 0 && !one.muted && one.onScreen }
-  Gauge { anchors.fill: parent; line: one.line; pct: one.shown; tint: one.locked ? Commons.Color.urgent : one.tone; opacity: 1 - 0.4 * beat.value }
+  Gauge { anchors.fill: parent; line: one.line; pct: one.shown; tint: one.locked ? Theme.urgent : one.tone; opacity: 1 - 0.4 * beat.value }
   FontMetrics { id: fm; font: pct.font }
   TextMetrics { id: digits; font: pct.font; text: "0" }
   // The digits stand in the middle of the ring by their ink, not by their line.
@@ -46,7 +47,7 @@ Item {
     visible: one.locked
     elide: Text.ElideNone
     font.pixelSize: Style.font.body
-    color: one.otok.ink(Commons.Color.urgent)
+    color: one.otok.ink(Theme.urgent)
     text: "\u{F033E}"
   }
   Plain {
@@ -56,7 +57,7 @@ Item {
     elide: Text.ElideNone
     font.pixelSize: Style.font.caption
     font.bold: true
-    color: one.otok.ink(Commons.Color.urgent)
+    color: one.otok.ink(Theme.urgent)
     text: "\u25B2"
   }
 }

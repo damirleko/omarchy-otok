@@ -1,6 +1,7 @@
 import QtQuick
 import qs.Commons
 import qs.Commons as Commons
+import "theme"
 import "LinearInk.js" as LI
 
 // Right of the clock: the rhythm of the job in the color of its state, and who else works or asks (R3, Damir, 14.12.2026.).
@@ -59,7 +60,7 @@ Item {
       seen: root.dashes && root.live && root.width > 0
       ground: root.cut
     }
-    Glyph { visible: root.shown && root.face.checks === "prfail"; text: "\u{F05D6}"; color: Commons.Color.urgent; font.pixelSize: Style.space(12) }
+    Glyph { visible: root.shown && root.face.checks === "prfail"; text: "\u{F05D6}"; color: Theme.urgent; font.pixelSize: Style.space(12) }
     Checks { visible: root.shown && root.face.checks === "prwait"; live: root.live; width: Style.space(12); anchors.verticalCenter: parent.verticalCenter }
     // Who else works or asks: a circle of its own.
     MiniFace { cut: root.cut; compact: true; visible: root.shown && !!root.face.second; d: root.face ? root.face.second : null; anchors.verticalCenter: parent.verticalCenter }
@@ -79,7 +80,7 @@ Item {
         objectName: "trailBadge"
         transformOrigin: Item.Top  // it grows downwards: above it the capsule cuts
         x: parent.width - width; y: 0
-        width: Math.max(Style.space(10), count.implicitWidth + Style.space(5)); height: Style.space(10); radius: height / 2
+        width: Math.max(Style.space(10), count.implicitWidth + Style.space(5)); height: Style.space(10); radius: Theme.radius(height / 2)
         color: root.trailTone
         Plain { id: count; objectName: "trailCount"; anchors.centerIn: parent; elide: Text.ElideNone; font { pixelSize: Style.space(7); bold: true } color: root.trailInk; text: String(Math.min(20, root.trailCount)) }
       }
@@ -96,9 +97,9 @@ Item {
       visible: root.blind
       anchors.verticalCenter: parent.verticalCenter
       width: Style.space(7); height: width
-      Rectangle { anchors.centerIn: parent; width: Style.space(15); height: width; radius: width / 2; color: Util.alpha(Commons.Color.urgent, 0.14) }
-      Rectangle { anchors.centerIn: parent; width: Style.space(11); height: width; radius: width / 2; color: Util.alpha(Commons.Color.urgent, 0.26) }
-      Rectangle { anchors.fill: parent; radius: width / 2; color: Commons.Color.urgent }
+      Rectangle { anchors.centerIn: parent; width: Style.space(15); height: width; radius: width / 2; color: Util.alpha(Theme.urgent, 0.14) }
+      Rectangle { anchors.centerIn: parent; width: Style.space(11); height: width; radius: width / 2; color: Util.alpha(Theme.urgent, 0.26) }
+      Rectangle { anchors.fill: parent; radius: width / 2; color: Theme.urgent }
     }
   }
 }

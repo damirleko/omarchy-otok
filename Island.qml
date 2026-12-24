@@ -4,6 +4,7 @@ import Quickshell.Hyprland
 import Quickshell.Wayland
 import qs.Commons
 import qs.Commons as Commons
+import "theme"
 import "Buttons.js" as B
 
 // The open island. Each screen has one, and it shows on the screen Damir works on (otok.at). The window is
@@ -40,13 +41,15 @@ PanelWindow {
   readonly property bool asks: lead === "need" || lead === "error" || (lead === "sum" && rows[0].jobs[0].ms === undefined)
   readonly property bool urgentNote: noting && !!noteGroup && noteGroup.urgent === true
   readonly property bool alarm: asks || urgentNote || lead === "prfail" || lead === "mainfail" || (lead === "limit" && rows[0].jobs[0].critical === true)
-  readonly property color tone: asks ? otok.waitColor : Commons.Color.urgent
+  readonly property color tone: asks ? otok.waitColor : Theme.urgent
   // The card is glass (Service.cardGround): Hyprland blurs what is behind it, within its shape (ignore_alpha of damir-otok
   // in hyprland.lua). Only while it is open: blur all the time costs 5 W. Under 0.5 there would be no blur.
   readonly property color ground: otok.cardGround
-  readonly property color rim: Commons.Color.popups.border
+  readonly property color rim: Theme.rim
 
-  BackgroundEffect.blurRegion: Region { item: win.up ? behind : null }
+  // Nothing to blur behind the opaque card of "Omarchy", and no glass edge may show past its corners.
+  readonly property Item blurItem: win.up && !Theme.flat ? behind : null
+  BackgroundEffect.blurRegion: Region { item: win.blurItem }
   // While it flies the blur goes with it.
   readonly property rect back: flight.item ? flight.item.box : Qt.rect(pill.x, pill.y, pill.width, pill.height)
   Item { id: behind; x: win.back.x; width: win.back.width; height: win.back.y + win.back.height }
@@ -300,7 +303,7 @@ PanelWindow {
     readonly property real thin: Math.max(0, Math.min(1, (at - 300) / 200))
     function blend(a, b) { return Qt.rgba(mix(a.r, b.r, thin), mix(a.g, b.g, thin), mix(a.b, b.b, thin), mix(a.a, b.a, thin)) }
     fill: blend(win.otok.capsule, win.ground)
-    edge: blend(win.otok.capsule, win.rim)
+    edge: blend(Theme.flat ? win.rim : win.otok.capsule, win.rim)
   }
 
   // These drops only leave the small island and come back: they stay its color, without a line.
@@ -310,7 +313,7 @@ PanelWindow {
     blinks: visible && win.otok.filmBlinks
     x: win.otok.filmSpout.x
     rootY: win.otok.filmSpout.y
-    edge: win.otok.capsule
+    edge: Theme.flat ? win.rim : win.otok.capsule
   }
 
   // Who started or finished: a drop with its logo (AgentDrop.qml).
@@ -322,7 +325,7 @@ PanelWindow {
     d: win.otok.dropFace
     x: win.otok.dropSpout.x
     rootY: win.otok.dropSpout.y
-    edge: win.otok.capsule
+    edge: Theme.flat ? win.rim : win.otok.capsule
   }
 
   // The microphone or camera began to be used (UseDrop.qml), and who uses it (UseTip.qml).
@@ -334,7 +337,7 @@ PanelWindow {
     micColor: win.otok.micColor; camColor: win.otok.camColor
     x: win.otok.useSpout.x
     rootY: win.otok.useSpout.y
-    edge: win.otok.capsule
+    edge: Theme.flat ? win.rim : win.otok.capsule
   }
   UseTip { otok: win.otok; screenName: win.modelData.name }
   // A source of the island's data does not answer (otok 1.67.0): what, and since when, under the capsule.
@@ -343,9 +346,10 @@ PanelWindow {
   // The keyboard while no field has it (Service.qml, "by keyboard").
   Item {
     focus: true
-    readonly property bool mine: win.typing && win.otok.typingKey === ""
+    readonly property bool mine: win.typing && (win.otok.typingKey === "" || win.otok.typingKey === "settings")
     onMineChanged: if (mine) forceActiveFocus()
     Keys.onPressed: function(e) {
+      if (win.typing && win.otok.settingsKey(e)) { e.accepted = true; return }
       if (e.key === Qt.Key_Escape && win.typing) { e.accepted = true; win.otok.giveUp(); return }
       if (!mine || e.isAutoRepeat) return
       var n = "123456".indexOf(e.text)
@@ -384,7 +388,7 @@ PanelWindow {
     y: openY - (win.out || win.drips ? 0 : Style.space(6))
     width: openWidth
     height: openHeight
-    radius: Style.space(24)
+    radius: Theme.radius(Style.space(24))
     scale: win.out || win.drips ? 1 : 0.97
     opacity: win.up && (win.out || win.drips) ? 1 : 0
     clip: true
@@ -410,7 +414,7 @@ PanelWindow {
       z: 5
       radius: pill.radius
       color: "transparent"
-      border { width: Style.space(2); color: Commons.Color.urgent }
+      border { width: Style.space(2); color: Theme.urgent }
       visible: win.urgentNote && !pill.wet
     }
     // The color goes through once when something needs Damir or failed.
@@ -419,7 +423,7 @@ PanelWindow {
       property real part: 1
       x: 1; y: 1
       width: Math.max(0, pill.width - 2) * part; height: pill.height - 2
-      radius: pill.radius - 1
+      radius: Math.max(0, pill.radius - 1)
       color: win.tone
       visible: wash.running
     }
@@ -559,9 +563,9 @@ PanelWindow {
         Row {
           id: stuckRow
           x: Style.space(16); y: Style.space(4); spacing: Style.space(B.GAP)
-          Chip { id: stuckOwn; visible: !(stuck.job && stuck.job.perm) && !(stuck.view && stuck.view.review); glyph: "\u{F03EB}"; hue: B.OWN; text: "Drugo\u2026"; tipLeft: true; number: win.otok.keys && stuck.job ? (stuck.job.options || []).length + 1 : ""; onClicked: { win.otok.startTyping(stuck.job); toEnd.restart() } }
-          Chip { id: stuckOpen; glyph: "\u{F03CC}"; hue: B.OPEN; text: stuck.job ? win.otok.openLabel(stuck.job, false) : ""; tipLeft: !stuckOwn.visible; number: stuck.job && stuck.job.perm && win.otok.keys ? win.otok.permOptions.length + 1 : ""; onClicked: win.otok.openJob(stuck.job) }
-          Chip { objectName: "stuckForward"; visible: !!stuck.view; enabled: !!stuck.view && stuck.view.can; width: stuckRow.parent.width - 2 * stuckRow.x - stuckOpen.width - stuckRow.spacing - (stuckOwn.visible ? stuckOwn.width + stuckRow.spacing : 0); tint: "#3FB950"; glow: 1; ink: win.otok.filledInk; number: win.otok.keys ? "\u21B5" : ""; text: stuck.view ? stuck.view.label : ""; onClicked: if (Date.now() - win.otok.movedAt > 400) win.otok.forward(stuck.job) }
+          Chip { id: stuckOwn; visible: !(stuck.job && stuck.job.perm) && !(stuck.view && stuck.view.review); glyph: "\u{F03EB}"; hue: Theme.own; text: "Drugo\u2026"; tipLeft: true; number: win.otok.keys && stuck.job ? (stuck.job.options || []).length + 1 : ""; onClicked: { win.otok.startTyping(stuck.job); toEnd.restart() } }
+          Chip { id: stuckOpen; glyph: "\u{F03CC}"; hue: Theme.open; text: stuck.job ? win.otok.openLabel(stuck.job, false) : ""; tipLeft: !stuckOwn.visible; number: stuck.job && stuck.job.perm && win.otok.keys ? win.otok.permOptions.length + 1 : ""; onClicked: win.otok.openJob(stuck.job) }
+          Chip { objectName: "stuckForward"; visible: !!stuck.view; enabled: !!stuck.view && stuck.view.can; width: stuckRow.parent.width - 2 * stuckRow.x - stuckOpen.width - stuckRow.spacing - (stuckOwn.visible ? stuckOwn.width + stuckRow.spacing : 0); tint: Theme.green; glow: 1; ink: win.otok.filledInk; number: win.otok.keys ? "\u21B5" : ""; text: stuck.view ? stuck.view.label : ""; onClicked: if (Date.now() - win.otok.movedAt > 400) win.otok.forward(stuck.job) }
         }
       }
     }
@@ -572,10 +576,10 @@ PanelWindow {
       visible: scroll.over
       anchors { right: parent.right; rightMargin: Style.space(5) }
       width: Style.space(3)
-      radius: width / 2
+      radius: Theme.radius(width / 2)
       y: Style.space(20) + scroll.visibleArea.yPosition * (pill.height - Style.space(40))
       height: scroll.visibleArea.heightRatio * (pill.height - Style.space(40))
-      color: Util.alpha(Commons.Color.popups.text, 0.35)
+      color: Theme.fg(0.35)
     }
     HoverHandler {
       // The mouse may be there since before the island closed and opened again: then only its move tells.

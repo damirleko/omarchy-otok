@@ -1,6 +1,7 @@
 import QtQuick
 import qs.Commons
 import qs.Commons as Commons
+import "theme"
 
 // Who uses the microphone or camera, under its sign while the mouse is on it. It takes no clicks and moves nothing.
 // Under the moon of Ne ometaj the same tip says it is on and how many notifications wait (4A).
@@ -19,8 +20,8 @@ Rectangle {
   y: spot.y + Style.space(5)
   width: rows.width + Style.space(20)
   height: rows.height + Style.space(10)
-  radius: Math.min(height / 2, Style.space(12))
-  color: Qt.rgba(Commons.Color.popups.background.r, Commons.Color.popups.background.g, Commons.Color.popups.background.b, 1)
+  radius: Theme.radius(Math.min(height / 2, Style.space(12)))
+  color: Theme.solid
   border { width: 1; color: otok.edge }
   Column {
     id: rows

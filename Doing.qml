@@ -1,6 +1,7 @@
 import QtQuick
 import qs.Commons
 import qs.Commons as Commons
+import "theme"
 import "Doing.js" as D
 
 // What a Claude that works is doing, on the right of its card or row: how full its conversation is (yellow, from 80 %), where it is
@@ -40,7 +41,7 @@ Row {
     elide: Text.ElideNone
     font.pixelSize: Style.font.bodySmall
     font.bold: true
-    color: doing.otok.ink(Commons.Color.warning)
+    color: doing.otok.ink(Theme.warning)
     text: doing.load > 0 ? doing.percent(doing.load) : ""
   }
   Plain {
@@ -76,8 +77,8 @@ Row {
     visible: doing.shown && !!doing.agents && doing.agents.n === 1
     anchors.verticalCenter: parent.verticalCenter
     width: Style.space(20); height: width
-    Rectangle { anchors.centerIn: parent; width: Style.space(16); height: width; radius: width / 2; color: "transparent"; border { width: Style.space(2); color: Util.alpha(Commons.Color.popups.text, 0.16) } }
-    Ring { anchors.centerIn: parent; width: Style.space(18); kind: "start"; tint: doing.otok.ink(Commons.Color.accent); live: helper.live }
+    Rectangle { anchors.centerIn: parent; width: Style.space(16); height: width; radius: width / 2; color: "transparent"; border { width: Style.space(2); color: Theme.stroke(0.16) } }
+    Ring { anchors.centerIn: parent; width: Style.space(18); kind: "start"; tint: doing.otok.ink(Theme.accent); live: helper.live }
   }
   // A box of its own size, so a new sign moves nothing.
   Item {
@@ -89,7 +90,7 @@ Row {
       anchors.centerIn: parent
       elide: Text.ElideNone
       font.pixelSize: Style.font.title
-      color: doing.sign !== "" ? doing.otok.ink(Qt.color(D.MARKS[doing.sign].tint)) : "transparent"
+      color: doing.sign !== "" ? doing.otok.ink(doing.sign === "read" ? Theme.violet : doing.sign === "test" ? Theme.green : doing.sign === "run" ? Theme.run : Theme.write) : "transparent"
       text: doing.sign !== "" ? D.MARKS[doing.sign].glyph : ""
     }
   }

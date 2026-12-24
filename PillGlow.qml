@@ -1,5 +1,6 @@
 import QtQuick
 import qs.Commons
+import "theme"
 
 // The light around the pill (otok 1.99.0, Damir, 23.12.2026.), only twice: orange while an agent asks, pulsing for about
 // 10 s and then standing until the question is gone, and green once when a job is done. A rim and a few fainter rings
@@ -9,7 +10,7 @@ Item {
   id: root
   property bool asks: false     // a question waits, whatever the pill shows at the moment (Service.questionWaits)
   property string kind: ""      // the rhythm of the face: nothing is done while it shows that somebody failed
-  property color askTone: "#FF5A1F"
+  property color askTone: Theme.attention
   property int questions: 0     // grows with each new question (Service.questions)
   property double doneAt: 0     // when the last job was done (Service.doneAt)
   property bool live: true      // the pill is seen
@@ -24,7 +25,7 @@ Item {
 
   readonly property bool asking: live && asks
   readonly property bool pulsing: pulses.running
-  readonly property color tint: asks ? askTone : "#3FB950"
+  readonly property color tint: asks ? askTone : Theme.green
   property real pulse: 1
   property real flash: 0
 
@@ -77,7 +78,7 @@ Item {
     opacity: root.asking ? root.pulse : root.flash
     visible: opacity > 0
     // The rim on the pill's own edge.
-    Rectangle { anchors.fill: parent; radius: height / 2; color: "transparent"; border.width: 1.5; border.color: root.tint }
+    Rectangle { anchors.fill: parent; radius: Theme.radius(height / 2); color: "transparent"; border.width: 1.5; border.color: root.tint }
     Repeater {
       model: [0.6, 0.36, 0.2, 0.09]
       Rectangle {
@@ -87,7 +88,7 @@ Item {
         objectName: "glowRing"
         anchors.fill: parent
         anchors.margins: -out
-        radius: height / 2
+        radius: Theme.radius(height / 2)
         color: "transparent"
         border.width: root.reach / 4
         border.color: Qt.rgba(root.tint.r, root.tint.g, root.tint.b, modelData)

@@ -1,6 +1,7 @@
 import QtQuick
 import qs.Commons
 import qs.Commons as Commons
+import "theme"
 
 // Before the clock: how long the screen is recorded, how long until the next reminder. With both, the
 // reminder is only a ring that empties. Farthest from the clock, in its own part: the camera and microphone in use.
@@ -40,9 +41,9 @@ Item {
     spacing: Style.space(5)
     Plain { objectName: "quietMoon"; visible: root.hush; anchors.verticalCenter: parent.verticalCenter; elide: Text.ElideNone; font.pixelSize: Style.font.bodySmall; color: root.soft; text: "\u{F0594}" }
     Plain { objectName: "quietMissed"; visible: root.hush && root.missed > 0; anchors.verticalCenter: parent.verticalCenter; elide: Text.ElideNone; font.pixelSize: Style.font.bodySmall; color: root.soft; text: root.missed }
-    Rectangle { visible: root.films; anchors.verticalCenter: parent.verticalCenter; width: Style.space(8); height: width; radius: width / 2; color: Commons.Color.urgent }
+    Rectangle { visible: root.films; anchors.verticalCenter: parent.verticalCenter; width: Style.space(8); height: width; radius: width / 2; color: Theme.urgent }
     Plain { visible: root.films; anchors.verticalCenter: parent.verticalCenter; width: Math.ceil(wide.advanceWidth); elide: Text.ElideNone; font.pixelSize: Style.font.bodySmall; text: root.films ? root.live.recTime : "" }
-    Gauge { visible: !!root.next; anchors.verticalCenter: parent.verticalCenter; width: Style.space(12); line: Style.spaceReal(1.8); tint: Commons.Color.accent; pct: root.next ? root.live.part(root.next) : 0 }
+    Gauge { visible: !!root.next; anchors.verticalCenter: parent.verticalCenter; width: Style.space(12); line: Style.spaceReal(1.8); tint: Theme.accent; pct: root.next ? root.live.part(root.next) : 0 }
     Plain { visible: !root.films && !!root.next; anchors.verticalCenter: parent.verticalCenter; width: Math.ceil(wide.advanceWidth); elide: Text.ElideNone; font.pixelSize: Style.font.bodySmall; text: root.next ? root.live.until(root.next) : "" }
   }
   Rectangle { visible: root.divider; anchors { right: parent.right; verticalCenter: parent.verticalCenter } width: 1; height: parent.height - 2; color: root.edge }

@@ -1,6 +1,7 @@
 import QtQuick
 import qs.Commons
 import qs.Commons as Commons
+import "theme"
 import "LinearInk.js" as LI
 
 // The card of the trail (1.79.0): what the cards said and nobody looked at, opened by a click on the picture by the clock.
@@ -87,8 +88,8 @@ Item {
           width: col.width; height: card.rowHeight
           Rectangle {
             anchors { fill: parent; topMargin: Style.space(1); bottomMargin: Style.space(1) }
-            radius: Style.space(12)
-            color: Util.alpha(Commons.Color.popups.text, 0.07)
+            radius: Theme.radius(Style.space(12))
+            color: Theme.fg(0.07)
             opacity: open.containsMouse || gone.containsMouse ? 1 : 0
             Behavior on opacity { NumberAnimation { duration: Style.duration(160); easing.type: Easing.OutCubic } }
           }
@@ -130,9 +131,9 @@ Item {
       visible: list.farthest > 0
       x: list.width - width - Style.space(1)
       y: list.contentY * (list.height - height) / Math.max(1, list.farthest)
-      width: Style.space(2); radius: width / 2
+      width: Style.space(2); radius: Theme.radius(width / 2)
       height: list.height * list.height / Math.max(1, list.contentHeight)
-      color: Util.alpha(Commons.Color.popups.text, 0.35)
+      color: Theme.fg(0.35)
     }
   }
 

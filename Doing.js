@@ -4,8 +4,8 @@
 .pragma library
 
 var MARKS = {
-  write: { glyph: "\u{F03EB}", tint: "#E3B341" }, run: { glyph: "\u{F018D}", tint: "#58A6FF" },
-  read: { glyph: "\u{F0349}", tint: "#BC8CFF" }, test: { glyph: "\u{F0093}", tint: "#3FB950" } }
+  write: { glyph: "\u{F03EB}" }, run: { glyph: "\u{F018D}" },
+  read: { glyph: "\u{F0349}" }, test: { glyph: "\u{F0093}" } }
 
 // {n, of, text} of the plan, or null when it has no step to show
 function stepsOf(j) {

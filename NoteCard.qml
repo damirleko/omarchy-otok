@@ -1,6 +1,7 @@
 import QtQuick
 import qs.Commons
 import qs.Commons as Commons
+import "theme"
 import "Buttons.js" as B
 import "Notes.js" as N
 
@@ -132,7 +133,7 @@ Item {
           width: (acts.width - acts.spacing * (acts.list.length - 1)) / acts.list.length
           number: String(index + 1)
           text: modelData.text
-          tint: card.group.urgent && index === 0 ? Commons.Color.urgent : "transparent"
+          tint: card.group.urgent && index === 0 ? Theme.urgent : "transparent"
           glow: card.group.urgent && index === 0 ? 0.25 : 0
           onClicked: modelData.id ? card.otok.noteAct(card.group, modelData.id) : card.otok.noteMain(card.group)
         }

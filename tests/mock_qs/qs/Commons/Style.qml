@@ -5,6 +5,7 @@ QtObject {
   id: root
   property bool reduceMotion: false
   property real durationScale: 1.0
+  property int cornerRadius: 0
   readonly property var easeOut: Easing.OutCubic
 
   function space(px) { return px }

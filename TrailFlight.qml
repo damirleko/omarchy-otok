@@ -1,6 +1,7 @@
 import QtQuick
 import qs.Commons
 import qs.Commons as Commons
+import "theme"
 import "LinearInk.js" as LI
 
 // A card whose time is up flies to the picture by the clock (1.102.0): 370 ms it shrinks into a ball of 28 under it, then 270 ms
@@ -38,10 +39,10 @@ Item {
   Rectangle {
     objectName: "flightBall"
     x: root.box.x; y: root.box.y; width: root.box.width; height: root.box.height
-    radius: Math.min(Style.space(24), width / 2, height / 2)
+    radius: Math.min(root.mix(Theme.radius(Style.space(24)), Style.space(24), root.one), width / 2, height / 2)  // the card's corners into a ball
     color: root.otok.cardGround
     border.width: root.two > 0 ? 0 : 1
-    border.color: Commons.Color.popups.border
+    border.color: Theme.rim
   }
   Item {
     id: face

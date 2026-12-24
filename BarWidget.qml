@@ -2,6 +2,7 @@ import QtQuick
 import Quickshell
 import qs.Commons
 import qs.Commons as Commons
+import "theme"
 import qs.Ui
 
 // The small island: one capsule around Omarchy's clock and, beside it, who works on what.
@@ -87,7 +88,7 @@ BarWidget {
   // Where the capsule is on its screen: the bar spans it, so the bar's coordinates are the screen's.
   function box() { var p = pill.mapToItem(null, 0, 0); return Qt.rect(p.x, p.y, pill.width, pill.height) }
 
-  readonly property color edge: otok ? otok.edge : Commons.Color.popups.border  // only the lines between its parts; the capsule has none
+  readonly property color edge: otok ? otok.edge : Theme.rim  // only the lines between its parts; the capsule has none
   // Where the open island drips from: the middle of the capsule's lower line, but under the clock,
   // not under what is beside it.
   function spout() { var b = box(); return Qt.point(b.x + Math.max(side + Style.space(30), Math.min(b.width / 2, side + clockWidth - Style.space(30))), b.y + b.height - 0.5) }
@@ -145,14 +146,16 @@ BarWidget {
 
   Rectangle {
     id: pill
+    objectName: "barPill"
     parent: root.withClock ? root.clockSlot : root
     z: -1  // behind the clock's text
     x: root.withClock ? -root.side : Style.space(6)
     y: Math.round((root.barSize - height) / 2)
     width: root.side + root.clockWidth + root.room
     height: Style.space(20)
-    radius: height / 2
+    radius: Theme.radius(height / 2)
     color: root.otok ? root.otok.capsule : Commons.Color.background  // full black, no line (A, Damir, 14.12.2026.)
+    border { width: Theme.flat ? 1 : 0; color: Theme.rim }  // only "Omarchy" has the line of the system's panels
     transform: Press { origin.x: pill.width / 2 }
   }
   // Orange while an agent asks, green once when a job is done. Under the face and the rhythm, and it takes no click.

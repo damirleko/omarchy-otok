@@ -1,6 +1,7 @@
 import QtQuick
 import qs.Commons
 import qs.Commons as Commons
+import "theme"
 
 // The words of a sign, said while the mouse is on it (Damir, 12.12.2026.: less text, more signs). It lies over
 // what is there and takes no room, so nothing under the mouse moves. One look for every bubble (1.71.0): a dark full
@@ -23,9 +24,9 @@ Rectangle {
   Behavior on opacity { NumberAnimation { duration: tip.opacity < 1 && tip.open && tip.ripe ? Style.duration(120) : 0; easing.type: Easing.OutCubic } }
   width: maxWidth > 0 ? Math.min(maxWidth, label.implicitWidth + Style.space(14)) : label.implicitWidth + Style.space(14)
   height: label.implicitHeight + Style.space(6)
-  radius: lines > 1 ? Style.space(10) : height / 2
-  color: Qt.rgba(Commons.Color.popups.background.r, Commons.Color.popups.background.g, Commons.Color.popups.background.b, 1)
-  border { width: 1; color: Commons.Color.popups.border }
+  radius: Theme.radius(lines > 1 ? Style.space(10) : height / 2)
+  color: Theme.solid
+  border { width: 1; color: Theme.rim }
   Plain {
     id: label
     objectName: "tipText"

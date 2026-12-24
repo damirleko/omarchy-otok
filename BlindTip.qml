@@ -1,6 +1,7 @@
 import QtQuick
 import qs.Commons
 import qs.Commons as Commons
+import "theme"
 
 // What the island cannot see (otok 1.67.0, sketch widgeti/slijep.png): under the left end of the capsule, while the mouse is on the red dot,
 // one row for each source that does not answer, "▲ <source>: <reason> u HH:MM". It takes no clicks and moves nothing.
@@ -19,9 +20,9 @@ Rectangle {
   y: otok.blindTipSpot.y + Style.space(5)
   width: column.width + Style.space(20)
   height: column.height + Style.space(14)
-  radius: Style.space(12)
-  color: Qt.rgba(Commons.Color.popups.background.r, Commons.Color.popups.background.g, Commons.Color.popups.background.b, 1)
-  border { width: 1; color: Commons.Color.popups.border }
+  radius: Theme.radius(Style.space(12))
+  color: Theme.solid
+  border { width: 1; color: Theme.rim }
   Column {
     id: column
     anchors.centerIn: parent
@@ -32,7 +33,7 @@ Rectangle {
         id: line
         required property string modelData
         spacing: Style.space(5)
-        Plain { objectName: "blindSign"; anchors.verticalCenter: parent.verticalCenter; elide: Text.ElideNone; font.pixelSize: Style.font.bodySmall; color: Commons.Color.urgent; text: "\u{F0026}" }
+        Plain { objectName: "blindSign"; anchors.verticalCenter: parent.verticalCenter; elide: Text.ElideNone; font.pixelSize: Style.font.bodySmall; color: Theme.urgent; text: "\u{F0026}" }
         Plain { objectName: "blindRow"; anchors.verticalCenter: parent.verticalCenter; elide: Text.ElideNone; font.pixelSize: Style.font.bodySmall; text: line.modelData }
       }
     }

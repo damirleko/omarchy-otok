@@ -2,6 +2,7 @@ import QtQuick
 import QtQuick.Shapes
 import qs.Commons
 import qs.Commons as Commons
+import "theme"
 import "LinearInk.js" as LI
 
 // Linear's own signs (Otok 1.80.0), drawn by their shape so the list of tasks needs no words: the logo ("logo"), the importance of a task
@@ -20,8 +21,8 @@ Item {
   property real glow: 0  // prio, urgent: 0 to 1, a ring that spreads and fades once
   readonly property bool urgent: kind === "prio" && level === 1
   readonly property int bars: ({ 2: 3, 3: 2, 4: 1 })[level] || 0
-  readonly property color urgentColor: LI.ink.urgent
-  readonly property color startedColor: stateColor !== "" ? stateColor : LI.ink.started
+  readonly property color urgentColor: Theme.linear.urgent
+  readonly property color startedColor: stateColor !== "" ? stateColor : Theme.linear.started
   width: size
   height: size
   Accessible.ignored: true
@@ -30,7 +31,7 @@ Item {
     objectName: "urgentGlow"
     visible: sign.urgent && sign.glow > 0 && sign.glow < 1
     anchors.centerIn: parent
-    width: sign.size * (1 + sign.glow * 0.9); height: width; radius: width * 0.3
+    width: sign.size * (1 + sign.glow * 0.9); height: width; radius: Theme.radius(width * 0.3)
     color: sign.urgentColor
     opacity: 0.55 * (1 - sign.glow)
   }
@@ -55,14 +56,14 @@ Item {
       PathSvg { path: sign.urgent ? "M3 1h10a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V3a2 2 0 0 1 2-2z" : "" }
     }
     ShapePath {
-      fillColor: sign.urgent ? LI.ink.urgentMark : "transparent"
+      fillColor: sign.urgent ? Theme.linear.urgentMark : "transparent"
       strokeColor: "transparent"
       PathSvg { path: sign.urgent ? "M7 4h2l-.25 5h-1.5zM7 10.5h2v2H7z" : "" }
     }
     ShapePath {  // the state: a ring, and a wedge in it while the work is under way
       objectName: "statePath"
       fillColor: "transparent"
-      strokeColor: sign.kind !== "state" ? "transparent" : sign.stateType === "started" ? sign.startedColor : sign.stateColor !== "" ? sign.stateColor : Util.alpha(Commons.Color.popups.text, 0.9)
+      strokeColor: sign.kind !== "state" ? "transparent" : sign.stateType === "started" ? sign.startedColor : sign.stateColor !== "" ? sign.stateColor : Theme.stroke(0.9)
       strokeWidth: 1.7
       strokeStyle: sign.stateType === "backlog" ? ShapePath.DashLine : ShapePath.SolidLine
       dashPattern: [1.1, 1.5]

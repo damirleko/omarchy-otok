@@ -2,6 +2,7 @@ import QtQuick
 import QtQuick.Shapes
 import qs.Commons
 import qs.Commons as Commons
+import "theme"
 
 // Who started or finished (Damir, 12.12.2026.): a drop leaves the clock's capsule, the agent's logo moves in it,
 // and it goes back in. No words. Started: a ring turns around the logo. Finished: the ring closes, glows once and
@@ -48,7 +49,7 @@ Drop {
       visible: !ball.done && !ball.amp
       anchors.centerIn: parent
       width: Style.space(26)
-      kind: "start"; tint: Commons.Color.accent; live: ball.visible
+      kind: "start"; tint: Theme.accent; live: ball.visible
     }
     Shape {
       id: closing
@@ -58,7 +59,7 @@ Drop {
       width: Style.space(26); height: width
       preferredRendererType: Shape.CurveRenderer
       ShapePath {
-        strokeColor: Commons.Color.accent; strokeWidth: Style.space(2); fillColor: "transparent"; capStyle: ShapePath.RoundCap
+        strokeColor: Theme.accent; strokeWidth: Style.space(2); fillColor: "transparent"; capStyle: ShapePath.RoundCap
         PathAngleArc {
           centerX: closing.width / 2; centerY: closing.height / 2; radiusX: closing.width * 0.4; radiusY: radiusX
           startAngle: -90; sweepAngle: 360 * (1 - Math.pow(1 - ball.part(0, 520), 3))
@@ -71,7 +72,7 @@ Drop {
       anchors.centerIn: parent
       width: Style.space(30); height: width; radius: width / 2
       color: "transparent"
-      border { width: Style.spaceReal(2.5); color: Commons.Color.accent }
+      border { width: Style.spaceReal(2.5); color: Theme.accent }
       opacity: 0.55 * Math.max(0, 1 - Math.max(0, ball.life - 520) / 600) * (ball.life > 520 ? 1 : 0)
     }
     Rectangle {
@@ -79,7 +80,7 @@ Drop {
       visible: ball.done && !ball.amp
       x: Style.spaceReal(8) - width / 2; y: Style.spaceReal(8) - height / 2
       width: Style.space(12); height: width; radius: width / 2
-      color: Commons.Color.accent
+      color: Theme.accent
       border { width: 1; color: ball.fill }
       scale: ball.back(ball.part(420, 360))
       Ring { anchors.centerIn: parent; width: Style.space(12); kind: "done"; tint: ball.fill; live: ball.done && ball.life > 0; wait: 450 }

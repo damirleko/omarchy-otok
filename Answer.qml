@@ -1,6 +1,7 @@
 import QtQuick
 import qs.Commons
 import qs.Commons as Commons
+import "theme"
 import "Buttons.js" as B
 
 // One offered answer: as wide as the card, all of them under each other; a long one takes more lines.
@@ -18,7 +19,7 @@ Rectangle {
   property bool checkable: false  // one of several answers: a box instead of the number
   property bool checked: false
   property color tint
-  property color filledInk: Qt.rgba(Commons.Color.popups.background.r, Commons.Color.popups.background.g, Commons.Color.popups.background.b, 1)  // words on it when it is lit (Service.filledInk)
+  property color filledInk: Theme.solid  // words on it when it is lit (Service.filledInk)
   property real from: width  // how wide the button was
   property bool arrives: false
   scale: mouse.pressed ? 0.98 : 1  // gives a little under the click, like Chip
@@ -28,7 +29,7 @@ Rectangle {
   readonly property bool lit: picked || glow > 0.5
   signal clicked()
   height: Math.max(Style.space(B.SIZE), words.implicitHeight + Style.space(8))
-  radius: Style.space(B.SIZE) / 2
+  radius: Theme.radius(Style.space(B.SIZE) / 2)
   color: "transparent"
   opacity: (index === 0 ? 1 : come) * (enabled || picked ? 1 : 0.4)
   transform: Translate { y: answer.index === 0 ? 0 : -Style.space(8) * (1 - answer.come) }
@@ -42,10 +43,10 @@ Rectangle {
     width: answer.index === 0 ? answer.from + (answer.width - answer.from) * answer.come : answer.width
     height: parent.height
     radius: answer.radius
-    color: Qt.tint(Util.alpha(Commons.Color.popups.text, mouse.containsMouse ? 0.16 : 0.03), Util.alpha(answer.tint, answer.glow))
+    color: Qt.tint(Theme.fg(mouse.containsMouse ? 0.16 : 0.03), Util.alpha(answer.tint, answer.glow))
     Behavior on color { ColorAnimation { duration: Style.duration(140) } }  // like Chip
     border.width: 1
-    border.color: answer.checked ? Util.alpha(answer.tint, 0.8) : Util.alpha(Commons.Color.popups.text, B.LINE)
+    border.color: answer.checked ? Util.alpha(answer.tint, 0.8) : Theme.stroke(B.LINE)
   }
   Rectangle {
     x: Style.space(5)
@@ -53,7 +54,7 @@ Rectangle {
     y: words.y + (head.height - height) / 2
     width: Style.space(16)
     height: width
-    radius: answer.checkable ? Style.space(4) : width / 2
+    radius: Theme.radius(answer.checkable ? Style.space(4) : width / 2)
     color: answer.checked ? answer.tint : Util.alpha(words.ink, 0.12)
     opacity: answer.come
     Plain {
@@ -94,7 +95,7 @@ Rectangle {
         anchors { right: parent.right; verticalCenter: parent.verticalCenter }
         width: advised.implicitWidth + Style.space(12)
         height: advised.implicitHeight
-        radius: height / 2
+        radius: Theme.radius(height / 2)
         color: Util.alpha(answer.lit ? words.ink : answer.tint, answer.lit ? 0.12 : 0.22)
         // A star in the color of the question says it is the advised one (Damir, 12.12.2026.: less text).
         Plain { id: advised; anchors.centerIn: parent; elide: Text.ElideNone; font.pixelSize: Style.font.caption; color: answer.lit ? words.ink : answer.tint; text: "\u{F04CE}"; Accessible.name: "Preporučeno" }

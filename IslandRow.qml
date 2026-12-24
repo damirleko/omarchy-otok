@@ -2,6 +2,7 @@ import QtQuick
 import Quickshell.Widgets
 import qs.Commons
 import qs.Commons as Commons
+import "theme"
 import "Doing.js" as D
 import "Buttons.js" as B
 
@@ -54,24 +55,24 @@ Item {
   // What is known of the checks and of a conflict of an approved pull request; what is not known is not said.
   readonly property var karloChecks: {
     if (kind !== "karloapproved") return []
-    var j = job, out = [], good = otok.ink(Qt.color("#3FB950"))
+    var j = job, out = [], good = otok.ink(Theme.green)
     if (j.check === "ok") out.push({ glyph: "\u{F012C}", text: "provjere", tone: good })
-    else if (j.check === "wait") out.push({ glyph: "\u{F0150}", text: "provjere" + (j.total > 0 ? " " + j.done + "/" + j.total : ""), tone: otok.ink(Commons.Color.warning) })
-    else if (j.check === "fail") out.push({ glyph: "\u{F0156}", text: "provjere pale", tone: otok.ink(Commons.Color.urgent) })
+    else if (j.check === "wait") out.push({ glyph: "\u{F0150}", text: "provjere" + (j.total > 0 ? " " + j.done + "/" + j.total : ""), tone: otok.ink(Theme.warning) })
+    else if (j.check === "fail") out.push({ glyph: "\u{F0156}", text: "provjere pale", tone: otok.ink(Theme.urgent) })
     if (j.conflict === false) out.push({ glyph: "\u{F012C}", text: "bez sukoba", tone: good })
-    else if (j.conflict === true) out.push({ glyph: "\u{F0026}", text: "sukob", tone: otok.ink(Commons.Color.urgent) })
+    else if (j.conflict === true) out.push({ glyph: "\u{F0026}", text: "sukob", tone: otok.ink(Theme.urgent) })
     return out
   }
   readonly property bool result: alone && (kind === "mainok" || kind === "mainfail" || karloAny || linearAny)  // the card is all green or all red (1.78.0), or the color of Karlo's event
   readonly property bool timed: result && !karlos && !linears  // one event: its full line shows how long the card still stands (1.102.0)
-  readonly property color resultTone: karloAny || linearAny ? otok.kindTone(job.kind) : otok.ink(kind === "mainok" ? Qt.color("#3FB950") : Commons.Color.urgent)  // as the result of tests on ActivityCard
+  readonly property color resultTone: karloAny || linearAny ? otok.kindTone(job.kind) : otok.ink(kind === "mainok" ? Theme.green : Theme.urgent)  // as the result of tests on ActivityCard
   readonly property bool pr: kind.indexOf("pr") === 0 || kind.indexOf("main") === 0 || karloAny  // also the result of the checks on main (1.78.0)
   readonly property bool clickable: !karlos && (alert || pr || kind === "work" || kind === "sum" || (!many && (kind === "start" || kind === "done")))
   readonly property bool alert: kind === "need" || kind === "error"
   readonly property bool asksToo: kind === "sum" && job.ms === undefined  // those who ask are first
   readonly property color prInk: otok.prInk  // the sign of a pull request that was just made
-  readonly property color tint: kind === "need" || asksToo ? otok.attention : kind === "error" || kind === "prfail" || kind === "prconf" || job.critical ? Commons.Color.urgent
-      : kind === "limit" ? Commons.Color.warning : kind === "prnew" ? prInk : Commons.Color.accent
+  readonly property color tint: kind === "need" || asksToo ? otok.attention : kind === "error" || kind === "prfail" || kind === "prconf" || job.critical ? Theme.urgent
+      : kind === "limit" ? Theme.warning : kind === "prnew" ? prInk : Theme.accent
   readonly property string said: many ? "" : String(job.said || "")
   readonly property bool hovered: hover.hovered
   readonly property bool canPeek: hovered && !many && !big && !pr && !linearAny && kind !== "limit" && !showExtra
@@ -127,7 +128,7 @@ Item {
   ClippingRectangle {
     visible: row.result
     anchors.fill: parent
-    radius: Style.space(24)
+    radius: Theme.radius(Style.space(24))
     color: "transparent"
     Rectangle {
       objectName: "rowResultWash"
@@ -143,7 +144,7 @@ Item {
       objectName: "rowResultTrack"
       visible: row.timed
       anchors { left: parent.left; right: parent.right; bottom: parent.bottom; leftMargin: Style.space(24); rightMargin: Style.space(24); bottomMargin: Style.space(4) }
-      height: Style.space(3); radius: height / 2; color: Util.alpha(row.resultTone, 0.22)
+      height: Style.space(3); radius: Theme.radius(height / 2); color: Util.alpha(row.resultTone, 0.22)
     }
     Rectangle {
       objectName: "rowResultLine"
@@ -151,7 +152,7 @@ Item {
       anchors { left: track.left; bottom: track.bottom }
       // A dot at the least, and nothing when the time is up.
       width: row.otok.cardLeft > 0 ? Math.max(height, track.width * row.otok.cardLeft) : 0
-      height: track.height; radius: height / 2; color: row.resultTone
+      height: track.height; radius: Theme.radius(height / 2); color: row.resultTone
     }
     // Thirty steps a second are enough, and only while the line is seen.
     Timer { interval: 33; repeat: true; running: row.timed && row.live && row.otok.leftAt > 0; onTriggered: row.otok.leftStep() }
@@ -168,7 +169,7 @@ Item {
         Rectangle {
           required property var modelData
           width: (cut.width - cut.spacing * (row.karloKinds.length - 1)) * modelData.n / row.jobs.length
-          height: parent.height; radius: height / 2; color: row.otok.kindTone(modelData.kind)
+          height: parent.height; radius: Theme.radius(height / 2); color: row.otok.kindTone(modelData.kind)
         }
       }
     }
@@ -177,8 +178,8 @@ Item {
   Rectangle {
     anchors.fill: parent
     anchors.margins: Style.space(4)
-    radius: Math.min(height / 2, Style.space(20))
-    color: Util.alpha(Commons.Color.popups.text, 0.07)
+    radius: Theme.radius(Math.min(height / 2, Style.space(20)))
+    color: Theme.fg(0.07)
     visible: row.clickable && !row.overview && !row.big  // all of a big one is not a button
     opacity: row.hovered ? 1 : 0
     Behavior on opacity { NumberAnimation { duration: Style.duration(160); easing.type: Easing.OutCubic } }
@@ -230,7 +231,7 @@ Item {
             live: row.live
             sign: row.kind === "prconf" ? "\u{F0026}" : row.pr ? "\u{F04C2}" : gemini ? "✦" : "✻"
             appIcon: !row.pr && !gemini ? row.otok.appIcon(slot.modelData) : ""
-            ink: row.kind === "prnew" ? row.prInk : row.kind === "prconf" ? row.otok.ink(Commons.Color.urgent) : row.pr ? Commons.Color.popups.text : gemini ? "#74A8C7" : "#D97757"
+            ink: row.kind === "prnew" ? row.prInk : row.kind === "prconf" ? row.otok.ink(Theme.urgent) : row.pr ? Commons.Color.popups.text : gemini ? "#74A8C7" : "#D97757"
           }
           Image {
             objectName: "rowBadge"
@@ -323,7 +324,7 @@ Item {
         readonly property real ran: row.kind === "work" || row.kind === "prwait" ? Math.max(0, row.otok.now - row.job.since) : 0
         anchors.verticalCenter: parent.verticalCenter
         elide: Text.ElideNone
-        color: row.alert || row.kind === "prfail" ? row.otok.ink(row.tint) : ran > row.otok.longMs ? row.otok.ink(Commons.Color.warning) : row.otok.dim(0.6)
+        color: row.alert || row.kind === "prfail" ? row.otok.ink(row.tint) : ran > row.otok.longMs ? row.otok.ink(Theme.warning) : row.otok.dim(0.6)
         // That it is sending or sent says the mark beside it (a ring, then a check); the eye is for looking at what failed.
         readonly property bool eye: row.kind === "error" ? !row.big : row.kind === "prfail"
         text: row.busy || row.talked ? ""
@@ -341,9 +342,9 @@ Item {
           z: -1
           visible: answerIt.enabled
           anchors { fill: parent; topMargin: -Style.space(4); bottomMargin: -Style.space(4) }
-          radius: height / 2
-          color: Util.alpha(Commons.Color.popups.text, answerIt.containsMouse ? 0.16 : 0.03)
-          border { width: 1; color: Util.alpha(Commons.Color.popups.text, 0.16) }
+          radius: Theme.radius(height / 2)
+          color: Theme.fg(answerIt.containsMouse ? 0.16 : 0.03)
+          border { width: 1; color: Theme.stroke(0.16) }
           Behavior on color { ColorAnimation { duration: Style.duration(140) } }
         }
         MouseArea {
@@ -360,15 +361,15 @@ Item {
       Rectangle {
         id: slot
         readonly property bool offers: row.act !== "" && (row.hovered || row.pinnedHere)
-        width: Style.space(26); height: width; radius: width / 2
+        width: Style.space(26); height: width; radius: Theme.radius(width / 2)
         anchors.verticalCenter: parent.verticalCenter
-        color: Util.alpha(Commons.Color.popups.text, row.acting ? 0.14 : 0)
+        color: Theme.fg(row.acting ? 0.14 : 0)
         Behavior on color { ColorAnimation { duration: Style.duration(140) } }
         Item {
           anchors.fill: parent
           opacity: slot.offers ? 0 : 1
           Behavior on opacity { NumberAnimation { duration: Style.duration(160) } }
-          Gauge { objectName: "rowGauge"; visible: row.kind === "limit" || row.kind === "prwait"; pct: row.kind === "prwait" ? 28 : row.otok.limitShown(row.job); tint: row.kind === "prwait" ? Commons.Color.warning : row.tint; anchors.centerIn: parent }
+          Gauge { objectName: "rowGauge"; visible: row.kind === "limit" || row.kind === "prwait"; pct: row.kind === "prwait" ? 28 : row.otok.limitShown(row.job); tint: row.kind === "prwait" ? Theme.warning : row.tint; anchors.centerIn: parent }
           Ring { objectName: "rowRing"; visible: row.kind !== "limit" && row.kind !== "prwait" && row.kind !== "prnew" && row.kind !== "prconf" && !row.result; kind: row.sending ? "start" : row.went ? "done" : ({ work: "start", prnew: "done", prdone: "done", prfail: "error", mainok: "done", mainfail: "error", sum: row.asksToo ? "need" : "done" })[row.kind] || row.kind; tint: row.tint; live: row.live; anchors.centerIn: parent }
         }
         // What a click on the mark does, in words, only while the mouse is on it; it lies over the row.
@@ -383,7 +384,7 @@ Item {
           Behavior on opacity { NumberAnimation { duration: Style.duration(160) } }
           elide: Text.ElideNone
           font.pixelSize: Style.font.title
-          color: row.pinnedHere ? Commons.Color.accent : Commons.Color.popups.text
+          color: row.pinnedHere ? Theme.accent : Commons.Color.popups.text
           text: row.alert ? "\u{F0150}" : row.pinnedHere ? "\u{F0403}" : "\u{F0931}"  // clock, pin, pin outline
         }
         MouseArea {
@@ -435,8 +436,8 @@ Item {
         visible: row.karlo && (row.job.adds > 0 || row.job.dels > 0 || row.job.files > 0)
         topPadding: Style.space(8)
         spacing: Style.space(10)
-        Plain { objectName: "karloAdds"; visible: row.karlo && (row.job.adds > 0 || row.job.dels > 0); elide: Text.ElideNone; font.pixelSize: Style.font.bodySmall; color: row.otok.light ? "#2F8A3C" : "#86D993"; text: "+" + (row.karlo ? row.job.adds : 0) }
-        Plain { objectName: "karloDels"; visible: row.karlo && (row.job.adds > 0 || row.job.dels > 0); elide: Text.ElideNone; font.pixelSize: Style.font.bodySmall; color: row.otok.light ? "#B3363F" : "#F08A92"; text: "\u2212" + (row.karlo ? row.job.dels : 0) }
+        Plain { objectName: "karloAdds"; visible: row.karlo && (row.job.adds > 0 || row.job.dels > 0); elide: Text.ElideNone; font.pixelSize: Style.font.bodySmall; color: Theme.adds; text: "+" + (row.karlo ? row.job.adds : 0) }
+        Plain { objectName: "karloDels"; visible: row.karlo && (row.job.adds > 0 || row.job.dels > 0); elide: Text.ElideNone; font.pixelSize: Style.font.bodySmall; color: Theme.dels; text: "\u2212" + (row.karlo ? row.job.dels : 0) }
         Plain {
           objectName: "karloFiles"
           visible: row.karlo && row.job.files > 0
@@ -498,8 +499,8 @@ Item {
           width: parent.width; height: Style.space(38)
           Rectangle {
             anchors { fill: parent; topMargin: Style.space(1); bottomMargin: Style.space(1) }
-            radius: Style.space(12)
-            color: Util.alpha(Commons.Color.popups.text, 0.07)
+            radius: Theme.radius(Style.space(12))
+            color: Theme.fg(0.07)
             opacity: pickMouse.containsMouse ? 1 : 0
             Behavior on opacity { NumberAnimation { duration: Style.duration(160); easing.type: Easing.OutCubic } }
           }
@@ -586,8 +587,9 @@ Item {
       visible: !!row.perm && row.perm.text !== "" && (row.big || row.replying)
       width: parent.width
       height: words.implicitHeight + (peek.visible ? peek.height : 0) + (marks.visible ? marks.implicitHeight + Style.space(2) : 0) + (changes.visible ? changes.height + Style.space(4) : 0) + 2 * pad
-      radius: Style.space(10)
+      radius: Theme.radius(Style.space(10))
       color: Util.alpha("#000000", 0.3)
+      border { width: Theme.hem; color: Theme.hemColor }
       Code {
         id: words
         objectName: "permCode"
@@ -632,7 +634,7 @@ Item {
             required property var modelData
             objectName: "diffRow"
             readonly property string kind: modelData.k
-            readonly property color tint: kind === "-" ? "#f85149" : kind === "+" ? "#3fb950" : "transparent"
+            readonly property color tint: kind === "-" ? Theme.diffOld : kind === "+" ? Theme.diffNew : "transparent"
             width: parent.width
             height: diffLine.implicitHeight
             color: kind === "-" || kind === "+" ? Util.alpha(tint, 0.24) : "transparent"
@@ -649,7 +651,7 @@ Item {
               x: code.pad
               width: diffLine.width
               font.bold: true
-              color: change.kind === "-" ? "#ff7b72" : change.kind === "+" ? "#56d364" : Commons.Color.popups.text
+              color: change.kind === "-" ? Theme.diffOldInk : change.kind === "+" ? Theme.diffNewInk : Commons.Color.popups.text
               opacity: diffLine.opacity
               text: (row.otok.permRow(change.modelData) || " ").charAt(0)
             }
@@ -703,8 +705,9 @@ Item {
           objectName: "review"
           width: parent.width
           height: said.implicitHeight + Style.space(14)
-          radius: Style.space(10)
-          color: Util.alpha(Commons.Color.popups.text, 0.06)
+          radius: Theme.radius(Style.space(10))
+          color: Theme.fg(0.06)
+          border { width: Theme.hem; color: Theme.hemColor }
           Column {
             id: said
             x: Style.space(10); y: Style.space(7)
@@ -723,14 +726,14 @@ Item {
         width: parent.width
         spacing: Style.space(B.GAP)
         enabled: !row.busy
-        Chip { id: ownWords; objectName: "ownWords"; visible: !(row.v && row.v.review); glyph: "\u{F03EB}"; hue: B.OWN; text: "Drugo\u2026"; tipLeft: true; number: row.otok.keys ? row.options.length + 1 : ""; onClicked: row.otok.startTyping(row.job) }
-        Chip { id: openChat; glyph: "\u{F03CC}"; hue: B.OPEN; text: row.openText; tipLeft: !ownWords.visible; onClicked: row.otok.openJob(row.job) }
+        Chip { id: ownWords; objectName: "ownWords"; visible: !(row.v && row.v.review); glyph: "\u{F03EB}"; hue: Theme.own; text: "Drugo\u2026"; tipLeft: true; number: row.otok.keys ? row.options.length + 1 : ""; onClicked: row.otok.startTyping(row.job) }
+        Chip { id: openChat; glyph: "\u{F03CC}"; hue: Theme.open; text: row.openText; tipLeft: !ownWords.visible; onClicked: row.otok.openJob(row.job) }
         Chip {
           objectName: "forward"
           visible: !!row.v
           enabled: !!row.v && row.v.can
           width: others.width - openChat.width - others.spacing - (ownWords.visible ? ownWords.width + others.spacing : 0)
-          tint: "#3FB950"; glow: 1; ink: row.otok.filledInk
+          tint: Theme.green; glow: 1; ink: row.otok.filledInk
           number: row.otok.keys ? "\u21B5" : ""
           text: row.v ? row.v.label : ""
           onClicked: if (Date.now() - row.otok.movedAt > 400) row.otok.forward(row.job)  // not a second click meant for the card before
@@ -746,9 +749,9 @@ Item {
       topPadding: row.permTop ? 0 : Style.space(2)
       spacing: Style.space(B.GAP)
       enabled: !row.busy
-      PermAnswer { objectName: "permAllow"; visible: row.options.indexOf(text) >= 0; text: row.otok.permOptions[0]; glyph: "\u{F012C}"; tint: "#3FB950"; number: row.otok.keys ? "1" : ""; picked: row.busy && row.picked === text; onClicked: row.otok.click(row.job, text) }
-      PermAnswer { objectName: "permRefuse"; text: row.otok.permOptions[1]; glyph: "\u{F0156}"; tint: "#F85149"; number: row.otok.keys ? "2" : ""; picked: row.busy && row.picked === text; onClicked: row.otok.click(row.job, text) }
-      Chip { glyph: "\u{F03CC}"; hue: B.OPEN; number: row.otok.keys ? "3" : ""; text: row.openText; tipBelow: row.permTop; tipRight: row.permTop; onClicked: row.otok.openJob(row.job) }
+      PermAnswer { objectName: "permAllow"; visible: row.options.indexOf(text) >= 0; text: row.otok.permOptions[0]; glyph: "\u{F012C}"; tint: Theme.green; number: row.otok.keys ? "1" : ""; picked: row.busy && row.picked === text; onClicked: row.otok.click(row.job, text) }
+      PermAnswer { objectName: "permRefuse"; text: row.otok.permOptions[1]; glyph: "\u{F0156}"; tint: Theme.refuse; number: row.otok.keys ? "2" : ""; picked: row.busy && row.picked === text; onClicked: row.otok.click(row.job, text) }
+      Chip { glyph: "\u{F03CC}"; hue: Theme.open; number: row.otok.keys ? "3" : ""; text: row.openText; tipBelow: row.permTop; tipRight: row.permTop; onClicked: row.otok.openJob(row.job) }
       Chip { visible: row.overview; glyph: "\u{F04B2}"; tip: "Za 10 min"; onClicked: row.otok.snooze(row.job) }
       Chip { visible: row.overview; glyph: "\u{F012C}"; tip: "Pročitano"; ink: row.otok.dim(0.7); onClicked: row.otok.settle(row.job, false) }
     }
@@ -803,8 +806,8 @@ Item {
           Plain { elide: Text.ElideNone; font.pixelSize: Style.font.body; text: "\u{F0365}" }
           Plain { elide: Text.ElideNone; font.pixelSize: Style.font.bodySmall; font.bold: true; text: "Otvori T3 Code" }
         }
-        radius: height / 2
-        color: strong ? (mainMouse.containsMouse ? Qt.lighter(row.tint, 1.15) : row.tint) : Util.alpha(Commons.Color.popups.text, mainMouse.containsMouse ? 0.16 : 0.09)
+        radius: Theme.radius(height / 2)
+        color: strong ? (mainMouse.containsMouse ? Qt.lighter(row.tint, 1.15) : row.tint) : Theme.fg(mainMouse.containsMouse ? 0.16 : 0.09)
         scale: mainMouse.pressed ? 0.96 : 1
         Behavior on color { ColorAnimation { duration: Style.duration(140) } }
         Behavior on scale { NumberAnimation { duration: Style.duration(120); easing.type: Easing.OutCubic } }
@@ -838,7 +841,7 @@ Item {
           onClicked: if (row.kind === "need" || row.talks) row.otok.startReply(row.to); else row.otok.openJob(row.job)
         }
       }
-      Chip { visible: row.talks; glyph: "\u{F03CC}"; hue: B.OPEN; text: row.openText; onClicked: row.otok.openJob(row.job) }
+      Chip { visible: row.talks; glyph: "\u{F03CC}"; hue: Theme.open; text: row.openText; onClicked: row.otok.openJob(row.job) }
       Chip {
         visible: row.kind === "done" && !row.many && row.said !== ""
         glyph: "\u{F018F}"; done: copied.running  // the copy sign, then a check that draws itself
@@ -853,7 +856,7 @@ Item {
       visible: row.reply !== "" && !row.busy
       width: parent.width
       font.pixelSize: Style.font.bodySmall
-      color: row.otok.ink(Commons.Color.urgent)
+      color: row.otok.ink(Theme.urgent)
       text: "Nije poslano: " + row.reply
     }
   }

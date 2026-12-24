@@ -3,6 +3,7 @@ import QtQuick.Effects
 import Quickshell.Widgets
 import qs.Commons
 import qs.Commons as Commons
+import "theme"
 
 // Who it is: a bot's picture, an app's icon, or the sign of Claude, Gemini or a pull request.
 ClippingRectangle {
@@ -18,8 +19,8 @@ ClippingRectangle {
   property real covered: 0  // how much of its right side the next face of a row lies over
   readonly property bool logo: appIcon !== "" && !avatar && picture.status === Image.Ready
   width: Style.space(30); height: width
-  radius: Style.space(9)
-  color: logo ? "transparent" : mark !== "" ? Util.alpha(markTone, 0.2) : Util.alpha(Commons.Color.popups.text, 0.1)  // see-through, as the card behind it
+  radius: Theme.radius(Style.space(9))
+  color: logo ? "transparent" : mark !== "" ? Util.alpha(markTone, 0.2) : Theme.fg(0.1)  // see-through, as the card behind it
   // So nothing of it is drawn under the next one: it would show through.
   layer.enabled: covered > 0
   layer.effect: MultiEffect {
@@ -47,12 +48,12 @@ ClippingRectangle {
   }
   // A worker of a bot without a picture: a gear, so it is not taken for Claude.
   Ring { objectName: "faceMark"; visible: face.mark !== ""; anchors.centerIn: parent; width: Style.space(20); kind: face.mark === "" ? "done" : face.mark; cross: true; tint: face.markTone; live: face.live }
-  Plain { anchors.centerIn: parent; visible: !face.avatar && !face.logo && face.mark === ""; font.pixelSize: Style.font.title; text: face.worker ? "⚙" : face.sign; color: face.worker ? Util.alpha(Commons.Color.popups.text, 0.7) : face.ink }
+  Plain { anchors.centerIn: parent; visible: !face.avatar && !face.logo && face.mark === ""; font.pixelSize: Style.font.title; text: face.worker ? "⚙" : face.sign; color: face.worker ? Theme.fg(0.7) : face.ink }
   Rectangle {
     visible: face.worker && face.avatar !== ""
     anchors { right: parent.right; bottom: parent.bottom; margins: Style.space(1) }
     width: Style.space(13); height: width; radius: width / 2
-    color: Qt.rgba(Commons.Color.popups.background.r, Commons.Color.popups.background.g, Commons.Color.popups.background.b, 1)
+    color: Theme.solid
     Plain { anchors.centerIn: parent; font.pixelSize: Style.space(11); text: "✻"; color: "#D97757" }
   }
 }
