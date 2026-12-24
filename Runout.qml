@@ -63,6 +63,7 @@ Item {
       width: parent.width * run.frac
       color: Theme.warning
     }
+    Blocks { objectName: "meterBlocks" }
   }
   Rectangle {
     objectName: "forecastMark"

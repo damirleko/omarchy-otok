@@ -41,7 +41,7 @@ Item {
     spacing: Style.space(5)
     Plain { objectName: "quietMoon"; visible: root.hush; anchors.verticalCenter: parent.verticalCenter; elide: Text.ElideNone; font.pixelSize: Style.font.bodySmall; color: root.soft; text: "\u{F0594}" }
     Plain { objectName: "quietMissed"; visible: root.hush && root.missed > 0; anchors.verticalCenter: parent.verticalCenter; elide: Text.ElideNone; font.pixelSize: Style.font.bodySmall; color: root.soft; text: root.missed }
-    Rectangle { visible: root.films; anchors.verticalCenter: parent.verticalCenter; width: Style.space(8); height: width; radius: width / 2; color: Theme.urgent }
+    Rectangle { visible: root.films; anchors.verticalCenter: parent.verticalCenter; width: Style.space(8); height: width; radius: Theme.dot(width); color: Theme.urgent }
     Plain { visible: root.films; anchors.verticalCenter: parent.verticalCenter; width: Math.ceil(wide.advanceWidth); elide: Text.ElideNone; font.pixelSize: Style.font.bodySmall; text: root.films ? root.live.recTime : "" }
     Gauge { visible: !!root.next; anchors.verticalCenter: parent.verticalCenter; width: Style.space(12); line: Style.spaceReal(1.8); tint: Theme.accent; pct: root.next ? root.live.part(root.next) : 0 }
     Plain { visible: !root.films && !!root.next; anchors.verticalCenter: parent.verticalCenter; width: Math.ceil(wide.advanceWidth); elide: Text.ElideNone; font.pixelSize: Style.font.bodySmall; text: root.next ? root.live.until(root.next) : "" }

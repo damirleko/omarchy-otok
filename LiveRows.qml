@@ -22,7 +22,7 @@ Column {
     width: root.width
     z: end.hovered ? 10 : 0  // the tip of its button under it, over the next row
     height: Math.max(Style.space(48), words.implicitHeight + Style.space(18))  // a long reminder takes a second line
-    Rectangle { id: box; x: root.inset; anchors.verticalCenter: parent.verticalCenter; width: Style.space(30); height: width; radius: Theme.radius(Style.space(9)); color: Theme.fg(0.1) }
+    Rectangle { id: box; x: root.inset; anchors.verticalCenter: parent.verticalCenter; width: Style.space(30); height: width; radius: Theme.radius(Style.space(9)); color: Theme.fill(Theme.fg(0.1)); border.width: Theme.edgeWidth(0, false); border.color: Theme.edge("transparent", false, false) }
     Column {
       id: words
       anchors { left: box.right; leftMargin: Style.space(11); right: end.left; rightMargin: Style.space(10); verticalCenter: parent.verticalCenter }
@@ -40,7 +40,7 @@ Column {
     strong: true
     onClicked: root.otok.stopFilm()
     Beat { id: pulse; beating: root.live.rec > 0 && root.visible }
-    Rectangle { anchors.centerIn: parent; width: Style.space(12); height: width; radius: width / 2; color: Theme.urgent; opacity: 1 - 0.6 * pulse.value; scale: 1 + 0.2 * pulse.value }
+    Rectangle { anchors.centerIn: parent; width: Style.space(12); height: width; radius: Theme.dot(width); color: Theme.urgent; opacity: 1 - 0.6 * pulse.value; scale: 1 + 0.2 * pulse.value }
   }
   Repeater {
     model: root.live.reminders.slice(0, root.most)

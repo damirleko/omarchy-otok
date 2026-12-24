@@ -125,11 +125,11 @@ ClippingRectangle {
   readonly property bool cardTip: true  // its bubble may have 6 lines (the others 4)
 
   radius: Theme.radius(Style.space(16))
-  color: wash ? wash.to : Util.alpha(d.hue, d.art || d.who ? 0.1 : 0.2)
+  color: Theme.fill(wash ? wash.to : Util.alpha(d.hue, d.art || d.who ? 0.1 : 0.2))
   // The music with a cover: one color that goes from the left into the dark, nothing else under the words.
   Rectangle {
     objectName: "cardGradient"
-    visible: !!card.wash
+    visible: !!card.wash && !Theme.wire
     anchors.fill: parent
     gradient: Gradient {
       orientation: Gradient.Horizontal
@@ -139,15 +139,15 @@ ClippingRectangle {
     }
   }
   // The others: the colors of the cover or of the face, the picture in 3 by 2 points, drawn out smoothly over the card.
-  Image { objectName: "cardWash"; visible: !card.wash; anchors.fill: parent; source: card.wash ? "" : card.d.art || card.d.who; fillMode: Image.Stretch; smooth: true; sourceSize.width: 3; sourceSize.height: 2 }
+  Image { objectName: "cardWash"; visible: !card.wash && !Theme.wire; anchors.fill: parent; source: card.wash ? "" : card.d.art || card.d.who; fillMode: Image.Stretch; smooth: true; sourceSize.width: 3; sourceSize.height: 2 }
   // Dimmed so the words read on any cover, a white one or a black one: a little less while it plays than while it is paused.
-  Rectangle { visible: !card.wash; anchors.fill: parent; color: Util.alpha(Theme.ground, card.light ? (card.d.paused ? 0.92 : 0.86) : card.d.paused ? 0.84 : 0.72) }
-  Rectangle { visible: !card.wash; anchors.fill: parent; color: Util.alpha(card.text1, 0.06) }
+  Rectangle { visible: !card.wash && !Theme.wire; anchors.fill: parent; color: Util.alpha(Theme.ground, card.light ? (card.d.paused ? 0.92 : 0.86) : card.d.paused ? 0.84 : 0.72) }
+  Rectangle { visible: !card.wash && !Theme.wire; anchors.fill: parent; color: Util.alpha(card.text1, 0.06) }
 
   // The result of tests: a wash of green or red over the ground, under the icon and the words.
   Rectangle {
     objectName: "cardResultWash"
-    visible: card.resOn
+    visible: card.resOn && !Theme.wire
     anchors.fill: parent
     gradient: Gradient {
       orientation: Gradient.Horizontal
@@ -175,7 +175,7 @@ ClippingRectangle {
   Item { id: upper; width: parent.width; height: card.twoRows && !card.wide ? Style.space(64) : card.height }
   // Over both columns: a soft light of the cover's color round the cover, and a thin edge round the card (1.91.0).
   Repeater {
-    model: card.wide ? 4 : 0
+    model: card.wide && !Theme.wire ? 4 : 0
     Rectangle {
       required property int index
       readonly property real out: Style.space(3) * (index + 1)
@@ -189,7 +189,7 @@ ClippingRectangle {
     anchors.fill: parent
     radius: card.radius
     color: "transparent"
-    border { width: 1; color: Util.alpha(card.text1, 0.12) }
+    border { width: 1; color: Theme.edge(Util.alpha(card.text1, 0.12), card.hovered, false, card.resOn ? card.resTone : card.d.hue || "") }
   }
   Item {
     id: icon
@@ -219,12 +219,14 @@ ClippingRectangle {
       visible: card.act.kind !== "agent"
       anchors.fill: parent
       radius: Theme.radius(Style.space(card.wide ? 14 : 11))
-      color: card.act.kind === "main" ? Util.alpha(card.purple, 0.2) : Util.alpha(card.text1, 0.1)
+      color: Theme.fill(card.act.kind === "main" ? Util.alpha(card.purple, 0.2) : Util.alpha(card.text1, 0.1))
       Image { id: cover; objectName: "cardCover"; anchors.fill: parent; source: card.d.art; sourceSize.width: 128; sourceSize.height: 128; fillMode: Image.PreserveAspectCrop; asynchronous: true }
       Plain { anchors.centerIn: parent; visible: card.act.kind === "music" && cover.status !== Image.Ready; elide: Text.ElideNone; font.pixelSize: Style.font.title; text: "\u{F075A}" }
-      Rectangle { anchors.centerIn: parent; visible: card.act.kind === "rec"; width: Style.space(14); height: width; radius: width / 2; color: Theme.urgent }
+      Rectangle { anchors.centerIn: parent; visible: card.act.kind === "rec"; width: Style.space(14); height: width; radius: Theme.dot(width); color: Theme.urgent }
       Plain { anchors.centerIn: parent; visible: card.act.kind === "main"; elide: Text.ElideNone; font.pixelSize: Style.font.title * 1.2; color: card.text1; text: "\u{F062C}" }
       Gauge { anchors.centerIn: parent; visible: card.act.kind === "reminder"; width: Style.space(26); height: width; tint: Theme.accent; pct: card.rem ? card.otok.film.part(card.rem) : 0 }
+      // A line of its own: a border of the clipping rectangle would move what is in it.
+      Rectangle { visible: Theme.wire; anchors.fill: parent; color: "transparent"; border { width: 1; color: Theme.edge("transparent", false, false, card.act.kind === "main" ? card.purple : "") } }
     }
   }
   Column {
@@ -304,10 +306,10 @@ ClippingRectangle {
       id: playKey
       objectName: "cardPlay"; text: card.player && card.player.isPlaying ? "\u{F03E4}" : "\u{F040A}"; can: !!card.player && card.player.canTogglePlaying === true; onClicked: card.player.togglePlaying()
       // Over both columns the play button is dark in a light circle (1.91.0).
-      color: card.wide ? Theme.ground : card.text1
+      color: card.wide && !Theme.wire ? Theme.ground : card.text1
       font.pixelSize: card.wide ? Style.font.title * 1.3 : Style.font.title
       opacity: !can ? 0.35 : card.wide ? 1 : hovered ? 1 : 0.8
-      Rectangle { objectName: "cardPlayDisc"; z: -1; visible: card.wide; anchors.centerIn: parent; width: Style.space(38); height: width; radius: Theme.radius(width / 2); color: card.text1 }
+      Rectangle { objectName: "cardPlayDisc"; z: -1; visible: card.wide; anchors.centerIn: parent; width: Style.space(38); height: width; radius: Theme.radius(width / 2); color: Theme.fill(card.text1); border.width: Theme.edgeWidth(0, false); border.color: Theme.edge("transparent", playKey.hovered, false) }
     }
     MusicKey { objectName: "cardNext"; font.pixelSize: card.wide ? Style.font.title * 1.5 : Style.font.title; text: "\u{F04AD}"; can: !!card.player && card.player.canGoNext === true; onClicked: card.player.next() }
   }

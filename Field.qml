@@ -10,8 +10,8 @@ Rectangle {
   width: parent ? parent.width : 0
   height: Style.space(30)
   radius: Theme.radius(height / 2)
-  color: Theme.fg(0.06)
-  border.width: 1
-  border.color: lit ? Util.alpha(tint, 0.6) : Theme.stroke(0.16)
+  color: Theme.fill(Theme.fg(0.06))
+  border.width: Theme.edgeWidth(1, lit)
+  border.color: Theme.edge(lit ? Util.alpha(tint, 0.6) : Theme.stroke(0.16), false, lit)
   Behavior on border.color { ColorAnimation { duration: Style.duration(140) } }
 }

@@ -14,14 +14,18 @@ QtObject {
   id: theme
 
   readonly property var all: [{ name: "otok", label: "Otok" }, { name: "omarchy-colors", label: "Omarchy boje" },
-    { name: "omarchy", label: "Omarchy" }]
+    { name: "omarchy", label: "Omarchy" }, { name: "terminal", label: "Terminal" }]
   function known(n) { return all.some(function(t) { return t.name === n }) ? n : "otok" }
   property string name: "otok"
   // "Omarchy" is drawn as the system's own panels: opaque, the system's corners, a line round the card and the capsule.
-  function flattened(n) { return n === "omarchy" }
+  // "Terminal" (1.104.0) is as opaque and as edged, but always square.
+  function flattened(n) { return n === "omarchy" || n === "terminal" }
   readonly property bool flat: flattened(name)
   // Whether the colors of the states come from the palette of the Omarchy theme.
-  function paletted(n) { return n === "omarchy-colors" || n === "omarchy" }
+  function paletted(n) { return n === "omarchy-colors" || n === "omarchy" || n === "terminal" }
+  // "Terminal" has no fills: a card, a row, a button or a field is a thin line.
+  function wired(n) { return n === "terminal" }
+  readonly property bool wire: wired(name)
 
   // ---- the palette of the Omarchy theme
 
@@ -144,7 +148,7 @@ QtObject {
   readonly property color ground: groundOf(name)
   readonly property color solid: Util.alpha(ground, 1)  // bubbles, and what cuts one thing out of another
   readonly property color cardGround: cardGroundOf(name)
-  readonly property color rim: Commons.Color.popups.border  // the outer edge of the card and of a bubble
+  readonly property color rim: wire ? accent : Commons.Color.popups.border  // the outer edge of the card and of a bubble; the accent in "Terminal"
   readonly property color seam: Qt.tint(Commons.Color.background, Util.alpha(Commons.Color.popups.text, 0.2))  // lines between the parts of the capsule
 
   function fg(alpha) { return Util.alpha(Commons.Color.popups.text, alpha) }  // fills, thin lines, pale signs
@@ -152,9 +156,26 @@ QtObject {
   // A corner of `px` in base units already scaled. In "Omarchy" it follows the system's rounding: the outer corner of the card
   // (24 today) is Style.cornerRadius, the others are in proportion, none rounder than today, and all square at 0. Faces, the
   // rings of the limits and the dots of a state stay round: they do not ask here.
-  function radiusOf(n, px) { return flattened(n) ? px * Math.min(1, (Number(Style.cornerRadius) || 0) / Style.space(24)) : px }
+  function radiusOf(n, px) { return wired(n) ? 0 : flattened(n) ? px * Math.min(1, (Number(Style.cornerRadius) || 0) / Style.space(24)) : px }
   function radius(px) { return radiusOf(name, px) }
   // In "Omarchy" a soft line round the things inside the card that have none of their own.
   readonly property int hem: flat ? 1 : 0
-  readonly property color hemColor: stroke(0.12)
+  readonly property color hemColor: wire ? stroke(0.28) : stroke(0.12)
+
+  // ---- the lines of "Terminal"; in the other themes these give back what they were given
+
+  // The fill of a thing: none.
+  function fill(color) { return wire ? Qt.rgba(0, 0, 0, 0) : color }
+  // Its line: grey, or `hue` of its state; lighter under the mouse (`hot`); the accent when it is chosen (`on`).
+  function edge(today, hot, on, hue) {
+    if (!wire) return today
+    if (on) return accent
+    if (!hue) return stroke(hot ? 0.65 : 0.28)
+    var c = Qt.color(hue)
+    return hot ? Qt.tint(c, stroke(0.45)) : Util.alpha(c, 0.85)
+  }
+  // Chosen is 2 px, drawn inside: nothing moves.
+  function edgeWidth(today, on) { return wire ? (on ? 2 : 1) : today }
+  // The radius of the dot of a state `d` across: a square in "Terminal". Faces, logos and the rings of the limits do not ask.
+  function dot(d) { return wire ? 0 : d / 2 }
 }

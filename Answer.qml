@@ -40,13 +40,15 @@ Rectangle {
     NumberAnimation { target: answer; property: "come"; to: 1; duration: Style.duration(280); easing.type: Easing.OutCubic }
   }
   Rectangle {
+    objectName: "answerGround"
     width: answer.index === 0 ? answer.from + (answer.width - answer.from) * answer.come : answer.width
     height: parent.height
     radius: answer.radius
-    color: Qt.tint(Theme.fg(mouse.containsMouse ? 0.16 : 0.03), Util.alpha(answer.tint, answer.glow))
+    color: Theme.fill(Qt.tint(Theme.fg(mouse.containsMouse ? 0.16 : 0.03), Util.alpha(answer.tint, answer.glow)))
     Behavior on color { ColorAnimation { duration: Style.duration(140) } }  // like Chip
-    border.width: 1
-    border.color: answer.checked ? Util.alpha(answer.tint, 0.8) : Theme.stroke(B.LINE)
+    readonly property bool chosen: answer.checked || answer.picked
+    border.width: Theme.edgeWidth(1, chosen)
+    border.color: Theme.edge(answer.checked ? Util.alpha(answer.tint, 0.8) : Theme.stroke(B.LINE), mouse.containsMouse, chosen)
   }
   Rectangle {
     x: Style.space(5)
@@ -55,20 +57,22 @@ Rectangle {
     width: Style.space(16)
     height: width
     radius: Theme.radius(answer.checkable ? Style.space(4) : width / 2)
-    color: answer.checked ? answer.tint : Util.alpha(words.ink, 0.12)
+    color: Theme.fill(answer.checked ? answer.tint : Util.alpha(words.ink, 0.12))
+    border.width: Theme.wire ? 1 : 0
+    border.color: Theme.edge("transparent", false, false, answer.checked ? answer.tint : "")
     opacity: answer.come
     Plain {
       anchors.centerIn: parent
       font.pixelSize: Style.font.caption
       font.bold: true
-      color: answer.checked ? answer.filledInk : words.ink
+      color: answer.checked ? (Theme.wire ? answer.tint : answer.filledInk) : words.ink
       // The key that picks it, also when the keyboard is off; one of several shows a check when it is ticked, and its number only with the keyboard.
       text: answer.checkable ? (answer.checked ? "\u2713" : answer.number) : answer.number !== "" ? answer.number : String(answer.index + 1)
     }
   }
   Column {
     id: words
-    readonly property color ink: answer.lit ? answer.filledInk : Commons.Color.popups.text
+    readonly property color ink: answer.lit && !Theme.wire ? answer.filledInk : Commons.Color.popups.text
     x: Style.space(28)
     anchors.verticalCenter: parent.verticalCenter
     width: parent.width - x - Style.space(9)
@@ -80,6 +84,7 @@ Rectangle {
       height: Math.max(title.implicitHeight, mark.visible ? mark.height : 0)
       Plain {
         id: title
+        objectName: "answerText"
         anchors.verticalCenter: parent.verticalCenter
         width: parent.width - (mark.visible ? mark.width + Style.space(8) : 0)
         font.pixelSize: Style.font.bodySmall
@@ -96,7 +101,9 @@ Rectangle {
         width: advised.implicitWidth + Style.space(12)
         height: advised.implicitHeight
         radius: Theme.radius(height / 2)
-        color: Util.alpha(answer.lit ? words.ink : answer.tint, answer.lit ? 0.12 : 0.22)
+        color: Theme.fill(Util.alpha(answer.lit ? words.ink : answer.tint, answer.lit ? 0.12 : 0.22))
+        border.width: Theme.wire ? 1 : 0
+        border.color: Theme.edge("transparent", false, false, answer.tint)
         // A star in the color of the question says it is the advised one (Damir, 12.12.2026.: less text).
         Plain { id: advised; anchors.centerIn: parent; elide: Text.ElideNone; font.pixelSize: Style.font.caption; color: answer.lit ? words.ink : answer.tint; text: "\u{F04CE}"; Accessible.name: "Preporučeno" }
       }

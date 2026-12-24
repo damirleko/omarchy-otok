@@ -130,8 +130,10 @@ Item {
     anchors.fill: parent
     radius: Theme.radius(Style.space(24))
     color: "transparent"
+    Rectangle { visible: Theme.wire; anchors.fill: parent; color: "transparent"; border { width: 1; color: Theme.edge("transparent", false, false, row.resultTone) } }
     Rectangle {
       objectName: "rowResultWash"
+      visible: !Theme.wire
       anchors.fill: parent
       gradient: Gradient {
         orientation: Gradient.Horizontal
@@ -179,7 +181,9 @@ Item {
     anchors.fill: parent
     anchors.margins: Style.space(4)
     radius: Theme.radius(Math.min(height / 2, Style.space(20)))
-    color: Theme.fg(0.07)
+    color: Theme.fill(Theme.fg(0.07))
+    border.width: Theme.edgeWidth(0, false)
+    border.color: Theme.edge("transparent", true, false)
     visible: row.clickable && !row.overview && !row.big  // all of a big one is not a button
     opacity: row.hovered ? 1 : 0
     Behavior on opacity { NumberAnimation { duration: Style.duration(160); easing.type: Easing.OutCubic } }
@@ -343,8 +347,8 @@ Item {
           visible: answerIt.enabled
           anchors { fill: parent; topMargin: -Style.space(4); bottomMargin: -Style.space(4) }
           radius: Theme.radius(height / 2)
-          color: Theme.fg(answerIt.containsMouse ? 0.16 : 0.03)
-          border { width: 1; color: Theme.stroke(0.16) }
+          color: Theme.fill(Theme.fg(answerIt.containsMouse ? 0.16 : 0.03))
+          border { width: 1; color: Theme.edge(Theme.stroke(0.16), answerIt.containsMouse, false) }
           Behavior on color { ColorAnimation { duration: Style.duration(140) } }
         }
         MouseArea {
@@ -363,7 +367,9 @@ Item {
         readonly property bool offers: row.act !== "" && (row.hovered || row.pinnedHere)
         width: Style.space(26); height: width; radius: Theme.radius(width / 2)
         anchors.verticalCenter: parent.verticalCenter
-        color: Theme.fg(row.acting ? 0.14 : 0)
+        color: Theme.fill(Theme.fg(row.acting ? 0.14 : 0))
+        border.width: Theme.wire && row.acting ? 1 : 0
+        border.color: Theme.edge("transparent", true, false)
         Behavior on color { ColorAnimation { duration: Style.duration(140) } }
         Item {
           anchors.fill: parent
@@ -500,7 +506,9 @@ Item {
           Rectangle {
             anchors { fill: parent; topMargin: Style.space(1); bottomMargin: Style.space(1) }
             radius: Theme.radius(Style.space(12))
-            color: Theme.fg(0.07)
+            color: Theme.fill(Theme.fg(0.07))
+            border.width: Theme.edgeWidth(0, false)
+            border.color: Theme.edge("transparent", true, false)
             opacity: pickMouse.containsMouse ? 1 : 0
             Behavior on opacity { NumberAnimation { duration: Style.duration(160); easing.type: Easing.OutCubic } }
           }
@@ -588,7 +596,7 @@ Item {
       width: parent.width
       height: words.implicitHeight + (peek.visible ? peek.height : 0) + (marks.visible ? marks.implicitHeight + Style.space(2) : 0) + (changes.visible ? changes.height + Style.space(4) : 0) + 2 * pad
       radius: Theme.radius(Style.space(10))
-      color: Util.alpha("#000000", 0.3)
+      color: Theme.fill(Util.alpha("#000000", 0.3))
       border { width: Theme.hem; color: Theme.hemColor }
       Code {
         id: words
@@ -637,7 +645,8 @@ Item {
             readonly property color tint: kind === "-" ? Theme.diffOld : kind === "+" ? Theme.diffNew : "transparent"
             width: parent.width
             height: diffLine.implicitHeight
-            color: kind === "-" || kind === "+" ? Util.alpha(tint, 0.24) : "transparent"
+            color: Theme.fill(kind === "-" || kind === "+" ? Util.alpha(tint, 0.24) : "transparent")
+            Rectangle { objectName: "diffLineMark"; visible: Theme.wire && change.tint.a > 0; width: 2; height: parent.height; color: change.tint }
             Code {
               id: diffLine
               objectName: "diffText"
@@ -706,7 +715,7 @@ Item {
           width: parent.width
           height: said.implicitHeight + Style.space(14)
           radius: Theme.radius(Style.space(10))
-          color: Theme.fg(0.06)
+          color: Theme.fill(Theme.fg(0.06))
           border { width: Theme.hem; color: Theme.hemColor }
           Column {
             id: said
@@ -795,7 +804,7 @@ Item {
         id: main
         objectName: "rowMain"
         readonly property bool strong: row.alert
-        readonly property color ink: strong ? row.otok.filledInk : Commons.Color.popups.text
+        readonly property color ink: !strong ? Commons.Color.popups.text : Theme.wire ? row.tint : row.otok.filledInk
         // In the overview every question's buttons start on one line, whatever its first one says (Damir 7.12.2026.).
         width: Math.max(mainRow.implicitWidth + Style.space(26), row.overview && row.kind === "need" ? widest.implicitWidth + Style.space(26) : 0)
         height: Style.space(B.SIZE)
@@ -807,7 +816,9 @@ Item {
           Plain { elide: Text.ElideNone; font.pixelSize: Style.font.bodySmall; font.bold: true; text: "Otvori T3 Code" }
         }
         radius: Theme.radius(height / 2)
-        color: strong ? (mainMouse.containsMouse ? Qt.lighter(row.tint, 1.15) : row.tint) : Theme.fg(mainMouse.containsMouse ? 0.16 : 0.09)
+        color: Theme.fill(strong ? (mainMouse.containsMouse ? Qt.lighter(row.tint, 1.15) : row.tint) : Theme.fg(mainMouse.containsMouse ? 0.16 : 0.09))
+        border.width: Theme.edgeWidth(0, false)
+        border.color: Theme.edge("transparent", mainMouse.containsMouse, false, strong ? row.tint : "")
         scale: mainMouse.pressed ? 0.96 : 1
         Behavior on color { ColorAnimation { duration: Style.duration(140) } }
         Behavior on scale { NumberAnimation { duration: Style.duration(120); easing.type: Easing.OutCubic } }

@@ -19,7 +19,7 @@ Row {
     Rectangle {
       id: dot
       required property int index
-      width: dots.size; height: width; radius: width / 2
+      width: dots.size; height: width; radius: Theme.dot(width)
       color: dots.shade
       opacity: dots.rest
       SequentialAnimation on opacity {

@@ -13,14 +13,14 @@ Rectangle {
   property string number: ""
   property color tint
   property bool picked: false  // it is the one that goes: it stays lit while the other dims
-  readonly property color ink: Theme.onFill  // dark on both colors; white where the palette was made darker
+  readonly property color ink: Theme.wire ? tint : Theme.onFill  // dark on both colors; white where the palette was made darker; the colour itself with no fill
   signal clicked()
   width: Style.space(B.SIZE)
   height: width
   radius: Theme.radius(height / 2)
-  color: mouse.containsMouse ? Qt.lighter(tint, 1.15) : tint
-  border.width: picked ? 2 : 0
-  border.color: Commons.Color.popups.text
+  color: Theme.fill(mouse.containsMouse ? Qt.lighter(tint, 1.15) : tint)
+  border.width: Theme.edgeWidth(picked ? 2 : 0, picked)
+  border.color: Theme.edge(Commons.Color.popups.text, mouse.containsMouse, picked, tint)
   opacity: enabled || picked ? 1 : 0.35
   scale: mouse.pressed ? 0.96 : 1
   z: mouse.containsMouse ? 10 : 0  // its bubble over the buttons next to it
