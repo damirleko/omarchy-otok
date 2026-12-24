@@ -2,6 +2,7 @@ pragma ComponentBehavior: Bound
 import QtQuick
 import qs.Commons
 import qs.Commons as Commons
+import "theme"
 import "Wave.js" as W
 
 // Five dashes that follow the sound of the song (1.77.0), in the small island and in the card of the music. Sound.qml measures, this only
@@ -13,7 +14,7 @@ Item {
   property var sound: null
   property bool seen: false
   property var ground: Qt.rgba(0, 0, 0, 1)  // what it is drawn on (a color, or a list of them where the ground is not one): the dashes are made light or dark enough to be seen on it
-  property color fallback: Commons.Color.accent  // the color of a grey cover or of none
+  property color fallback: Theme.accent  // the color of a grey cover or of none
   property real most: Style.space(17)
   property real rest: Style.space(3)
   property real dash: Style.space(3)

@@ -4,6 +4,7 @@ import Quickshell
 import Quickshell.Widgets
 import qs.Commons
 import qs.Commons as Commons
+import "theme"
 import "Notes.js" as N
 import "Timeline.js" as TL
 import "Activities.js" as AC
@@ -239,7 +240,7 @@ Item {
   // Where the card or the row of a task stands now, the part of it that is in view; null when there is none to speak of.
   function taskRect(id) {
     if (linearBoard) return null
-    if (id === linearBigId) return { x: 0, y: 0, w: prListN > 0 ? Style.space(linearBigW) : prsArea.width, h: prsArea.height, r: Style.space(16) }
+    if (id === linearBigId) return { x: 0, y: 0, w: prListN > 0 ? Style.space(linearBigW) : prsArea.width, h: prsArea.height, r: Theme.radius(Style.space(16)) }
     var row = prsList.rowOf(id)
     if (!row) return null
     var at = row.mapToItem(prsList, 0, 0), top = Math.max(0, at.y), bottom = Math.min(prsList.height, at.y + row.height)
@@ -250,7 +251,7 @@ Item {
   // Where the detail card is at this moment; its final place is the whole area of the list.
   function detailRect() {
     if (growHeld) return growHeld
-    var full = { x: 0, y: 0, w: prsArea.width, h: prsArea.height, r: Style.space(16) }, a = growFrom
+    var full = { x: 0, y: 0, w: prsArea.width, h: prsArea.height, r: Theme.radius(Style.space(16)) }, a = growFrom
     if (!a) return full
     var k = 1 - Math.pow(1 - growT, 3)
     function mix(u, v) { return u + (v - u) * k }
@@ -488,7 +489,7 @@ Item {
       x: mark.words !== "" ? Style.space(10) : (parent.width - width) / 2
       kind: "logo"
       size: Style.space(16)
-      tone: Util.alpha(Commons.Color.popups.text, 0.28)
+      tone: Theme.fg(0.28)
     }
     Small {
       objectName: "emptyWords"
@@ -504,7 +505,7 @@ Item {
       x: mark.words !== "" ? Style.space(10) : (parent.width - width) / 2
       font.pixelSize: Style.space(18)
       text: mark.glyph
-      color: Util.alpha(Commons.Color.popups.text, 0.28)
+      color: Theme.fg(0.28)
       elide: Text.ElideNone
       Accessible.ignored: true
     }
@@ -624,16 +625,16 @@ Item {
     height: 1
     Hair { x: view.pad; width: parent.width - 2 * x }
   }
-  component Tile: Rectangle { radius: Style.space(18); color: Util.alpha(Commons.Color.popups.text, 0.06) }
+  component Tile: Rectangle { radius: Theme.radius(Style.space(18)); color: Theme.fg(0.06); border { width: Theme.hem; color: Theme.hemColor } }
   // The colors of the signs of the parts (Damir, 15.12.2026.: the sign says the part, its words are in the tip). Fixed colors in a
   // pair for each theme, the yellow and the blue from the theme itself; only the PR purple is new.
-  readonly property bool lightTheme: Commons.Color.background.hslLightness > 0.5
+  readonly property bool lightTheme: Theme.light
   readonly property var signInk: ({
-    work: lightTheme ? "#C4552F" : "#D97757", done: lightTheme ? "#2F8A3C" : "#7FD18B", jot: otok.ink(Commons.Color.warning),
-    prs: lightTheme ? "#6D4AC8" : "#A78BFA", notes: lightTheme ? "#C25A00" : "#F0A35E", limits: otok.ink(Commons.Color.accent)
+    work: lightTheme ? "#C4552F" : "#D97757", done: Theme.done, jot: otok.ink(Theme.warning),
+    prs: Theme.pr, notes: Theme.mic, limits: otok.ink(Theme.accent)
   })
   // Linear's own colors (1.80.0), as the sketch has them: the lilac of its logo, the orange of an urgent task, the ground of the round button.
-  readonly property var linearInk: LI.ink
+  readonly property var linearInk: Theme.linear
   component Head: Item {
     id: head
     property string text
@@ -684,12 +685,12 @@ Item {
       objectName: "prsHeadCircle"
       visible: head.button
       y: (parent.height - height) / 2
-      width: Style.space(B.SIZE); height: width; radius: width / 2
+      width: Style.space(B.SIZE); height: width; radius: Theme.radius(width / 2)
       z: -1
       color: head.hue !== "" ? Util.alpha(head.hue, headButton.containsMouse ? B.WASH_HOVER : B.WASH)
-        : Util.alpha(Commons.Color.popups.text, headButton.containsMouse ? 0.16 : head.off ? B.GREY : 0.03)
+        : Theme.fg(headButton.containsMouse ? 0.16 : head.off ? B.GREY : 0.03)
       border.width: 1
-      border.color: head.hue !== "" ? Util.alpha(head.hue, B.EDGE) : Util.alpha(Commons.Color.popups.text, head.off ? B.GREY_LINE : B.LINE)
+      border.color: head.hue !== "" ? Util.alpha(head.hue, B.EDGE) : Theme.stroke(head.off ? B.GREY_LINE : B.LINE)
       scale: headButton.pressed ? 0.96 : 1
       Behavior on color { ColorAnimation { duration: Style.duration(140) } }
       Behavior on scale { NumberAnimation { duration: Style.duration(120); easing.type: Easing.OutCubic } }
@@ -725,13 +726,14 @@ Item {
     visible: reveal > 0
     y: (parent.height - height) / 2
     // As high as the sign's circle and starting on it; the views end where they did beside a circle of 26.
-    width: Style.space(B.SIZE) + (extra - Style.space(2)) * reveal; height: Style.space(B.SIZE); radius: height / 2
-    color: Util.alpha(Commons.Color.popups.text, 0.08)
+    width: Style.space(B.SIZE) + (extra - Style.space(2)) * reveal; height: Style.space(B.SIZE); radius: Theme.radius(height / 2)
+    color: Theme.fg(0.08)
+    border { width: Theme.hem; color: Theme.hemColor }
     Rectangle {
       opacity: parent.reveal
       x: Style.space(31); y: Style.space(8)
       width: 1; height: Style.space(12)
-      color: Util.alpha(Commons.Color.popups.text, 0.22)
+      color: Theme.fg(0.22)
     }
   }
   // One view in a capsule: its shape in a circle, its name in the bubble.
@@ -742,7 +744,7 @@ Item {
     property string glyph: ""
     property bool current: false
     property bool open: false  // the capsule is open: the place takes clicks
-    readonly property color shapeInk: Util.alpha(Commons.Color.popups.text, current || pickMouse.containsMouse ? 0.95 : 0.55)
+    readonly property color shapeInk: Theme.fg(current || pickMouse.containsMouse ? 0.95 : 0.55)
     signal chosen()
     width: Style.space(26); height: Style.space(26)
     Accessible.role: Accessible.Button
@@ -750,9 +752,9 @@ Item {
     Accessible.onPressAction: pick.chosen()
     Rectangle {
       anchors.centerIn: parent
-      width: Style.space(24); height: width; radius: width / 2
-      color: Util.alpha(Commons.Color.popups.text, pick.current ? 0.16 : pickMouse.containsMouse ? 0.12 : 0)
-      border { width: pick.current ? 1.5 : 0; color: Util.alpha(Commons.Color.popups.text, 0.55) }
+      width: Style.space(24); height: width; radius: Theme.radius(width / 2)
+      color: Theme.fg(pick.current ? 0.16 : pickMouse.containsMouse ? 0.12 : 0)
+      border { width: pick.current ? 1.5 : 0; color: Theme.stroke(0.55) }
       Behavior on color { ColorAnimation { duration: Style.duration(140) } }
     }
     Row {  // the board (1.84.0): three columns, the middle one shorter
@@ -827,10 +829,10 @@ Item {
     Rectangle {
       objectName: "linearPill"
       anchors.centerIn: parent
-      width: Style.space(B.SIZE); height: width; radius: width / 2
-      color: tab.on ? Util.alpha(view.linearInk.lilac, tabMouse.containsMouse ? B.WASH_HOVER : B.WASH) : Util.alpha(Commons.Color.popups.text, tabMouse.containsMouse ? 0.16 : B.GREY)
+      width: Style.space(B.SIZE); height: width; radius: Theme.radius(width / 2)
+      color: tab.on ? Util.alpha(view.linearInk.lilac, tabMouse.containsMouse ? B.WASH_HOVER : B.WASH) : Theme.fg(tabMouse.containsMouse ? 0.16 : B.GREY)
       border.width: 1
-      border.color: tab.on ? Util.alpha(view.linearInk.lilac, B.EDGE) : Util.alpha(Commons.Color.popups.text, B.GREY_LINE)
+      border.color: tab.on ? Util.alpha(view.linearInk.lilac, B.EDGE) : Theme.stroke(B.GREY_LINE)
       scale: tabMouse.pressed ? 0.96 : 1
       Behavior on color { ColorAnimation { duration: Style.duration(140) } }
       Behavior on scale { NumberAnimation { duration: Style.duration(120); easing.type: Easing.OutCubic } }
@@ -839,7 +841,7 @@ Item {
         anchors.centerIn: parent
         kind: "logo"
         size: Style.space(12)
-        tone: tab.on ? view.linearInk.lilac : Util.alpha(Commons.Color.popups.text, 0.5)
+        tone: tab.on ? view.linearInk.lilac : Theme.fg(0.5)
       }
       Rectangle {
         objectName: "linearDot"
@@ -847,7 +849,7 @@ Item {
         x: parent.width - width - Style.space(1); y: Style.space(1)
         width: Style.space(7); height: width; radius: width / 2
         color: view.signInk.notes
-        border { width: 1; color: Util.alpha(Commons.Color.popups.background, 0.9) }
+        border { width: 1; color: Util.alpha(Theme.ground, 0.9) }
       }
     }
     MouseArea {
@@ -922,7 +924,7 @@ Item {
     property bool big: false
     property bool copied: false
     z: shotMouse.containsMouse ? 20 : 0
-    readonly property real corner: Style.space(big ? 16 : 14)
+    readonly property real corner: Theme.radius(Style.space(big ? 16 : 14))
     readonly property string at: shot && shot.at ? Qt.formatTime(new Date(shot.at), "HH:mm") : ""
     readonly property string path: shot ? String(shot.path) : ""
     Accessible.role: Accessible.Button
@@ -930,7 +932,7 @@ Item {
     ClippingRectangle {
       anchors.fill: parent
       radius: sc.corner
-      color: Util.alpha(Commons.Color.popups.text, 0.06)
+      color: Theme.fg(0.06)
       Image {
         objectName: "shotImage"
         anchors.fill: parent
@@ -946,7 +948,7 @@ Item {
       radius: sc.corner
       color: "transparent"
       border.width: shotMouse.containsMouse ? 2 : 1
-      border.color: shotMouse.containsMouse ? Commons.Color.accent : Util.alpha(Commons.Color.popups.text, 0.12)
+      border.color: shotMouse.containsMouse ? Theme.accent : Theme.stroke(0.12)
     }
     MouseArea {
       id: shotMouse
@@ -979,10 +981,10 @@ Item {
     Rectangle {
       objectName: "clipTile"
       anchors.fill: parent
-      radius: Style.space(6)  // a row as the rows of PRs and tasks, not a pill
-      color: Util.alpha(Commons.Color.popups.text, clipMouse.containsMouse ? 0.12 : 0.06)
+      radius: Theme.radius(Style.space(6))  // a row as the rows of PRs and tasks, not a pill
+      color: Theme.fg(clipMouse.containsMouse ? 0.12 : 0.06)
       border.width: 1
-      border.color: Util.alpha(Commons.Color.popups.text, clipMouse.containsMouse ? 0.3 : 0.12)
+      border.color: Theme.stroke(clipMouse.containsMouse ? 0.3 : 0.12)
     }
     Plain {
       objectName: "clipText"
@@ -1008,7 +1010,7 @@ Item {
       visible: clipMouse.containsMouse
       elide: Text.ElideNone
       font.pixelSize: Style.font.body
-      color: cr.copied ? view.signInk.done : Commons.Color.accent
+      color: cr.copied ? view.signInk.done : Theme.accent
       text: cr.copied ? "\u{F012C}" : "\u{F018F}"
     }
     MouseArea {
@@ -1045,7 +1047,7 @@ Item {
       id: jotRing
       objectName: "jotRing"
       anchors.centerIn: parent
-      width: Style.space(22); height: width; radius: width / 2
+      width: Style.space(22); height: width; radius: Theme.radius(width / 2)
       color: "transparent"
       border.width: Style.space(2.5)
       border.color: Util.alpha(view.signInk.jot, tick.hovered ? 1 : 0.62)
@@ -1086,10 +1088,10 @@ Item {
       id: jotTile
       objectName: "jotTile"
       anchors.fill: parent
-      radius: Style.space(jotRow.big ? 16 : 14)
-      color: jotRow.big ? Util.alpha(Commons.Color.warning, 0.11) : Util.alpha(Commons.Color.popups.text, 0.07)
+      radius: Theme.radius(Style.space(jotRow.big ? 16 : 14))
+      color: jotRow.big ? Util.alpha(Theme.warning, 0.11) : Theme.fg(0.07)
       border.width: 1
-      border.color: jotRow.big ? Util.alpha(Commons.Color.warning, 0.36) : Util.alpha(Commons.Color.popups.text, 0.12)
+      border.color: jotRow.big ? Util.alpha(Theme.warning, 0.36) : Theme.stroke(0.12)
     }
     Plain {
       id: jotText
@@ -1161,7 +1163,7 @@ Item {
     property bool big: false
     property color ink: view.signInk.prs  // the color of the kind, for the big card
     property bool lit: false  // open: it looks as if the mouse were on it
-    property real round: Style.space(big ? 16 : 14)  // the radius of its ground
+    property real round: Theme.radius(Style.space(big ? 16 : 14))  // the radius of its ground
     property real heat: 0  // the big card's ground grows stronger (a conflict that just came, a merge)
     property string tipWords: ""  // what its bubble says (the overview's own bubble)
     property bool bare: false  // no card: a line of the list that only stands there (a quiet of 3 h or more)
@@ -1180,9 +1182,9 @@ Item {
       width: card.groundW
       height: card.groundH
       radius: card.round
-      color: card.big ? Util.alpha(card.ink, (card.on ? 0.16 : 0.11) + 0.17 * card.heat) : Util.alpha(Commons.Color.popups.text, card.on ? 0.12 : 0.07)
+      color: card.big ? Util.alpha(card.ink, (card.on ? 0.16 : 0.11) + 0.17 * card.heat) : Theme.fg(card.on ? 0.12 : 0.07)
       border.width: 1
-      border.color: card.big ? Util.alpha(card.ink, card.on ? 0.50 : 0.36) : Util.alpha(Commons.Color.popups.text, card.on ? 0.20 : 0.12)
+      border.color: card.big ? Util.alpha(card.ink, card.on ? 0.50 : 0.36) : Theme.stroke(card.on ? 0.20 : 0.12)
       Behavior on color { ColorAnimation { duration: Style.duration(140) } }
       Behavior on border.color { ColorAnimation { duration: Style.duration(140) } }
     }
@@ -1247,9 +1249,9 @@ Item {
     // The conflict has no word (1.80.1): its sign says it, and the bubble has "sukob s mainom".
     readonly property string word: mark === "merged" ? "spojeno" : author ? ""
       : mark === "comm" ? comments + " " + view.plural(comments, "komentar", "komentara", "komentara") : mark === "wait" && total > 1 ? done + " / " + total : ""
-    readonly property color signInk: mark === "merged" ? view.signInk.prs : red ? view.otok.ink(Commons.Color.urgent)
-      : mark === "conf" && !author ? view.otok.ink(Commons.Color.urgent) : mark === "comm" ? view.otok.ink(Commons.Color.warning)
-      : ring || mark === "ok" ? view.otok.ink(Commons.Color.accent) : view.soft
+    readonly property color signInk: mark === "merged" ? view.signInk.prs : red ? view.otok.ink(Theme.urgent)
+      : mark === "conf" && !author ? view.otok.ink(Theme.urgent) : mark === "comm" ? view.otok.ink(Theme.warning)
+      : ring || mark === "ok" ? view.otok.ink(Theme.accent) : view.soft
     // Karlo's round picture in place of his name (1.80.1); without a picture (none cached yet) his name stays.
     readonly property string face: ["karlo", "karlocicko"].indexOf(author.toLowerCase()) >= 0 ? view.karloAvatar : ""
     readonly property string stateText: {
@@ -1283,7 +1285,7 @@ Item {
     // The motion of the big card, only for the card the overview played it for (Overview: playFx).
     readonly property bool fxOn: big && view.fxUrl === String(modelData.url)
     objectName: big ? "prBig" : "prCard"
-    ink: big ? (red ? Commons.Color.urgent : fxOn && mark === "conf" ? Qt.tint(view.signInk.prs, Util.alpha(Commons.Color.urgent, view.fxHot)) : view.signInk.prs) : view.signInk.prs
+    ink: big ? (red ? Theme.urgent : fxOn && mark === "conf" ? Qt.tint(view.signInk.prs, Util.alpha(Theme.urgent, view.fxHot)) : view.signInk.prs) : view.signInk.prs
     heat: !big ? 0 : fxOn && mark === "conf" ? view.fxHot : mark === "merged" ? 0.88 : 0
     // A new big card comes in, the merged one goes (a second after it says so). Never when the overview has only just opened.
     ParallelAnimation {
@@ -1362,7 +1364,7 @@ Item {
       clip: true
       Rectangle {
         id: runner
-        width: Style.space(100); height: parent.height; radius: height / 2
+        width: Style.space(100); height: parent.height; radius: Theme.radius(height / 2)
         gradient: Gradient {
           orientation: Gradient.Horizontal
           GradientStop { position: 0; color: Util.alpha(pc.signInk, 0) }
@@ -1392,8 +1394,8 @@ Item {
       height: Style.space(16)
       x: pc.width - Style.space(12) - width
       y: Style.space(11) + (Style.space(19) * 1.3 - height) / 2
-      radius: Style.space(4)
-      color: Util.alpha(Commons.Color.popups.text, 0.07)
+      radius: Theme.radius(Style.space(4))
+      color: Theme.fg(0.07)
       Plain {
         id: tagLabel
         anchors { left: parent.left; right: parent.right; leftMargin: Style.space(4); rightMargin: Style.space(4); verticalCenter: parent.verticalCenter }
@@ -1467,7 +1469,7 @@ Item {
     cut: titleMeasure.truncated
     rowTip: true
     objectName: "prRow"
-    round: Style.space(6)
+    round: Theme.radius(Style.space(6))
     readonly property bool merged: mark === "merged"
     readonly property real numberX: Style.space(30)
     readonly property real titleX: numberX + view.numberRoom + Style.space(8)
@@ -1517,9 +1519,9 @@ Item {
       Rectangle {  // Karlo's name while his picture is not there (it is the author, not the repository)
         objectName: "prTagBox"
         visible: pr.author !== "" && pr.face === ""
-        width: Math.min(tagLabel.implicitWidth + Style.space(8), Style.space(96)); height: Style.space(14); radius: Style.space(4)
+        width: Math.min(tagLabel.implicitWidth + Style.space(8), Style.space(96)); height: Style.space(14); radius: Theme.radius(Style.space(4))
         anchors.verticalCenter: parent.verticalCenter
-        color: Util.alpha(Commons.Color.popups.text, 0.07)
+        color: Theme.fg(0.07)
         Plain {
           id: tagLabel
           anchors { left: parent.left; right: parent.right; leftMargin: Style.space(4); rightMargin: Style.space(4); verticalCenter: parent.verticalCenter }
@@ -1542,7 +1544,7 @@ Item {
         anchors.verticalCenter: parent.verticalCenter
         elide: Text.ElideNone
         font.pixelSize: Style.space(13)
-        color: pr.author ? view.soft : view.otok.ink(Commons.Color.urgent)
+        color: pr.author ? view.soft : view.otok.ink(Theme.urgent)
         text: "\u{F0026}"
       }
       Row {  // comments not settled, with their number (Damir's own)
@@ -1550,8 +1552,8 @@ Item {
         visible: pr.comments > 0 && !pr.author
         anchors.verticalCenter: parent.verticalCenter
         spacing: Style.space(3)
-        Plain { objectName: "prCommentSign"; elide: Text.ElideNone; font.pixelSize: Style.space(13); color: view.otok.ink(Commons.Color.warning); text: "\u{F0188}"; anchors.verticalCenter: parent.verticalCenter }
-        Plain { objectName: "prCommentCount"; font.pixelSize: Style.font.caption; font.bold: true; color: view.otok.ink(Commons.Color.warning); text: String(pr.comments); anchors.verticalCenter: parent.verticalCenter }
+        Plain { objectName: "prCommentSign"; elide: Text.ElideNone; font.pixelSize: Style.space(13); color: view.otok.ink(Theme.warning); text: "\u{F0188}"; anchors.verticalCenter: parent.verticalCenter }
+        Plain { objectName: "prCommentCount"; font.pixelSize: Style.font.caption; font.bold: true; color: view.otok.ink(Theme.warning); text: String(pr.comments); anchors.verticalCenter: parent.verticalCenter }
       }
       PrRing {  // Damir's own PR whose checks run
         objectName: "prRing"
@@ -1559,7 +1561,7 @@ Item {
         anchors.verticalCenter: parent.verticalCenter
         width: Style.space(13)
         line: Style.space(2)
-        tint: view.otok.ink(Commons.Color.accent)
+        tint: view.otok.ink(Theme.accent)
         done: pr.done
         total: pr.total
       }
@@ -1569,7 +1571,7 @@ Item {
         anchors.verticalCenter: parent.verticalCenter
         font.pixelSize: Style.font.caption
         font.bold: true
-        color: view.otok.ink(Commons.Color.accent)
+        color: view.otok.ink(Theme.accent)
         text: pr.done + " / " + pr.total
       }
       Plain {  // the checks: failed (red while it was not looked at), run (Karlo's), passed
@@ -1578,7 +1580,7 @@ Item {
         anchors.verticalCenter: parent.verticalCenter
         elide: Text.ElideNone
         font.pixelSize: Style.space(13)
-        color: pr.kind === "prfail" ? (pr.red ? view.otok.ink(Commons.Color.urgent) : view.soft) : pr.kind === "prdone" ? view.otok.ink(Commons.Color.accent) : view.soft
+        color: pr.kind === "prfail" ? (pr.red ? view.otok.ink(Theme.urgent) : view.soft) : pr.kind === "prdone" ? view.otok.ink(Theme.accent) : view.soft
         text: pr.kind === "prfail" ? "\u{F015A}" : pr.kind === "prwait" ? "\u{F0150}" : "\u{F05E1}"
       }
       Plain {  // merged
@@ -1627,9 +1629,9 @@ Item {
     Rectangle {
       objectName: "linearEdge"
       visible: ps.edge
-      width: Style.space(signMouse.containsMouse || ps.opened ? 5 : 3); height: parent.height; radius: Style.space(2)
+      width: Style.space(signMouse.containsMouse || ps.opened ? 5 : 3); height: parent.height; radius: Theme.radius(Style.space(2))
       // urgent red, high orange, medium yellow, low grey; none: a faint line, so there is still something to click
-      color: ps.level === 1 ? Commons.Color.urgent : ps.level === 2 ? view.linearInk.high : ps.level === 3 ? view.linearInk.medium : Util.alpha(Commons.Color.popups.text, ps.level === 4 ? 0.45 : 0.16)
+      color: ps.level === 1 ? Theme.urgent : ps.level === 2 ? view.linearInk.high : ps.level === 3 ? view.linearInk.medium : Theme.fg(ps.level === 4 ? 0.45 : 0.16)
       opacity: ps.pending ? ps.pulse : 1
     }
     LinearSign {
@@ -1670,9 +1672,9 @@ Item {
       readonly property real cell: Math.min(Style.space(26), host.height - Style.space(4))
       width: row.width + Style.space(6); height: cell + Style.space(2)
       onWidthChanged: if (ps.opened) ps.place()  // the choices come after it opens
-      radius: height / 2
-      color: Qt.rgba(Commons.Color.popups.background.r, Commons.Color.popups.background.g, Commons.Color.popups.background.b, 1)
-      border { width: 1; color: Commons.Color.popups.border }
+      radius: Theme.radius(height / 2)
+      color: Theme.solid
+      border { width: 1; color: Theme.rim }
       HoverHandler { id: stripHover }
       MouseArea { anchors.fill: parent }  // the room between the choices is not the task under it
       Row {
@@ -1692,10 +1694,10 @@ Item {
             Component.onDestruction: view.tipOff(ch)
             Rectangle {
               anchors.fill: parent
-              radius: width / 2
-              color: Util.alpha(Commons.Color.popups.text, chMouse.containsMouse ? 0.16 : ch.current ? 0.10 : 0)
+              radius: Theme.radius(width / 2)
+              color: Theme.fg(chMouse.containsMouse ? 0.16 : ch.current ? 0.10 : 0)
               border.width: ch.current ? 1 : 0
-              border.color: Util.alpha(Commons.Color.popups.text, 0.55)
+              border.color: Theme.stroke(0.55)
             }
             LinearSign {
               anchors.centerIn: parent
@@ -1725,8 +1727,8 @@ Item {
     property alias mouseArea: ubMouse
     readonly property bool hovered: ubMouse.containsMouse
     objectName: "linearUndo"
-    width: size; height: size; radius: size / 2
-    color: ubMouse.containsMouse ? Util.alpha(Commons.Color.popups.text, 0.28) : Util.alpha(Commons.Color.popups.text, 0.14)
+    width: size; height: size; radius: Theme.radius(size / 2)
+    color: ubMouse.containsMouse ? Theme.fg(0.28) : Theme.fg(0.14)
     Accessible.role: Accessible.Button
     Accessible.name: "Vrati"
     Accessible.onPressAction: view.otok.linearUndo(ub.task, ub.field)
@@ -1757,7 +1759,7 @@ Item {
     readonly property var prNow: pr ? view.prByUrl(pr.url) : null
     readonly property string prMark: !pr ? "" : pr.kind === "merged" ? "merged" : prNow && prNow.conflict === true ? "conf" : "open"
     readonly property string prSign: ({ merged: "\u{F062D}", conf: "\u{F0026}", open: "\u{F04C2}" })[prMark] || ""
-    readonly property color prInk: prMark === "conf" ? view.otok.ink(Commons.Color.urgent) : view.signInk.prs
+    readonly property color prInk: prMark === "conf" ? view.otok.ink(Theme.urgent) : view.signInk.prs
     readonly property string prioWord: ["Bez važnosti", "Hitno", "Visoka važnost", "Srednja važnost", "Niska važnost"][prio]
     readonly property string prWord: ({ merged: "PR spojen", conf: "PR ima sukob", open: "PR otvoren" })[prMark] || ""
     readonly property string branch: String(modelData.branchName || "").trim()
@@ -1937,10 +1939,10 @@ Item {
       visible: lc.detail && descFlick.contentHeight > descFlick.height + 1
       opacity: lc.textPart
       x: lc.width - Style.space(8)
-      width: Style.space(3); radius: width / 2
+      width: Style.space(3); radius: Theme.radius(width / 2)
       height: Math.max(Style.space(8), descFlick.height * descFlick.height / Math.max(1, descFlick.contentHeight))
       y: descFlick.y + (descFlick.height - height) * descFlick.contentY / Math.max(1, descFlick.contentHeight - descFlick.height)
-      color: Util.alpha(Commons.Color.popups.text, 0.4)
+      color: Theme.fg(0.4)
     }
     Row {  // the pictures of the description: three, then "+N"
       objectName: "linearPics"
@@ -1957,10 +1959,10 @@ Item {
           required property int index
           objectName: "linearPic"
           width: Style.space(54); height: Style.space(30)
-          radius: Style.space(6)
-          color: Util.alpha(Commons.Color.popups.text, 0.08)
+          radius: Theme.radius(Style.space(6))
+          color: Theme.fg(0.08)
           border.width: thumbMouse.containsMouse ? 2 : 1
-          border.color: thumbMouse.containsMouse ? view.linearInk.card : Util.alpha(Commons.Color.popups.text, 0.18)
+          border.color: thumbMouse.containsMouse ? view.linearInk.card : Theme.stroke(0.18)
           Image { anchors.fill: parent; source: "file://" + thumb.modelData; fillMode: Image.PreserveAspectCrop; asynchronous: true; sourceSize.width: Style.space(108) }
           MouseArea { id: thumbMouse; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: lc.picAt = thumb.index }
         }
@@ -1968,9 +1970,9 @@ Item {
       Rectangle {
         objectName: "linearPicsMore"
         visible: lc.pics.length > 3
-        width: Style.space(30); height: Style.space(30); radius: Style.space(6)
-        color: Util.alpha(Commons.Color.popups.text, moreMouse.containsMouse ? 0.14 : 0.08)
-        border.width: 1; border.color: Util.alpha(Commons.Color.popups.text, 0.14)
+        width: Style.space(30); height: Style.space(30); radius: Theme.radius(Style.space(6))
+        color: Theme.fg(moreMouse.containsMouse ? 0.14 : 0.08)
+        border.width: 1; border.color: Theme.stroke(0.14)
         Plain { anchors.centerIn: parent; text: "+" + (lc.pics.length - 3); font.pixelSize: Style.font.caption; font.bold: true; color: view.soft; elide: Text.ElideNone }
         MouseArea { id: moreMouse; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: lc.picAt = 3 }
       }
@@ -2017,9 +2019,9 @@ Item {
       visible: lc.detail && lc.picAt >= 0 && lc.picAt < lc.pics.length
       anchors.fill: parent
       radius: lc.round
-      color: Qt.darker(Commons.Color.popups.background, 1.4)
+      color: Qt.darker(Theme.ground, 1.4)
       border.width: 1
-      border.color: Util.alpha(Commons.Color.popups.text, 0.12)
+      border.color: Theme.stroke(0.12)
       MouseArea { anchors.fill: parent; hoverEnabled: true }  // nothing under it takes a click
       Image {
         objectName: "linearPicImage"
@@ -2044,7 +2046,7 @@ Item {
     property real size: Style.space(B.SIZE)
     property var task: null
     readonly property bool containsMouse: lbMouse.containsMouse
-    width: size; height: size; radius: size / 2
+    width: size; height: size; radius: Theme.radius(size / 2)
     color: lbMouse.containsMouse ? view.linearInk.card : view.linearInk.lilac
     scale: lbMouse.pressed ? 0.94 : 1
     Behavior on color { ColorAnimation { duration: Style.duration(140) } }
@@ -2150,10 +2152,10 @@ Item {
         Rectangle {
           objectName: "boardGround"
           anchors.fill: parent
-          radius: Style.space(14)
-          color: Util.alpha(Commons.Color.popups.text, boardCol.lit ? 0.07 : 0.035)
-          border.width: boardCol.lit ? 1.5 : 0
-          border.color: Util.alpha(boardCol.modelData.color || Commons.Color.popups.text, 0.85)
+          radius: Theme.radius(Style.space(14))
+          color: Theme.fg(boardCol.lit ? 0.07 : 0.035)
+          border.width: boardCol.lit ? 1.5 : Theme.hem
+          border.color: boardCol.lit || !Theme.flat ? Util.alpha(boardCol.modelData.color || Commons.Color.popups.text, 0.85) : Theme.hemColor
           Behavior on color { ColorAnimation { duration: Style.duration(120) } }
         }
         Item {  // the head: the state's sign in Linear's color and how many are in it; the name is in the bubble
@@ -2211,17 +2213,17 @@ Item {
       x: boardRoot.handX; y: boardRoot.handY
       width: boardRoot.handW; height: view.boardCardH
       rotation: Style.reduceMotion ? 0 : -2.5
-      Rectangle { x: Style.space(3); y: Style.space(6); width: parent.width; height: parent.height; radius: Style.space(12); color: Qt.rgba(0, 0, 0, 0.45) }
+      Rectangle { x: Style.space(3); y: Style.space(6); width: parent.width; height: parent.height; radius: Theme.radius(Style.space(12)); color: Qt.rgba(0, 0, 0, 0.45) }
       Rectangle {
         anchors.fill: parent
-        radius: Style.space(12)
-        color: Qt.rgba(Commons.Color.popups.background.r, Commons.Color.popups.background.g, Commons.Color.popups.background.b, 1)
+        radius: Theme.radius(Style.space(12))
+        color: Theme.solid
         Rectangle {
           anchors.fill: parent
           radius: parent.radius
-          color: Util.alpha(Commons.Color.popups.text, 0.14)
+          color: Theme.fg(0.14)
           border.width: 1
-          border.color: Util.alpha(Commons.Color.popups.text, 0.28)
+          border.color: Theme.stroke(0.28)
         }
       }
       LinearSign { x: Style.space(10); y: Style.space(9); kind: "prio"; level: boardRoot.hand ? Number(view.linearLiveOf(boardRoot.hand).priority) || 0 : 0; size: Style.space(13) }
@@ -2242,7 +2244,7 @@ Item {
     property int column: -1
     readonly property bool inHand: !!board && !!board.hand && board.hand.id === ident
     objectName: "boardCard"
-    round: Style.space(12)
+    round: Theme.radius(Style.space(12))
     bare: inHand
     cut: titleMeasure.truncated
     property real pulse: 1
@@ -2263,12 +2265,12 @@ Item {
       visible: bc.inHand
       anchors.fill: parent
       ShapePath {
-        fillColor: Util.alpha(Commons.Color.popups.text, 0.03)
-        strokeColor: Util.alpha(Commons.Color.popups.text, 0.35)
+        fillColor: Theme.fg(0.03)
+        strokeColor: Theme.stroke(0.35)
         strokeWidth: 1.5
         strokeStyle: ShapePath.DashLine
         dashPattern: [3, 2.5]
-        PathRectangle { x: 1; y: 1; width: hole.width - 2; height: hole.height - 2; radius: Style.space(12) }
+        PathRectangle { x: 1; y: 1; width: hole.width - 2; height: hole.height - 2; radius: Theme.radius(Style.space(12)) }
       }
     }
     Item {
@@ -2342,7 +2344,7 @@ Item {
     id: tr
     cut: titleMeasure.truncated
     objectName: "linearRow"
-    round: Style.space(6)
+    round: Theme.radius(Style.space(6))
     readonly property real button: Style.space(17)
     readonly property real identX: Style.space(46)
     readonly property real titleX: identX + view.identRoom + Style.space(8)
@@ -2424,7 +2426,7 @@ Item {
     property string source: ""
     property string glyph: ""
     property string corner: ""
-    property real radius: Style.space(5)
+    property real radius: Theme.radius(Style.space(5))
     property real cornerSize: Style.space(9)
     property real glyphSize: Style.space(13)
     objectName: "entryIcon"
@@ -2435,7 +2437,7 @@ Item {
       anchors.fill: parent
       visible: !pic.pictured
       radius: pic.radius
-      color: Util.alpha(Commons.Color.popups.text, 0.10)
+      color: Theme.fg(0.10)
     }
     ClippingRectangle {
       objectName: "entryIconClip"
@@ -2474,8 +2476,8 @@ Item {
     height: Style.space(21)
     Rectangle {
       anchors { fill: parent; leftMargin: -Style.space(6); rightMargin: -Style.space(6) }
-      radius: Style.space(9)
-      color: Util.alpha(Commons.Color.popups.text, 0.07)
+      radius: Theme.radius(Style.space(9))
+      color: Theme.fg(0.07)
       opacity: step.hovered ? 1 : 0
       Behavior on opacity { NumberAnimation { duration: Style.duration(160); easing.type: Easing.OutCubic } }
     }
@@ -2564,7 +2566,7 @@ Item {
     bare: !counted
     visible: shown
     hitHeight: tall ? -1 : headH
-    ink: kind === "agent" ? Commons.Color.accent : kind === "job" ? view.signInk.done : view.signInk.notes
+    ink: kind === "agent" ? Theme.accent : kind === "job" ? view.signInk.done : view.signInk.notes
     lit: open || cross.hovered || dayTaskChip.hovered  // the card stays lit while the mouse is on its cross or task badge
     z: cross.hovered ? 20 : 0  // the bubble of the cross over the card under it
     tipWords: counted ? (cut ? words + (tipText ? "\n" : "") : "") + tipText : ""
@@ -2601,7 +2603,7 @@ Item {
       y: dc.tall ? Style.space(11) : (dc.headH - height) / 2
       width: dc.tall ? Style.space(36) : Style.space(22)
       height: width
-      radius: dc.tall ? Style.space(8) : Style.space(5)
+      radius: Theme.radius(dc.tall ? Style.space(8) : Style.space(5))
       cornerSize: dc.tall ? Style.space(16) : Style.space(10)
       glyphSize: dc.tall ? Style.space(20) : Style.space(13)
       source: dc.picture; glyph: dc.glyph; corner: dc.corner
@@ -2666,7 +2668,7 @@ Item {
         visible: dc.kind === "agent"
         anchors.fill: parent
         kind: "start"
-        tint: dc.long ? Commons.Color.warning : view.otok.ink(Commons.Color.accent)
+        tint: dc.long ? Theme.warning : view.otok.ink(Theme.accent)
         live: view.live
       }
     }
@@ -2677,7 +2679,7 @@ Item {
       elide: Text.ElideNone
       font.pixelSize: dc.tall ? Style.font.body : Style.font.caption
       font.bold: dc.kind === "agent"
-      color: dc.kind === "agent" ? view.otok.ink(Commons.Color.accent) : view.soft
+      color: dc.kind === "agent" ? view.otok.ink(Theme.accent) : view.soft
       text: dc.timeText
       x: sign.x + sign.width + Style.space(dc.tall ? 7 : 6)
       y: dc.tall ? dc.height - Style.space(12) - implicitHeight : titleText.y + titleText.height
@@ -2716,8 +2718,8 @@ Item {
       visible: dc.many
       width: Math.max(Style.space(20), countLabel.implicitWidth + Style.space(10))
       height: Style.space(16)
-      radius: height / 2
-      color: Util.alpha(Commons.Color.popups.text, 0.1)
+      radius: Theme.radius(height / 2)
+      color: Theme.fg(0.1)
       x: dc.tall ? dc.width - Style.space(12) - width : dc.wide ? (dayTaskChip.visible ? dayTaskChip.x : sign.x) - Style.space(8) - width : dc.width - Style.space(11) - width
       y: dc.tall ? Style.space(11) + (Style.space(36) - height) / 2 : (dc.headH - height) / 2
       Plain { id: countLabel; anchors.centerIn: parent; font.pixelSize: Style.font.caption; color: view.soft; text: dc.steps.length }
@@ -2774,8 +2776,8 @@ Item {
     Item {
       visible: dc.kind === "pause"
       width: parent.width; height: dc.baseHeight
-      Rectangle { x: 0; width: Math.max(0, pauseText.x - Style.space(8)); height: 1; anchors.verticalCenter: parent.verticalCenter; color: Util.alpha(Commons.Color.popups.text, 0.12) }
-      Rectangle { x: pauseText.x + pauseText.width + Style.space(8); width: Math.max(0, parent.width - x); height: 1; anchors.verticalCenter: parent.verticalCenter; color: Util.alpha(Commons.Color.popups.text, 0.12) }
+      Rectangle { x: 0; width: Math.max(0, pauseText.x - Style.space(8)); height: 1; anchors.verticalCenter: parent.verticalCenter; color: Theme.fg(0.12) }
+      Rectangle { x: pauseText.x + pauseText.width + Style.space(8); width: Math.max(0, parent.width - x); height: 1; anchors.verticalCenter: parent.verticalCenter; color: Theme.fg(0.12) }
       Plain { id: pauseText; objectName: "pauseText"; anchors.verticalCenter: parent.verticalCenter; x: (parent.width - implicitWidth) / 2; elide: Text.ElideNone; font.pixelSize: Style.font.caption; color: view.soft; text: dc.item.text ? "\u{F0594} " + dc.item.text : "" }
     }
     Plain {
@@ -2911,15 +2913,15 @@ Item {
       parent: list
       visible: list.most > 0
       x: list.width - width - Style.space(1)
-      width: Style.space(2); radius: width / 2
+      width: Style.space(2); radius: Theme.radius(width / 2)
       height: list.height
-      color: Util.alpha(Commons.Color.popups.text, 0.08)
+      color: Theme.fg(0.08)
       Rectangle {
         objectName: "listThumb"
-        width: parent.width; radius: width / 2
+        width: parent.width; radius: Theme.radius(width / 2)
         height: Math.max(Style.space(12), parent.height * list.height / Math.max(1, list.contentHeight))
         y: list.most > 0 ? (parent.height - height) * list.contentY / list.most : 0
-        color: Util.alpha(Commons.Color.popups.text, 0.35)
+        color: Theme.fg(0.35)
       }
     }
     layer.enabled: list.more && list.fades && (!list.fadeOnCut || list.cutBottom)  // the bottom fades while there is more
@@ -2974,16 +2976,16 @@ Item {
         anchors { right: parent.right; verticalCenter: parent.verticalCenter }
         height: Style.space(18)
         width: lockedRow.implicitWidth + Style.space(10)
-        radius: height / 2
-        color: Util.alpha(Commons.Color.urgent, 0.18)
+        radius: Theme.radius(height / 2)
+        color: Util.alpha(Theme.urgent, 0.18)
         border.width: 1
-        border.color: Util.alpha(Commons.Color.urgent, 0.45)
+        border.color: Util.alpha(Theme.urgent, 0.45)
         Row {
           id: lockedRow
           anchors.centerIn: parent
           spacing: Style.space(4)
-          Small { anchors.verticalCenter: parent.verticalCenter; elide: Text.ElideNone; text: "\u{F033E}"; color: view.otok.ink(Commons.Color.urgent) }
-          Small { objectName: "limitLockedPct"; anchors.verticalCenter: parent.verticalCenter; font.bold: true; elide: Text.ElideNone; text: view.otok.percent(limit.shown); color: view.otok.ink(Commons.Color.urgent) }
+          Small { anchors.verticalCenter: parent.verticalCenter; elide: Text.ElideNone; text: "\u{F033E}"; color: view.otok.ink(Theme.urgent) }
+          Small { objectName: "limitLockedPct"; anchors.verticalCenter: parent.verticalCenter; font.bold: true; elide: Text.ElideNone; text: view.otok.percent(limit.shown); color: view.otok.ink(Theme.urgent) }
         }
       }
       // When it runs out, before the percent: the triangle says it, the time or the day when (F, 1.66.0).
@@ -2995,7 +2997,7 @@ Item {
         font.bold: true
         elide: Text.ElideNone
         text: limit.runs ? "\u25B2 " + modelData.forecast.text : ""
-        color: view.otok.ink(Commons.Color.urgent)
+        color: view.otok.ink(Theme.urgent)
       }
       Small {
         id: pctText
@@ -3020,22 +3022,22 @@ Item {
       id: track
       width: parent.width
       height: Style.space(5)
-      radius: height / 2
-      color: Util.alpha(Commons.Color.popups.text, 0.12)
+      radius: Theme.radius(height / 2)
+      color: Theme.fg(0.12)
       Rectangle {
         id: fillBar
         objectName: "limitFill"
         height: parent.height
         radius: parent.radius
         width: limit.shown > 0 ? Math.max(height, parent.width * limit.shown / 100) : 0
-        color: limit.muted ? Util.alpha(Commons.Color.popups.text, 0.28) : limit.tone
+        color: limit.muted ? Theme.fg(0.28) : limit.tone
         Behavior on width { enabled: !Style.reduceMotion; NumberAnimation { duration: 260; easing.type: Easing.OutCubic } }
       }
       // A soft glow under the bar while it beats.
       Rectangle {
         visible: beat.value > 0
         x: -Style.space(2); y: -Style.space(2)
-        width: Math.max(parent.height, parent.width * limit.shown / 100) + Style.space(4); height: parent.height + Style.space(4); radius: height / 2
+        width: Math.max(parent.height, parent.width * limit.shown / 100) + Style.space(4); height: parent.height + Style.space(4); radius: Theme.radius(height / 2)
         color: "transparent"
         border { width: Style.space(2); color: Util.alpha(limit.tone, 0.45 * beat.value) }
       }
@@ -3070,7 +3072,7 @@ Item {
           HoverHandler { onHoveredChanged: view.askHot(ask.rid, hovered) }
           Component.onDestruction: view.askHot(ask.rid, false)
           // Under the cards its right edge and the gap are those of a card.
-          Tile { objectName: "askTile"; radius: Style.space(view.bandH ? 16 : 18); x: Style.space(10); width: parent.width - x - Style.space(view.bandH ? 5 : 10); height: parent.height; color: Util.alpha(view.otok.waitColor, 0.12) }
+          Tile { objectName: "askTile"; radius: Theme.radius(Style.space(view.bandH ? 16 : 18)); x: Style.space(10); width: parent.width - x - Style.space(view.bandH ? 5 : 10); height: parent.height; color: Util.alpha(view.otok.waitColor, 0.12) }
           IslandRow { id: asking; x: Style.space(9); width: parent.width - 2 * x; otok: view.otok; live: view.live; kind: ask.modelData.kind; older: ask.modelData.group === true; jobs: (view.fresh[ask.modelData.id] || ask.modelData).jobs; big: true; overview: true }
         }
         Item { width: 1; height: Style.space(8) }
@@ -3195,7 +3197,7 @@ Item {
             font.family: Style.font.family
             font.pixelSize: Style.font.bodySmall
             color: Commons.Color.popups.text
-            selectionColor: Util.alpha(Commons.Color.accent, 0.4)
+            selectionColor: Util.alpha(Theme.accent, 0.4)
             clip: true
             maximumLength: 100
             readonly property bool mine: view.otok.typingKey === "search"
@@ -3456,7 +3458,7 @@ Item {
             font.family: Style.font.family
             font.pixelSize: Style.font.bodySmall
             color: Commons.Color.popups.text
-            selectionColor: Util.alpha(Commons.Color.accent, 0.4)
+            selectionColor: Util.alpha(Theme.accent, 0.4)
             clip: true
             maximumLength: 500
             readonly property bool mine: view.otok.typingKey === "jot"
@@ -3503,7 +3505,7 @@ Item {
             font.family: Style.font.family
             font.pixelSize: Style.font.bodySmall
             color: Commons.Color.popups.text
-            selectionColor: Util.alpha(Commons.Color.accent, 0.4)
+            selectionColor: Util.alpha(Theme.accent, 0.4)
             clip: true
             maximumLength: 6
             readonly property bool mine: view.otok.typingKey === "timer"
@@ -3608,9 +3610,9 @@ Item {
           objectName: "timerCard"
           visible: view.jotView === "timer" && view.otok.timerOn === true
           anchors.fill: parent
-          radius: Style.space(16)
-          color: Util.alpha(Commons.Color.accent, 0.1)
-          border { width: 1; color: Util.alpha(Commons.Color.accent, 0.4) }
+          radius: Theme.radius(Style.space(16))
+          color: Util.alpha(Theme.accent, 0.1)
+          border { width: 1; color: Util.alpha(Theme.accent, 0.4) }
           Gauge {
             id: timerRing
             objectName: "timerRing"
@@ -3618,7 +3620,7 @@ Item {
             anchors.verticalCenter: parent.verticalCenter
             width: Style.space(84); height: width  // 16 from the edge, as the close button on the right
             line: Style.space(7)
-            tint: Commons.Color.accent
+            tint: Theme.accent
             pct: view.otok.timerTotal > 0 ? 100 * view.timerLeftMs / view.otok.timerTotal : 0
           }
           Plain {
@@ -3679,7 +3681,7 @@ Item {
     }
   }
   // Between the two sides.
-  Hair { x: people.width; y: view.bandH + Style.space(view.bandH ? 12 : 18); width: 1; height: view.height - foot.height - Style.space(6) - y }
+  Hair { id: midRule; x: people.width; y: view.bandH + Style.space(view.bandH ? 12 : 18); width: 1; height: view.height - foot.height - Style.space(6) - y }
 
   // Both sides are as wide, and a question that needs more widens both.
   property real leftWidth: leftMin
@@ -3838,6 +3840,35 @@ Item {
     settleLater()
     trimLater()  // what came while typing: the gaps follow now
   }
+  // 1.103.0: the settings in place of the content; the foot stays.
+  readonly property bool settingsOn: otok.settingsOpen === true
+  // What lies open over the content goes when the settings come.
+  onSettingsOnChanged: {
+    if (!settingsOn) return
+    listPick = jotPick = false
+    jotHot = null
+    tipOff(null)
+    if (searchOpen) searchOpen = false
+    query = ""
+    if (detailOn && otok.linearDetailClose) otok.linearDetailClose()
+  }
+  // A field of the content that has the keys (Ctrl+, pressed in it) passes what it does not take up to here.
+  Keys.onPressed: function(e) { if (otok.settingsKey && otok.settingsKey(e)) e.accepted = true }
+  Binding { target: strip; property: "opacity"; value: 0; when: view.settingsOn }
+  Binding { target: strip; property: "enabled"; value: false; when: view.settingsOn }
+  Binding { target: people; property: "opacity"; value: 0; when: view.settingsOn }
+  Binding { target: people; property: "enabled"; value: false; when: view.settingsOn }
+  Binding { target: facts; property: "opacity"; value: 0; when: view.settingsOn }
+  Binding { target: facts; property: "enabled"; value: false; when: view.settingsOn }
+  Binding { target: midRule; property: "opacity"; value: 0; when: view.settingsOn }
+  Loader {
+    active: view.settingsOn
+    width: view.width
+    height: view.height - foot.height
+    z: 10
+    sourceComponent: Settings { otok: view.otok; pad: view.pad }
+  }
+
   Component.onCompleted: {
     if (wantDetail !== "") shownDetail = wantDetail  // made with the details already open: they are simply there
     takePrSnap()
@@ -3993,9 +4024,9 @@ Item {
           glyph: "\u200B"  // round chip; custom Shape avoids font-glyph fallback
           tip: view.otok.limitsUsed ? "Prikaz: potrošeno" : "Prikaz: ostalo"
           tipRight: true
-          tint: Commons.Color.accent
+          tint: Theme.accent
           glow: view.otok.limitsUsed ? 0.25 : 0
-          border.color: view.otok.limitsUsed ? Util.alpha(Commons.Color.accent, 0.45) : Util.alpha(Commons.Color.popups.text, 0.16)
+          border.color: view.otok.limitsUsed ? Util.alpha(Theme.accent, 0.45) : Theme.stroke(0.16)
           onClicked: view.otok.toggleLimitsMode()
           Shape {
             id: swapIcon
@@ -4005,7 +4036,7 @@ Item {
             preferredRendererType: Shape.CurveRenderer
             rotation: view.otok.limitsUsed ? 180 : 0
             Behavior on rotation { enabled: !Style.reduceMotion; NumberAnimation { duration: Style.duration(200); easing.type: Easing.OutCubic } }
-            readonly property color stroke: view.otok.limitsUsed ? view.otok.ink(Commons.Color.accent) : Commons.Color.popups.text
+            readonly property color stroke: view.otok.limitsUsed ? view.otok.ink(Theme.accent) : Commons.Color.popups.text
             ShapePath {
               strokeColor: swapIcon.stroke; strokeWidth: Style.space(1.4); fillColor: "transparent"
               capStyle: ShapePath.RoundCap; joinStyle: ShapePath.RoundJoin
@@ -4131,8 +4162,8 @@ Item {
           height: moreLabel.implicitHeight + Style.space(8)
           Rectangle {
             anchors { fill: parent; leftMargin: -Style.space(6); rightMargin: -Style.space(6) }
-            radius: Style.space(9)
-            color: Util.alpha(Commons.Color.popups.text, 0.07)
+            radius: Theme.radius(Style.space(9))
+            color: Theme.fg(0.07)
             opacity: moreMouse.containsMouse ? 1 : 0
             Behavior on opacity { NumberAnimation { duration: Style.duration(160); easing.type: Easing.OutCubic } }
           }
@@ -4326,8 +4357,8 @@ Item {
           Rectangle {  // a plus on the logo: a new session
             visible: parent.meta.plus && parent.pictured
             anchors { right: parent.right; bottom: parent.bottom; rightMargin: -Style.space(1) }
-            width: Style.space(12); height: width; radius: width / 2
-            color: Commons.Color.accent
+            width: Style.space(12); height: width; radius: Theme.radius(width / 2)
+            color: Theme.accent
             Plain { anchors.centerIn: parent; elide: Text.ElideNone; font.pixelSize: Style.font.caption; font.bold: true; color: view.otok.filledInk; text: "+" }
           }
         }
@@ -4343,11 +4374,19 @@ Item {
         onClicked: view.otok.settleAll()
       }
       Chip {
+        objectName: "gear"
+        visible: !!view.otok.toggleSettings
+        glyph: "\u{F0493}"
+        tip: "Postavke"
+        hue: view.settingsOn ? String(Theme.accent) : ""
+        onClicked: view.otok.toggleSettings()
+      }
+      Chip {
         id: hush
         objectName: "hush"
         glyph: "\u{F0594}"  // a moon, lit while it is on
         tip: view.otok.hushed ? "Isključi Ne ometaj" : "Ne ometaj"
-        tint: Commons.Color.accent
+        tint: Theme.accent
         glow: view.otok.hushed ? 0.3 : 0
         onClicked: view.otok.toggleQuiet()
       }

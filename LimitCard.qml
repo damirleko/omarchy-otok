@@ -1,6 +1,7 @@
 import QtQuick
 import qs.Commons
 import qs.Commons as Commons
+import "theme"
 import "Limits.js" as L
 
 // A limit widget of the overview (1.73.0). The big card is the active Claude account: its name, then a row for the 5h and one
@@ -93,10 +94,10 @@ Rectangle {
   }
 
   height: wide ? tall : Style.space(50)
-  radius: Style.space(wide ? 16 : 14)
-  color: alarm ? Util.alpha(Commons.Color.urgent, 0.11) : muted ? Util.alpha(Commons.Color.popups.text, 0.04) : big ? Util.alpha(Commons.Color.accent, 0.11) : Util.alpha(Commons.Color.popups.text, 0.07)
+  radius: Theme.radius(Style.space(wide ? 16 : 14))
+  color: alarm ? Util.alpha(Theme.urgent, 0.11) : muted ? Theme.fg(0.04) : big ? Util.alpha(Theme.accent, 0.11) : Theme.fg(0.07)
   border.width: 1
-  border.color: alarm ? Util.alpha(Commons.Color.urgent, 0.36) : muted ? Util.alpha(Commons.Color.popups.text, 0.1) : big ? Util.alpha(Commons.Color.accent, 0.36) : Util.alpha(Commons.Color.popups.text, 0.12)
+  border.color: alarm ? Util.alpha(Theme.urgent, 0.36) : muted ? Theme.stroke(0.1) : big ? Util.alpha(Theme.accent, 0.36) : Theme.stroke(0.12)
   z: aim.hovered ? 20 : 0  // its bubble over the cards under it
   HoverHandler { id: aim }
   Tip {
@@ -129,7 +130,7 @@ Rectangle {
       id: dot
       anchors { left: parent.left; verticalCenter: nameText.verticalCenter }
       width: Style.space(7); height: width; radius: width / 2
-      color: card.muted ? card.otok.dim(0.55) : Commons.Color.accent
+      color: card.muted ? card.otok.dim(0.55) : Theme.accent
     }
     AccountMark {
       id: bigMark
@@ -224,7 +225,7 @@ Rectangle {
     readonly property bool locked: rest === 0 && !stale
     readonly property bool runs: !muted && card.otok.runsOut(limit)
     readonly property bool low: rest <= 20 && !muted
-    readonly property color tone: muted ? Util.alpha(Commons.Color.popups.text, 0.28) : card.otok.limitTint(rest)
+    readonly property color tone: muted ? Theme.fg(0.28) : card.otok.limitTint(rest)
     readonly property string pctText: card.otok.percent(shown)
     // How much of the period has passed (what is left of it while the bars show what is left), or -1: no tick.
     readonly property real mark: {
@@ -370,7 +371,7 @@ Rectangle {
       visible: meter.locked
       elide: Text.ElideNone
       font.pixelSize: meter.major ? Style.space(32) : meter.fullSize  // the glyph fills its size, a digit does not
-      color: card.otok.ink(Commons.Color.urgent)
+      color: card.otok.ink(Theme.urgent)
       text: "\u{F033E}"
     }
     Plain {
@@ -394,7 +395,7 @@ Rectangle {
       elide: Text.ElideNone
       font.pixelSize: Style.font.bodySmall
       font.bold: meter.runs
-      color: meter.runs ? card.otok.ink(Commons.Color.urgent) : card.otok.dim(0.65)
+      color: meter.runs ? card.otok.ink(Theme.urgent) : card.otok.dim(0.65)
       text: meter.runs ? String((meter.limit.forecast || ({})).text || "") : meter.muted || card.when(meter.limit) === "" ? "" : "\u{F0150} " + card.when(meter.limit)
     }
     Plain {
@@ -406,7 +407,7 @@ Rectangle {
       elide: Text.ElideNone
       font.pixelSize: Style.font.caption
       font.bold: true
-      color: card.otok.ink(Commons.Color.urgent)
+      color: card.otok.ink(Theme.urgent)
       text: "\u25B2"
     }
     Rectangle {
@@ -414,8 +415,8 @@ Rectangle {
       visible: !meter.bare
       anchors { left: parent.left; right: parent.right; bottom: parent.bottom }
       height: Style.space(meter.major ? 10 : 5)
-      radius: height / 2
-      color: Util.alpha(Commons.Color.popups.text, 0.12)
+      radius: Theme.radius(height / 2)
+      color: Theme.fg(0.12)
       // The bar lights up shortly while its number turns: a few faint rings around what is filled, no blur.
       Item {
         objectName: "meterGlow"
@@ -430,7 +431,7 @@ Rectangle {
             required property real modelData
             anchors.fill: parent
             anchors.margins: -Style.space(index + 1)
-            radius: height / 2
+            radius: Theme.radius(height / 2)
             color: "transparent"
             border.width: Style.space(1)
             border.color: Util.alpha(bar.color, modelData)
@@ -444,7 +445,7 @@ Rectangle {
         radius: parent.radius
         property real level: meter.locked ? parent.width : meter.shown > 0 ? Math.max(height, parent.width * meter.shown / 100) : 0
         width: card.fill * level
-        color: meter.locked ? Commons.Color.urgent : meter.short === "5h" && !meter.low && !meter.muted ? Util.alpha(Commons.Color.popups.text, 0.92) : meter.tone
+        color: meter.locked ? Theme.urgent : meter.short === "5h" && !meter.low && !meter.muted ? Theme.fg(0.92) : meter.tone
         Behavior on level { enabled: !Style.reduceMotion; NumberAnimation { duration: 260; easing.type: Easing.OutCubic } }
       }
       Rectangle {
@@ -452,7 +453,7 @@ Rectangle {
         visible: meter.mark >= 0 && !meter.brief
         x: Math.round(parent.width * Math.max(0, meter.mark) - width / 2)
         anchors.verticalCenter: parent.verticalCenter
-        width: Style.space(2); height: Style.space(meter.major ? 16 : 11); radius: width / 2
+        width: Style.space(2); height: Style.space(meter.major ? 16 : 11); radius: Theme.radius(width / 2)
         color: Commons.Color.popups.text
       }
     }
@@ -549,25 +550,25 @@ Rectangle {
         width: Math.max(0, five.x - Style.space(6) - x)
         anchors.verticalCenter: parent.verticalCenter
         height: Style.space(five.found ? 11 : 7)
-        radius: height / 2
-        color: Util.alpha(Commons.Color.popups.text, 0.12)
+        radius: Theme.radius(height / 2)
+        color: Theme.fg(0.12)
         readonly property real inner: width - Style.space(2)
         Rectangle {
           objectName: "rowWeekFill"
           x: Style.space(1); y: Style.space(1)
           height: five.found ? Style.space(4) : parent.height - Style.space(2)
-          radius: height / 2
+          radius: Theme.radius(height / 2)
           width: week.locked ? duo.inner : week.shown > 0 ? Math.max(height, duo.inner * week.shown / 100) : 0
-          color: week.locked ? Commons.Color.urgent : week.tone
+          color: week.locked ? Theme.urgent : week.tone
         }
         Rectangle {
           objectName: "rowFiveFill"
           visible: five.found !== null
           x: Style.space(1); y: Style.space(6)
           height: Style.space(4)
-          radius: height / 2
+          radius: Theme.radius(height / 2)
           width: five.locked ? duo.inner : five.shown > 0 ? Math.max(height, duo.inner * five.shown / 100) : 0
-          color: five.locked ? Commons.Color.urgent : !five.low && !five.muted ? Util.alpha(Commons.Color.popups.text, 0.92) : five.tone
+          color: five.locked ? Theme.urgent : !five.low && !five.muted ? Theme.fg(0.92) : five.tone
         }
       }
       Meter {

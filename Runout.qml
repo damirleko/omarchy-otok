@@ -1,6 +1,7 @@
 import QtQuick
 import qs.Commons
 import qs.Commons as Commons
+import "theme"
 
 // A limit that will not last until it is renewed (1.66.0): a line from now to the renewal, a mark where it runs
 // out, and under it now, when it runs out and the renewal. What it says comes from news.py (Forecast.job).
@@ -53,14 +54,14 @@ Item {
     y: (run.marker - height) / 2
     width: parent.width
     height: Style.space(5)
-    radius: height / 2
-    color: Util.alpha(Commons.Color.popups.text, 0.12)
+    radius: Theme.radius(height / 2)
+    color: Theme.fg(0.12)
     Rectangle {
       objectName: "forecastFill"
       height: parent.height
       radius: parent.radius
       width: parent.width * run.frac
-      color: Commons.Color.warning
+      color: Theme.warning
     }
   }
   Rectangle {
@@ -68,14 +69,14 @@ Item {
     x: track.width * run.frac - width / 2
     width: Style.space(3)
     height: run.marker
-    radius: width / 2
-    color: Commons.Color.urgent
+    radius: Theme.radius(width / 2)
+    color: Theme.urgent
   }
   Pair { id: start; key: "forecastNow"; label: "sada"; value: String(run.forecast.nowText || ""); y: run.marker + Style.space(4) }
   Pair {
     id: out
     key: "forecastOut"; label: "nestaje oko"; value: String(run.forecast.outText || ""); align: Text.AlignHCenter
-    ink: run.otok.ink(Commons.Color.urgent)
+    ink: run.otok.ink(Theme.urgent)
     y: start.y
     // Under the mark, but never over the other two.
     x: Math.max(start.width + run.gap, Math.min(track.width * run.frac - width / 2, run.width - end.width - run.gap - width))

@@ -12,5 +12,6 @@ QtObject {
   signal fileChanged()
   function text() { return _content }
   function setText(t) { _content = t }
-  function reload() {}
+  property int reloads: 0
+  function reload() { reloads++ }
 }

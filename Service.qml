@@ -7,6 +7,7 @@ import Quickshell.Services.Mpris
 import Quickshell.Wayland
 import qs.Commons
 import qs.Commons as Commons
+import "theme"
 import "Notes.js" as N
 import "Bar.js" as Bar
 import "Activities.js" as AC
@@ -20,18 +21,18 @@ Item {
   property var manifest: null
 
   // Text less strong than the rest, and text in a color. In a light theme both are darker, or they are too weak to read.
-  readonly property bool light: Commons.Color.background.hslLightness > 0.5
+  readonly property bool light: Theme.light
   // Words on a button filled with a color: dark on a dark theme, white on a light one, the same everywhere.
   // Solid: the popup background carries the theme's see-through (background-alpha).
-  readonly property color filledInk: light ? "#FFFFFF" : Qt.rgba(Commons.Color.popups.background.r, Commons.Color.popups.background.g, Commons.Color.popups.background.b, 1)
-  function dim(part) { return Util.alpha(Commons.Color.popups.text, light ? Math.max(0.9, part) : part) }
-  function ink(color) { return light ? Qt.darker(color, 1.7) : color }
+  readonly property color filledInk: light ? "#FFFFFF" : Theme.solid
+  function dim(part) { return Theme.fg(light ? Math.max(0.9, part) : part) }
+  function ink(color) { return Theme.ink(color) }
 
   // Red-yellow "needs Damir", the same as the ✻ of damir.claude-sesije.
-  readonly property color attention: "#FF5A1F"
+  readonly property color attention: Theme.attention
   // The microphone and camera in use (Damir, 13.12.2026.); on a light theme darker, at least 3:1 on the capsule.
-  readonly property color micColor: light ? "#C25A00" : "#F0A35E"
-  readonly property color camColor: light ? "#2F8A3C" : "#7FD18B"
+  readonly property color micColor: Theme.mic
+  readonly property color camColor: Theme.done
   // A notification of the system: an ordinary one 8 s, an urgent one until it is closed (Damir, 14.12.2026.).
   readonly property var holdMs: ({ start: 6000, pr: 7000, limit: 8000, note: 8000, alert: 10000, sum: 10000, list: 10000, live: 10000, all: 15000, trail: 12000, linear: 12000, urgent: 86400000 })
   readonly property var rank: ({ start: 1, pr: 3, limit: 4, note: 4.5, alert: 5, sum: 5, list: 6, live: 6, all: 6, trail: 6, linear: 3, urgent: 7 })
@@ -50,7 +51,7 @@ Item {
   property double pausedAt: 0  // since when the mouse holds what is shown (0: it does not)
   property bool demo: false
   readonly property bool waitIsError: wait.length > 0 && wait.every(function(j) { return j.kind === "error" })
-  readonly property color waitColor: waitIsError ? Commons.Color.urgent : attention
+  readonly property color waitColor: waitIsError ? Theme.urgent : attention
 
   function plural(n, one, few, many) { return N.plural(n, one, few, many) }
   function needText(n) { return n + " te " + plural(n, "treba", "trebaju", "treba") }
@@ -228,6 +229,17 @@ Item {
   property string jotView: "notes"
   property bool jotViewTouched: false
   property bool savePending: false
+  // 1.103.0: the theme of the island (theme/Theme.qml), chosen in the settings of the overview; one for all monitors.
+  property string themeName: "otok"
+  property bool themeTouched: false
+  onThemeNameChanged: Theme.name = themeName
+  function setTheme(name) {
+    themeTouched = true
+    themeName = Theme.known(name)
+    if (typingKey === "settings") idle.restart()  // a choice is a sign of life: the keyboard and the overview stay
+    savePrefs()
+    return themeName
+  }
   function viewName(v, linear) { return v === "rows" ? "rows" : linear === true && v === "board" ? "board" : "cards" }
   function limitsViewName(v) { return v === "rows" || v === "rings" ? v : "cards" }
   function jotViewName(v) { return ["shots", "clips", "timer", "none"].indexOf(v) >= 0 ? v : "notes" }
@@ -260,12 +272,13 @@ Item {
   function savePrefs() {
     if (demo) return
     if (!prefsReady) { savePending = true; return }
-    prefsFile.setText(JSON.stringify(Object.assign({ limitsMode: limitsMode, quiet: hushed, prsView: prsView, linearView: linearView, todayView: todayView }, listKind === "linear" ? { listKind: listKind } : {}, limitsView !== "cards" ? { limitsView: limitsView } : {}, jotView !== "notes" ? { jotView: jotView } : {})))
+    prefsFile.setText(JSON.stringify(Object.assign({ limitsMode: limitsMode, quiet: hushed, prsView: prsView, linearView: linearView, todayView: todayView }, listKind === "linear" ? { listKind: listKind } : {}, limitsView !== "cards" ? { limitsView: limitsView } : {}, jotView !== "notes" ? { jotView: jotView } : {}, themeName !== "otok" ? { theme: themeName } : {})))
   }
   function sendLimitsMode() {
     if (news.running && (prefsReady || limitsModeTouched)) news.write("mode " + limitsMode + "\n")
   }
   function flushPrefs() { if (savePending) { savePending = false; savePrefs() } }
+  property alias prefs: prefsFile
   FileView {
     id: prefsFile
     path: Quickshell.env("HOME") + "/.cache/otok/prefs.json"
@@ -287,6 +300,7 @@ Item {
         if (d && !root.todayViewTouched) root.todayView = root.viewName(d.todayView)
         if (d && !root.limitsViewTouched) root.limitsView = root.limitsViewName(d.limitsView)
         if (d && !root.jotViewTouched) root.jotView = root.jotViewName(d.jotView)
+        if (d && !root.themeTouched) root.themeName = Theme.known(d.theme)
         if (d && !root.listKindTouched) root.listKind = d.listKind === "linear" ? "linear" : "prs"
       } catch (e) {}
       root.flushPrefs()
@@ -435,7 +449,7 @@ Item {
   Sound { id: sound; player: root.music; plays: root.musicPlays; allowed: !root.covered && !Style.reduceMotion }
   readonly property alias sound: sound
   Connections { target: root.music; function onTrackTitleChanged() { root.notePause(true) } }
-  Component.onCompleted: notePause()
+  Component.onCompleted: { notePause(); Theme.name = themeName }  // the singleton may hold the choice of an earlier one
 
   // ---- the screen recording and reminders, before the clock (sketch B, Damir, 7.12.2026.)
 
@@ -831,7 +845,7 @@ Item {
     linearPend = p
   }
   Timer { interval: 500; repeat: true; running: Object.keys(root.linearPend).length > 0; onTriggered: root.linearTick() }
-  function limitTint(left) { return left <= 5 ? Commons.Color.urgent : left <= 20 ? Commons.Color.warning : Commons.Color.accent }
+  function limitTint(left) { return left <= 5 ? Theme.urgent : left <= 20 ? Theme.warning : Theme.accent }
   // Something to list: who asks, who works, pull requests and music. The limits are not a list (1.72.0): they are the rings of the overview.
   // What the open list has to show. closeEmpty asks the function, not the property: a handler of `music` runs before the property is made anew.
   function listHeld() { return wait.length + busy.length + prs.length > 0 || (!!music && musicHeld) }
@@ -1033,11 +1047,11 @@ Item {
     return duration(Math.max(0, now - (t > 0 ? t : now))).replace(/^(\d+ (?:h|d)) .*$/, "$1")
   }
   // The sign and color of an event of the trail (and of Karlo's card): the kind says both.
-  readonly property color prInk: light ? "#6D4AC8" : "#A78BFA"  // the sign of a pull request that was just made, and of a merged one
+  readonly property color prInk: Theme.pr  // the sign of a pull request that was just made, and of a merged one
   function kindTone(k) {
     return linearKinds.indexOf(k) >= 0 ? ink(Qt.color(LI.ink.card)) : k === "karlomerged" ? prInk
-      : ink(k === "karloopen" ? Qt.color("#58B8F5") : k === "karloapproved" || k === "mainok" ? Qt.color("#3FB950")
-        : k === "karlochanges" || k === "prconf" || k === "mainfail" ? Commons.Color.urgent : Qt.color("#9AA0A6"))
+      : ink(k === "karloopen" ? Theme.karloOpen : k === "karloapproved" || k === "mainok" ? Theme.green
+        : k === "karlochanges" || k === "prconf" || k === "mainfail" ? Theme.urgent : Theme.grey)
   }
   // A cross for what failed or was turned down (as on the card of a red main), a triangle only for a conflict.
   function kindGlyph(k) {
@@ -1139,7 +1153,7 @@ Item {
     return duration(Math.max(60000, minute - since))
   }
   function person(j, more) {
-    var tone = j.kind === "need" ? attention : j.kind === "error" ? Commons.Color.urgent : minute - j.since > longMs ? Commons.Color.warning : Commons.Color.accent
+    var tone = j.kind === "need" ? attention : j.kind === "error" ? Theme.urgent : minute - j.since > longMs ? Theme.warning : Theme.accent
     var t = tool(j)
     var l = Object.assign({ id: j.key, job: j, icon: "face", avatar: j.avatar, worker: j.worker === true, name: j.name, tone: tone, appIcon: appIcon(j),
       tool: t, sign: t === "claude" || t === "amp" ? t : "" }, more)
@@ -1194,7 +1208,7 @@ Item {
   function nudge(jobs) {
     doneAt = Date.now()
     var j = jobs[jobs.length - 1], many = jobs.length > 1
-    ended = person(j, { id: "done:" + j.key, nudge: true, name: many ? names(jobs) : j.name, text: many ? "gotovo" : "gotov · " + duration(j.ms || 0), tone: Commons.Color.accent })
+    ended = person(j, { id: "done:" + j.key, nudge: true, name: many ? names(jobs) : j.name, text: many ? "gotovo" : "gotov · " + duration(j.ms || 0), tone: Theme.accent })
     nudged.restart()
     live = true
     calm.restart()
@@ -1208,20 +1222,19 @@ Item {
   }
   // The small island is one full black shape without a line (A, Damir, 14.12.2026.): the color is carried by what is in it.
   // On a light theme the words are dark, so there it is the theme's own background.
-  readonly property color capsule: light ? Commons.Color.background : "#000000"
-  // The card and the overview are glass, as the rest of the system (Damir, 16.12.2026.): the popups' color, see-through,
-  // blurred by Hyprland. A theme's lower alpha is kept; under 0.55 the words would not be readable over a bright window.
-  readonly property color cardGround: Util.alpha(Commons.Color.popups.background, Math.max(0.55, Math.min(Commons.Color.popups.background.a, 0.78)))
+  readonly property color capsule: Theme.capsule
+  // The card and the overview (Theme.qml says how see-through).
+  readonly property color cardGround: Theme.cardGround
   // The lines between the parts of the small island, and the little tip for the microphone (UseTip.qml).
-  readonly property color edge: Qt.tint(Commons.Color.background, Util.alpha(Commons.Color.popups.text, 0.2))
+  readonly property color edge: Theme.seam
   // What the job does, as a rhythm in the color of its state (Rhythm.qml).
   function rhythm(l, line, last) {
-    if (last) return { kind: "done", tone: Commons.Color.accent }
+    if (last) return { kind: "done", tone: Theme.accent }
     if (l.k === "idle") return { kind: "", tone: "transparent" }
-    if (l.k === "wait" ? line.job.kind === "error" : l.alarm !== "") return { kind: "error", tone: Commons.Color.urgent }
+    if (l.k === "wait" ? line.job.kind === "error" : l.alarm !== "") return { kind: "error", tone: Theme.urgent }
     if (l.k === "wait") return { kind: "ask", tone: attention }
-    if (l.k === "work" && line.job && line.job.testing) return { kind: "test", tone: Qt.color("#3FB950") }
-    return { kind: "work", tone: line.tone || Commons.Color.warning }
+    if (l.k === "work" && line.job && line.job.testing) return { kind: "test", tone: Theme.green }
+    return { kind: "work", tone: line.tone || Theme.warning }
   }
   // One icon for each tool: on the left who is next, beside it the first of ANOTHER tool (from those who wait or work, in that order),
   // and the rest only in the number, which counts everybody who waits or works but those two. (otok 1.62.0)
@@ -1271,6 +1284,7 @@ Item {
     if (left && !(noteOn && noteOn.key === left.key)) { if (noteStays(left)) noteBack(left); else quietLet(left.notes) }  // a summary lets go of all it counted
     if (!shown || shown.k !== "all") linearDetailId = ""  // a task's details are of the overview that is open (1.83.0)
     if (!shown || shown.k !== "all") linearDragging = false  // the board went with it (1.84.0)
+    if (!shown || shown.k !== "all") settingsOpen = false  // and the settings (1.103.0)
     if (shown) { filmBack(); dropAbort(); useBack(); if (!looking) { live = false; calm.stop() }; return }
     leftAt = 0  // the line of a card that goes stays as it is
     pausedAt = 0
@@ -1711,7 +1725,7 @@ Item {
     // A permission is at the end, where everything reads the newest first: the first one in the card, the overview and the pill.
     root.wait = kept.filter(function(j) { return !j.perm }).concat(kept.filter(function(j) { return !!j.perm }))
     if (olderOpen && !grouped(t).length) olderOpen = false
-    if (typingKey !== "" && typingKey !== "jot" && typingKey !== "search" && typingKey !== "timer" && !ofDone(typingKey) && !root.wait.some(function(j) { return j.key === root.typingKey })) stopTyping()
+    if (typingKey !== "" && typingKey !== "jot" && typingKey !== "search" && typingKey !== "timer" && typingKey !== "settings" && !ofDone(typingKey) && !root.wait.some(function(j) { return j.key === root.typingKey })) stopTyping()
     if (replyKey !== "" && !root.wait.some(function(j) { return j.key === root.replyKey })) replyKey = ""
     for (var seen in permSeen) if (!root.wait.some(function(j) { return j.key === seen })) delete permSeen[seen]
     closeEmpty()
@@ -1847,8 +1861,8 @@ Item {
     if (keys) idle.restart(); else idle.stop()
     leftField.stop()
     if (typingKey === "") return
-    // With no offered answers to go back to, the question shows "Odgovori" again.
-    if (!wait.some(function(j) { return j.key === root.typingKey && (j.options || []).length })) replyKey = ""
+    // With no offered answers to go back to, the question shows "Odgovori" again. The field of the settings is no question's.
+    if (typingKey !== "settings" && !wait.some(function(j) { return j.key === root.typingKey && (j.options || []).length })) replyKey = ""
     typingKey = ""
     hold = Math.max(looking || (shown && shown.k === "all") ? 0 : hold, Date.now() - since + 1500)
     later(0)
@@ -1914,6 +1928,36 @@ Item {
   function startJot() { startField("jot") }
   function startTimerField() { startField("timer") }
   function startSearch() { startField("search") }
+  // 1.103.0: the settings take the place of the content of the overview (Settings.qml). Meanwhile the island keeps the
+  // keyboard, so Esc, the numbers and the arrows work also when the gear was clicked with the mouse.
+  property bool settingsOpen: false
+  function toggleSettings() {
+    if (settingsOpen) { closeSettings(); return }
+    if (!shown || shown.k !== "all") return
+    settingsOpen = true
+    startField("settings")
+  }
+  function closeSettings() {
+    settingsOpen = false
+    if (typingKey === "settings") stopTyping()
+  }
+  // True when the key was one of the settings'.
+  function settingsKey(e) {
+    var ctrlComma = e.key === Qt.Key_Comma && (e.modifiers & Qt.ControlModifier)
+    if (!settingsOpen) {
+      if (!ctrlComma || !shown || shown.k !== "all") return false
+      toggleSettings()
+      return true
+    }
+    var names = Theme.all.map(function(t) { return t.name })
+    var at = names.indexOf(themeName), n = "123456789".indexOf(e.text)
+    if (e.key === Qt.Key_Escape || e.key === Qt.Key_Return || e.key === Qt.Key_Enter || ctrlComma) closeSettings()
+    else if (e.text !== "" && n >= 0 && n < names.length) setTheme(names[n])
+    else if (e.key === Qt.Key_Left || e.key === Qt.Key_Up) setTheme(names[(at + names.length - 1) % names.length])
+    else if (e.key === Qt.Key_Right || e.key === Qt.Key_Down) setTheme(names[(at + 1) % names.length])
+    else return false
+    return true
+  }
   function jot(text) {
     text = String(text || "").trim()
     if (!text) return

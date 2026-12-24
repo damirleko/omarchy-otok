@@ -2,6 +2,7 @@ import QtQuick
 import Quickshell.Widgets
 import qs.Commons
 import qs.Commons as Commons
+import "theme"
 import "Wave.js" as W
 
 // What plays, in the open island (Damir, 7.12.2026.). Under the title: the bar, then the three buttons in the middle with the time passed on the left and the length on the right
@@ -26,10 +27,10 @@ Item {
     objectName: "musicGround"
     readonly property var hue: row.otok.sound ? row.otok.sound.hue : null
     // The same as on the card: the color of the cover that goes from the left into the dark, the words at least 4.5 to 1 on it.
-    readonly property var wash: hue ? W.wash(hue, Commons.Color.popups.background, Commons.Color.popups.text, 0.72) : null
+    readonly property var wash: hue ? W.wash(hue, Theme.ground, Commons.Color.popups.text, 0.72) : null
     visible: !!wash
     anchors { fill: parent; leftMargin: Style.space(6); rightMargin: Style.space(6) }
-    radius: Style.space(14)
+    radius: Theme.radius(Style.space(14))
     gradient: Gradient {
       orientation: Gradient.Horizontal
       GradientStop { position: 0; color: musicGround.wash ? musicGround.wash.from : "transparent" }
@@ -42,8 +43,8 @@ Item {
     objectName: "musicArt"
     x: row.inset
     anchors.verticalCenter: parent.verticalCenter
-    width: Style.space(44); height: width; radius: Style.space(11)
-    color: Util.alpha(Commons.Color.popups.text, 0.1)
+    width: Style.space(44); height: width; radius: Theme.radius(Style.space(11))
+    color: Theme.fg(0.1)
     Plain { anchors.centerIn: parent; visible: cover.status !== Image.Ready; elide: Text.ElideNone; font.pixelSize: Style.font.title; text: "\u{F075A}" }
     Image {
       id: cover
@@ -68,12 +69,12 @@ Item {
       Rectangle {
         id: track
         anchors { left: parent.left; right: parent.right; bottom: parent.bottom }
-        height: Style.space(4); radius: height / 2
-        color: Util.alpha(Commons.Color.popups.text, 0.18)
+        height: Style.space(4); radius: Theme.radius(height / 2)
+        color: Theme.fg(0.18)
         Rectangle {
           width: row.length > 0 ? parent.width * row.position / row.length : 0
           height: parent.height; radius: parent.radius
-          color: Util.alpha(Commons.Color.popups.text, 0.85)
+          color: Theme.fg(0.85)
         }
       }
     }

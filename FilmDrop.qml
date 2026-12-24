@@ -1,6 +1,7 @@
 import QtQuick
 import qs.Commons
 import qs.Commons as Commons
+import "theme"
 
 // The screen recording has started (Damir, 8.12.2026.): a drop leaves the clock's capsule, a red dot blinks in
 // it as on a camera, and it goes back in, where the dot and the time then stay. Service.qml moves it.
@@ -21,10 +22,10 @@ Drop {
     visible: ball.blinks
     width: Style.spaceReal(10 + 14 * part)
     color: "transparent"
-    border { width: Style.spaceReal(1.5); color: Commons.Color.urgent }
+    border { width: Style.spaceReal(1.5); color: Theme.urgent }
     opacity: 0.7 * (1 - part)
   }
-  Dot { id: dot; property real lit: 1; width: Style.spaceReal(10) * ball.grown; color: Commons.Color.urgent; opacity: lit }
+  Dot { id: dot; property real lit: 1; width: Style.spaceReal(10) * ball.grown; color: Theme.urgent; opacity: lit }
   SequentialAnimation {
     running: ball.blinks
     loops: Animation.Infinite

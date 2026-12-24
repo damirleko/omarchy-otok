@@ -1,6 +1,7 @@
 import QtQuick
 import qs.Commons
 import qs.Commons as Commons
+import "theme"
 import "LinearInk.js" as LI
 import "Buttons.js" as B
 
@@ -68,7 +69,7 @@ Item {
   component Round: Chip {
     property bool logo: false  // Linear's mark, in its own color, in place of the glyph
     tipRight: true
-    color: !logo ? Util.alpha(Commons.Color.popups.text, hovered ? 0.16 : 0.03) : hovered ? LI.ink.card : LI.ink.lilac
+    color: !logo ? Theme.fg(hovered ? 0.16 : 0.03) : hovered ? LI.ink.card : LI.ink.lilac
     border.width: logo ? 0 : 1
     LinearSign { visible: parent.logo; anchors.centerIn: parent; kind: "logo"; size: parent.height / 2; tone: LI.ink.onLilac }
   }
@@ -194,8 +195,8 @@ Item {
         width: lines.width; height: Style.space(26)
         Rectangle {
           anchors { fill: parent; leftMargin: -Style.space(6); rightMargin: -Style.space(4) }
-          radius: Style.space(12)
-          color: Util.alpha(Commons.Color.popups.text, 0.07)
+          radius: Theme.radius(Style.space(12))
+          color: Theme.fg(0.07)
           opacity: lineMouse.containsMouse ? 1 : 0
           Behavior on opacity { NumberAnimation { duration: Style.duration(160); easing.type: Easing.OutCubic } }
         }

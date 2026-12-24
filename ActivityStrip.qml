@@ -1,6 +1,7 @@
 import QtQuick
 import qs.Commons
 import qs.Commons as Commons
+import "theme"
 import "Activities.js" as AC
 
 // The row of what goes on now, over both columns of the big overview (1.70.0): one card is the whole width, two are halves
@@ -96,8 +97,9 @@ Item {
     readonly property int tipLines: strip.restText === "" ? 0 : strip.restText.split("\n").length
     visible: strip.plan.rest > 0
     x: strip.plan.more ? strip.plan.more.x : 0; y: strip.gap
-    width: strip.plan.more ? strip.plan.more.width : 0; height: strip.cardH; radius: Style.space(16)
-    color: Util.alpha(Commons.Color.popups.text, 0.07)
+    width: strip.plan.more ? strip.plan.more.width : 0; height: strip.cardH; radius: Theme.radius(Style.space(16))
+    color: Theme.fg(0.07)
+    border { width: Theme.hem; color: Theme.hemColor }
     HoverHandler { id: moreAim }
     onHoveredChanged: strip.view.tipHover(more, strip.restText)
     Component.onDestruction: strip.view.tipOff(more)

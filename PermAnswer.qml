@@ -1,6 +1,7 @@
 import QtQuick
 import qs.Commons
 import qs.Commons as Commons
+import "theme"
 import "Buttons.js" as B
 
 // One of the two answers to a permission of Claude: a round button, filled green or red, with its sign only (the same size as the
@@ -12,11 +13,11 @@ Rectangle {
   property string number: ""
   property color tint
   property bool picked: false  // it is the one that goes: it stays lit while the other dims
-  readonly property color ink: "#0D1117"  // dark on both colors, in every theme
+  readonly property color ink: Theme.onFill  // dark on both colors; white where the palette was made darker
   signal clicked()
   width: Style.space(B.SIZE)
   height: width
-  radius: height / 2
+  radius: Theme.radius(height / 2)
   color: mouse.containsMouse ? Qt.lighter(tint, 1.15) : tint
   border.width: picked ? 2 : 0
   border.color: Commons.Color.popups.text
@@ -41,10 +42,10 @@ Rectangle {
     visible: answer.number !== ""
     x: answer.width - width + Style.space(3)
     y: answer.height - height + Style.space(2)
-    width: Style.space(13); height: width; radius: width / 2
-    color: Qt.rgba(Commons.Color.popups.background.r, Commons.Color.popups.background.g, Commons.Color.popups.background.b, 1)
+    width: Style.space(13); height: width; radius: Theme.radius(width / 2)
+    color: Theme.solid
     border.width: 1
-    border.color: Qt.rgba(Commons.Color.popups.text.r, Commons.Color.popups.text.g, Commons.Color.popups.text.b, B.LINE)
+    border.color: Theme.stroke(B.LINE)
     Plain { anchors.centerIn: parent; elide: Text.ElideNone; font.pixelSize: Style.font.caption * 0.85; font.bold: true; color: Commons.Color.popups.text; text: answer.number }
   }
   MouseArea { id: mouse; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: answer.clicked() }

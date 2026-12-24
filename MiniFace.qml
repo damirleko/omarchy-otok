@@ -2,6 +2,7 @@ import QtQuick
 import Quickshell.Widgets
 import qs.Commons
 import qs.Commons as Commons
+import "theme"
 
 // A face in the small island, in a ring that says how its job is doing: working, working long,
 // asking, or stopped by an error (d.tone, from Service.qml).
@@ -24,7 +25,7 @@ Rectangle {
   color: sign ? cut : ring
   border { width: sign ? 1 : 0; color: ring }
   // Red comes fast, the shake goes with it (1.102.0); every other change is calm.
-  function turn(to) { return Style.duration(Qt.colorEqual(to, Commons.Color.urgent) ? 80 : 240) }
+  function turn(to) { return Style.duration(Qt.colorEqual(to, Theme.urgent) ? 80 : 240) }
   Behavior on color { id: fill; ColorAnimation { duration: face.turn(fill.targetValue) } }
   Behavior on border.color { id: rim; ColorAnimation { duration: face.turn(rim.targetValue) } }
 
@@ -62,7 +63,7 @@ Rectangle {
     visible: !face.sign
     anchors.centerIn: parent
     width: face.width - (face.ringed ? Style.space(3) : 0); height: width; radius: width / 2
-    color: Qt.tint(face.cut, Util.alpha(Commons.Color.popups.text, 0.14))
+    color: Qt.tint(face.cut, Theme.fg(0.14))
     Image {
       anchors.fill: parent
       source: !face.sign && face.d && face.d.avatar ? Qt.resolvedUrl("assets/" + face.d.avatar + ".png") : ""

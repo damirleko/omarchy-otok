@@ -2,6 +2,7 @@ import QtQuick
 import QtQuick.Shapes
 import qs.Commons
 import qs.Commons as Commons
+import "theme"
 
 // Places for Amp threads in the overview (sketch B, Damir, 12.12.2026.): a circle with the thread's own Amp icon
 // (13.12.2026.) for each thread that works, with a ring that turns and a pulse, and a dashed circle with a faded
@@ -21,7 +22,7 @@ Item {
   readonly property bool hot: over.hovered  // the mouse is on one of the places
   readonly property int most: 10
   readonly property int count: Math.max(slots, Math.min(jobs.length, most))
-  readonly property color tone: Commons.Color.accent
+  readonly property color tone: Theme.accent
   width: parent ? parent.width : 0
   implicitHeight: flow.height + (meter ? Style.space(11) : 0)
 
@@ -62,7 +63,7 @@ Item {
           visible: !!place.job
           anchors.centerIn: parent
           width: parent.width - Style.space(10); height: width; radius: width / 2
-          color: Util.alpha(Commons.Color.popups.text, 0.1)
+          color: Theme.fg(0.1)
         }
         AmpIcon {
           objectName: "placeIcon"
@@ -78,7 +79,7 @@ Item {
           anchors.fill: parent
           preferredRendererType: Shape.CurveRenderer
           ShapePath {
-            strokeColor: Util.alpha(Commons.Color.popups.text, 0.3); strokeWidth: 1.5; fillColor: "transparent"
+            strokeColor: Theme.stroke(0.3); strokeWidth: 1.5; fillColor: "transparent"
             strokeStyle: ShapePath.DashLine; dashPattern: [2.5, 2.5]
             PathAngleArc { centerX: place.width / 2; centerY: place.height / 2; radiusX: place.width / 2 - 2; radiusY: radiusX; startAngle: 0; sweepAngle: 360 }
           }
@@ -111,12 +112,12 @@ Item {
   Rectangle {
     visible: fleet.meter
     y: flow.height + Style.space(8)
-    width: parent.width; height: Style.space(3); radius: height / 2
-    color: Util.alpha(Commons.Color.popups.text, 0.12)
+    width: parent.width; height: Style.space(3); radius: Theme.radius(height / 2)
+    color: Theme.fg(0.12)
     Rectangle {
       height: parent.height; radius: parent.radius
       width: fleet.slots > 0 ? parent.width * Math.min(1, fleet.jobs.length / fleet.slots) : 0
-      color: fleet.jobs.length >= fleet.slots ? fleet.otok.ink(Commons.Color.warning) : fleet.tone
+      color: fleet.jobs.length >= fleet.slots ? fleet.otok.ink(Theme.warning) : fleet.tone
       Behavior on width { enabled: !Style.reduceMotion; NumberAnimation { duration: 260; easing.type: Easing.OutCubic } }
     }
   }

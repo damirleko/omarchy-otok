@@ -1,6 +1,7 @@
 import QtQuick
 import QtQuick.Shapes
 import qs.Commons
+import "theme"
 
 // The island on its way out of the clock's capsule and back, as a drop (Damir, 7.12.2026.; drawn by
 // Dizajner in ~/Work/otok-dizajn/kapljica/skica.html). One fill and one line that go on from the
@@ -77,7 +78,7 @@ Shape {
     }
     var p = value("free", s), g = card(s), belly = Y + u * value("wideY", s), ball = u * value("wide", s), W = mix(ball, half, g)
     var T = mix(belly - ball, cardY, g), B = mix(belly + ball, cardY + tall, g)
-    var R = Math.min(Style.space(24) - 0.5, W, (B - T) / 2), t = mix(Y + 9.5 * u, T, p), r = R * (1 - q), side = mix(t, T + R, 0.45)
+    var R = Math.max(0, Math.min(mix(Style.space(24), Theme.radius(Style.space(24)), g) - 0.5, W, (B - T) / 2)), t = mix(Y + 9.5 * u, T, p), r = R * (1 - q), side = mix(t, T + R, 0.45)
     var out = [{ open: false, from: [0, t], c: [[0, t, (W - R) * p, t, (W - R) * p, t], [mix(0, W - r, p), mix(side, T, p), W, mix(side, T + r, p), W, T + R],
       [W, T + R, W, B - R, W, B - R], [W, B - r, W - r, B, W - R, B], [W - R, B, 0, B, 0, B]] }]
     if (p < 1) {

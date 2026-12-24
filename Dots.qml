@@ -1,6 +1,7 @@
 import QtQuick
 import qs.Commons
 import qs.Commons as Commons
+import "theme"
 
 // Three dots that blink one after the other: nothing there yet.
 Row {
@@ -9,8 +10,8 @@ Row {
   property bool live: true  // on screen, so it may move
   property real size: Style.space(5)
   // On a light theme the calm dot is darker and fuller: the ink at 0.3 on a light capsule was 1.4:1 (Damir, 15.12.2026.).
-  readonly property bool light: Commons.Color.background.hslLightness > 0.5
-  readonly property color shade: light ? Qt.darker(ink, 1.7) : ink
+  readonly property bool light: Theme.light
+  readonly property color shade: Theme.ink(ink)
   readonly property real rest: light ? 0.65 : 0.3
   spacing: Style.space(4)
   Repeater {
