@@ -1,5 +1,6 @@
 import QtQuick
 import qs.Commons
+import "theme"
 import "LinearInk.js" as LI
 
 // Clickable lilac badge for a Linear task (1.85.0), built from Chip, LinearSign and LinearInk.js.
@@ -19,9 +20,9 @@ Chip {
   bubble: false
   width: leftGap + iconSize + midGap + identLabel.implicitWidth + rightGap
   height: Style.space(compact ? 14 : 24)
-  color: Util.alpha(LI.ink.lilac, 0.12)
+  color: Theme.fill(Util.alpha(LI.ink.lilac, 0.12))
   ink: otok.ink(Qt.color(light ? LI.ink.done : LI.ink.card))
-  border.color: Util.alpha(light ? LI.ink.done : LI.ink.lilac, hovered ? 0.45 : 0.22)
+  border.color: Theme.edge(Util.alpha(light ? LI.ink.done : LI.ink.lilac, hovered ? 0.45 : 0.22), hovered, false, light ? LI.ink.done : LI.ink.lilac)
   tip: task ? ident + (task.title ? " \u00B7 " + task.title : "") : ""
   Accessible.name: ident
 

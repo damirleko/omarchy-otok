@@ -98,8 +98,8 @@ Item {
     visible: strip.plan.rest > 0
     x: strip.plan.more ? strip.plan.more.x : 0; y: strip.gap
     width: strip.plan.more ? strip.plan.more.width : 0; height: strip.cardH; radius: Theme.radius(Style.space(16))
-    color: Theme.fg(0.07)
-    border { width: Theme.hem; color: Theme.hemColor }
+    color: Theme.fill(Theme.fg(0.07))
+    border { width: Theme.hem; color: Theme.edge(Theme.hemColor, more.hovered, false) }
     HoverHandler { id: moreAim }
     onHoveredChanged: strip.view.tipHover(more, strip.restText)
     Component.onDestruction: strip.view.tipOff(more)

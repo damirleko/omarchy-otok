@@ -69,9 +69,10 @@ Item {
   component Round: Chip {
     property bool logo: false  // Linear's mark, in its own color, in place of the glyph
     tipRight: true
-    color: !logo ? Theme.fg(hovered ? 0.16 : 0.03) : hovered ? LI.ink.card : LI.ink.lilac
-    border.width: logo ? 0 : 1
-    LinearSign { visible: parent.logo; anchors.centerIn: parent; kind: "logo"; size: parent.height / 2; tone: LI.ink.onLilac }
+    color: Theme.fill(!logo ? Theme.fg(hovered ? 0.16 : 0.03) : hovered ? LI.ink.card : LI.ink.lilac)
+    hue: Theme.wire && logo ? LI.ink.lilac : ""
+    border.width: logo && !Theme.wire ? 0 : 1
+    LinearSign { visible: parent.logo; anchors.centerIn: parent; kind: "logo"; size: parent.height / 2; tone: Theme.wire ? LI.ink.lilac : LI.ink.onLilac }
   }
 
   // The whole card of one event opens its task (under the buttons, so they take their own clicks).
@@ -196,7 +197,9 @@ Item {
         Rectangle {
           anchors { fill: parent; leftMargin: -Style.space(6); rightMargin: -Style.space(4) }
           radius: Theme.radius(Style.space(12))
-          color: Theme.fg(0.07)
+          color: Theme.fill(Theme.fg(0.07))
+          border.width: Theme.edgeWidth(0, false)
+          border.color: Theme.edge("transparent", true, false)
           opacity: lineMouse.containsMouse ? 1 : 0
           Behavior on opacity { NumberAnimation { duration: Style.duration(160); easing.type: Easing.OutCubic } }
         }

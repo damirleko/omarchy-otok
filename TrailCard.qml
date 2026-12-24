@@ -89,7 +89,9 @@ Item {
           Rectangle {
             anchors { fill: parent; topMargin: Style.space(1); bottomMargin: Style.space(1) }
             radius: Theme.radius(Style.space(12))
-            color: Theme.fg(0.07)
+            color: Theme.fill(Theme.fg(0.07))
+            border.width: Theme.edgeWidth(0, false)
+            border.color: Theme.edge("transparent", true, false)
             opacity: open.containsMouse || gone.containsMouse ? 1 : 0
             Behavior on opacity { NumberAnimation { duration: Style.duration(160); easing.type: Easing.OutCubic } }
           }

@@ -20,10 +20,12 @@ Item {
 
   Rectangle {
     id: capsule
+    objectName: "sectionCapsule"
     anchors.horizontalCenter: parent.horizontalCenter
     y: Style.space(14)
     width: sectionRow.width + Style.space(12); height: Style.space(B.SIZE + 10); radius: Theme.radius(height / 2)
-    color: Theme.fg(0.07)
+    color: Theme.fill(Theme.fg(0.07))  // no line: the chosen section has one, and two would be a box in a box
+    border.width: 0
     Row {
       id: sectionRow
       anchors.centerIn: parent
@@ -36,7 +38,9 @@ Item {
           readonly property bool current: page.section === modelData.id
           objectName: "section" + modelData.words.replace("Izgled", "Look")
           width: Style.space(72); height: Style.space(B.SIZE); radius: Theme.radius(height / 2)
-          color: current ? Util.alpha(Theme.accent, 0.22) : Theme.fg(tabMouse.containsMouse ? 0.12 : 0)
+          color: Theme.fill(current ? Util.alpha(Theme.accent, 0.22) : Theme.fg(tabMouse.containsMouse ? 0.12 : 0))
+          border.width: Theme.edgeWidth(0, current)
+          border.color: Theme.edge("transparent", tabMouse.containsMouse, current)
           Accessible.role: Accessible.PageTab
           Accessible.name: modelData.words
           Glyph { text: tab.modelData.glyph; font.pixelSize: Style.space(16); color: tab.current ? page.otok.ink(Theme.accent) : page.otok.dim(0.65) }
@@ -76,10 +80,11 @@ Item {
           Accessible.onPressAction: page.otok.setTheme(modelData.name)
           ThemeThumb { width: parent.width; height: grid.high; theme: tile.modelData.name }
           Rectangle {
+            objectName: "tileEdge-" + tile.modelData.name
             width: parent.width; height: grid.high; radius: Theme.radius(Style.space(14))
-            color: tileMouse.containsMouse && !tile.current ? Theme.fg(0.06) : "transparent"
-            border.width: tile.current ? Style.space(2.5) : 1
-            border.color: tile.current ? Theme.accent : Theme.stroke(tileMouse.containsMouse ? 0.4 : 0.18)
+            color: Theme.fill(tileMouse.containsMouse && !tile.current ? Theme.fg(0.06) : "transparent")
+            border.width: Theme.edgeWidth(tile.current ? Style.space(2.5) : 1, tile.current)
+            border.color: Theme.edge(tile.current ? Theme.accent : Theme.stroke(tileMouse.containsMouse ? 0.4 : 0.18), tileMouse.containsMouse, tile.current)
           }
           Plain {
             width: parent.width; anchors.bottom: parent.bottom

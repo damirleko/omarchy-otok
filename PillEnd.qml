@@ -97,9 +97,9 @@ Item {
       visible: root.blind
       anchors.verticalCenter: parent.verticalCenter
       width: Style.space(7); height: width
-      Rectangle { anchors.centerIn: parent; width: Style.space(15); height: width; radius: width / 2; color: Util.alpha(Theme.urgent, 0.14) }
-      Rectangle { anchors.centerIn: parent; width: Style.space(11); height: width; radius: width / 2; color: Util.alpha(Theme.urgent, 0.26) }
-      Rectangle { anchors.fill: parent; radius: width / 2; color: Theme.urgent }
+      Rectangle { anchors.centerIn: parent; width: Style.space(15); height: width; radius: Theme.dot(width); color: Util.alpha(Theme.urgent, 0.14) }
+      Rectangle { anchors.centerIn: parent; width: Style.space(11); height: width; radius: Theme.dot(width); color: Util.alpha(Theme.urgent, 0.26) }
+      Rectangle { anchors.fill: parent; radius: Theme.dot(width); color: Theme.urgent }
     }
   }
 }

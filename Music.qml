@@ -28,7 +28,7 @@ Item {
     readonly property var hue: row.otok.sound ? row.otok.sound.hue : null
     // The same as on the card: the color of the cover that goes from the left into the dark, the words at least 4.5 to 1 on it.
     readonly property var wash: hue ? W.wash(hue, Theme.ground, Commons.Color.popups.text, 0.72) : null
-    visible: !!wash
+    visible: !!wash && !Theme.wire
     anchors { fill: parent; leftMargin: Style.space(6); rightMargin: Style.space(6) }
     radius: Theme.radius(Style.space(14))
     gradient: Gradient {

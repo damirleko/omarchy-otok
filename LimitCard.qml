@@ -95,9 +95,10 @@ Rectangle {
 
   height: wide ? tall : Style.space(50)
   radius: Theme.radius(Style.space(wide ? 16 : 14))
-  color: alarm ? Util.alpha(Theme.urgent, 0.11) : muted ? Theme.fg(0.04) : big ? Util.alpha(Theme.accent, 0.11) : Theme.fg(0.07)
+  color: Theme.fill(alarm ? Util.alpha(Theme.urgent, 0.11) : muted ? Theme.fg(0.04) : big ? Util.alpha(Theme.accent, 0.11) : Theme.fg(0.07))
   border.width: 1
-  border.color: alarm ? Util.alpha(Theme.urgent, 0.36) : muted ? Theme.stroke(0.1) : big ? Util.alpha(Theme.accent, 0.36) : Theme.stroke(0.12)
+  border.color: Theme.edge(alarm ? Util.alpha(Theme.urgent, 0.36) : muted ? Theme.stroke(0.1) : big ? Util.alpha(Theme.accent, 0.36) : Theme.stroke(0.12),
+    aim.hovered, false, alarm ? Theme.urgent : big && !muted ? Theme.accent : "")
   z: aim.hovered ? 20 : 0  // its bubble over the cards under it
   HoverHandler { id: aim }
   Tip {
@@ -129,7 +130,7 @@ Rectangle {
     Rectangle {
       id: dot
       anchors { left: parent.left; verticalCenter: nameText.verticalCenter }
-      width: Style.space(7); height: width; radius: width / 2
+      width: Style.space(7); height: width; radius: Theme.dot(width)
       color: card.muted ? card.otok.dim(0.55) : Theme.accent
     }
     AccountMark {
@@ -448,6 +449,7 @@ Rectangle {
         color: meter.locked ? Theme.urgent : meter.short === "5h" && !meter.low && !meter.muted ? Theme.fg(0.92) : meter.tone
         Behavior on level { enabled: !Style.reduceMotion; NumberAnimation { duration: 260; easing.type: Easing.OutCubic } }
       }
+      Blocks { objectName: "meterBlocks" }
       Rectangle {
         objectName: "meterMark"
         visible: meter.mark >= 0 && !meter.brief
@@ -570,6 +572,7 @@ Rectangle {
           width: five.locked ? duo.inner : five.shown > 0 ? Math.max(height, duo.inner * five.shown / 100) : 0
           color: five.locked ? Theme.urgent : !five.low && !five.muted ? Theme.fg(0.92) : five.tone
         }
+        Blocks { objectName: "meterBlocks" }
       }
       Meter {
         id: five
