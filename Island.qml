@@ -292,6 +292,7 @@ PanelWindow {
 
   Drop {
     id: drop
+    objectName: "cardDrop"
     readonly property real part: card(at)
     at: win.drips ? win.flow : 0
     x: mix(win.spout.x, win.width / 2, part)
@@ -299,11 +300,12 @@ PanelWindow {
     cardY: pill.y + 0.5
     half: (pill.width - 1) / 2
     tall: pill.height - 1
-    // Full as the capsule while it hangs on it, glass once it is a ball.
+    // Full as the capsule while it hangs on it, glass once it is a ball. The dark capsule of "Staklo" is under ignore_alpha,
+    // so there the drop is the card's glass from the start: it would be sharp behind until it is a ball.
     readonly property real thin: Math.max(0, Math.min(1, (at - 300) / 200))
     function blend(a, b) { return Qt.rgba(mix(a.r, b.r, thin), mix(a.g, b.g, thin), mix(a.b, b.b, thin), mix(a.a, b.a, thin)) }
-    fill: blend(win.otok.capsule, win.ground)
-    edge: blend(Theme.flat ? win.rim : win.otok.capsule, win.rim)
+    fill: Theme.sheer ? win.ground : blend(win.otok.capsule, win.ground)
+    edge: blend(Theme.edged ? win.rim : win.otok.capsule, win.rim)
   }
 
   // These drops only leave the small island and come back: they stay its color, without a line.
@@ -313,7 +315,7 @@ PanelWindow {
     blinks: visible && win.otok.filmBlinks
     x: win.otok.filmSpout.x
     rootY: win.otok.filmSpout.y
-    edge: Theme.flat ? win.rim : win.otok.capsule
+    edge: Theme.edged ? win.rim : win.otok.capsule
   }
 
   // Who started or finished: a drop with its logo (AgentDrop.qml).
@@ -325,7 +327,7 @@ PanelWindow {
     d: win.otok.dropFace
     x: win.otok.dropSpout.x
     rootY: win.otok.dropSpout.y
-    edge: Theme.flat ? win.rim : win.otok.capsule
+    edge: Theme.edged ? win.rim : win.otok.capsule
   }
 
   // The microphone or camera began to be used (UseDrop.qml), and who uses it (UseTip.qml).
@@ -337,7 +339,7 @@ PanelWindow {
     micColor: win.otok.micColor; camColor: win.otok.camColor
     x: win.otok.useSpout.x
     rootY: win.otok.useSpout.y
-    edge: Theme.flat ? win.rim : win.otok.capsule
+    edge: Theme.edged ? win.rim : win.otok.capsule
   }
   UseTip { otok: win.otok; screenName: win.modelData.name }
   // A source of the island's data does not answer (otok 1.67.0): what, and since when, under the capsule.

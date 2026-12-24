@@ -19,7 +19,8 @@ ClippingRectangle {
   readonly property color special: Theme.tone(theme, "magenta", "#58B8F5")
   readonly property color accent: Theme.role(theme, Commons.Color.accent)
   readonly property bool lines: Theme.wired(theme)
-  readonly property color rim: lines ? accent : Commons.Color.popups.border  // its own edge, not the chosen theme's
+  readonly property color rim: Theme.rimOf(theme)  // its own edge, not the chosen theme's
+  readonly property bool edged: Theme.flattened(theme) || Theme.glassy(theme)
 
   Image {
     anchors.fill: parent
@@ -34,7 +35,7 @@ ClippingRectangle {
     y: parent.height * 0.06
     width: parent.width * 0.56; height: parent.height * 0.11; radius: Theme.radiusOf(thumb.theme, height / 2)
     color: Theme.capsuleOf(thumb.theme)
-    border { width: Theme.flattened(thumb.theme) ? 1 : 0; color: thumb.rim }
+    border { width: thumb.edged ? 1 : 0; color: thumb.rim }
     Rectangle { x: parent.height * 0.3; anchors.verticalCenter: parent.verticalCenter; width: parent.height * 0.5; height: width; radius: thumb.lines ? 0 : width / 2; color: "#D97757" }
     Rectangle { anchors { right: parent.right; rightMargin: parent.height * 0.35; verticalCenter: parent.verticalCenter } width: parent.height * 0.9; height: parent.height * 0.3; radius: Theme.radiusOf(thumb.theme, height / 2); color: thumb.accent }
   }
@@ -44,7 +45,7 @@ ClippingRectangle {
     x: parent.width * 0.08; y: parent.height * 0.23; width: parent.width * 0.84; height: parent.height * 0.71
     radius: Theme.radiusOf(thumb.theme, Style.space(11))
     color: Theme.cardGroundOf(thumb.theme)
-    border { width: 1; color: Theme.flattened(thumb.theme) ? thumb.rim : Theme.stroke(0.16) }
+    border { width: 1; color: thumb.edged ? thumb.rim : Theme.stroke(0.16) }
     readonly property real gap: width * 0.05
     Repeater {
       model: [thumb.bad, thumb.good, thumb.special, thumb.info]

@@ -25,7 +25,7 @@ Item {
   // Words on a button filled with a color: dark on a dark theme, white on a light one, the same everywhere.
   // Solid: the popup background carries the theme's see-through (background-alpha).
   readonly property color filledInk: light ? "#FFFFFF" : Theme.solid
-  function dim(part) { return Theme.fg(light ? Math.max(0.9, part) : part) }
+  function dim(part) { return Theme.fg(light ? Math.max(0.9, part) : Theme.words(part)) }
   function ink(color) { return Theme.ink(color) }
 
   // Red-yellow "needs Damir", the same as the ✻ of damir.claude-sesije.

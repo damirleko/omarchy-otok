@@ -790,7 +790,7 @@ Item {
           anchors.verticalCenter: parent.verticalCenter
           visible: field.text === ""
           font.pixelSize: Style.font.bodySmall
-          color: row.otok.dim(0.65)
+          color: Theme.sheer ? Theme.fg(0.55) : row.otok.dim(0.65)
           text: row.v ? "Odgovor, Enter potvrđuje, Esc odustaje" : "Odgovor, Enter šalje, Esc odustaje"
         }
       }

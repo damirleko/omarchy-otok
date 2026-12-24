@@ -14,7 +14,7 @@ QtObject {
   id: theme
 
   readonly property var all: [{ name: "otok", label: "Otok" }, { name: "omarchy-colors", label: "Omarchy boje" },
-    { name: "omarchy", label: "Omarchy" }, { name: "terminal", label: "Terminal" }]
+    { name: "omarchy", label: "Omarchy" }, { name: "glass", label: "Staklo" }, { name: "terminal", label: "Terminal" }]
   function known(n) { return all.some(function(t) { return t.name === n }) ? n : "otok" }
   property string name: "otok"
   // "Omarchy" is drawn as the system's own panels: opaque, the system's corners, a line round the card and the capsule.
@@ -22,7 +22,12 @@ QtObject {
   function flattened(n) { return n === "omarchy" || n === "terminal" }
   readonly property bool flat: flattened(name)
   // Whether the colors of the states come from the palette of the Omarchy theme.
-  function paletted(n) { return n === "omarchy-colors" || n === "omarchy" || n === "terminal" }
+  function paletted(n) { return n === "omarchy-colors" || n === "omarchy" || n === "glass" || n === "terminal" }
+  // "Staklo" (1.105.0): thin see-through grounds, a light line round the card and the capsule, stronger pale words.
+  function glassy(n) { return n === "glass" }
+  readonly property bool clear: glassy(name)
+  // Whether the capsule, the drops and the card have a line of their own.
+  readonly property bool edged: flat || clear
   // "Terminal" has no fills: a card, a row, a button or a field is a thin line.
   function wired(n) { return n === "terminal" }
   readonly property bool wire: wired(name)
@@ -133,24 +138,44 @@ QtObject {
   // The full black capsule (A, Damir, 14.12.2026.); on a light theme the words are dark, so there it is the theme's ground.
   function capsuleOf(n) {
     if (flattened(n)) return groundOf(n)
+    // On a light theme the words are dark, so the glass of the capsule is light there.
+    if (glassy(n)) return light ? Util.alpha(Commons.Color.background, 0.72) : Qt.rgba(0, 0, 0, 0.34)
     if (paletted(n)) return Qt.tint(Commons.Color.background, Util.alpha(role(n, Commons.Color.accent), 0.13))
     return light ? Commons.Color.background : Qt.color("#000000")
   }
   function groundOf(n) {
     var base = Commons.Color.popups.background
     if (flattened(n)) return Util.alpha(base, 1)
-    return paletted(n) ? Util.alpha(Qt.tint(base, Util.alpha(role(n, Commons.Color.accent), 0.08)), base.a) : base
+    return paletted(n) && !glassy(n) ? Util.alpha(Qt.tint(base, Util.alpha(role(n, Commons.Color.accent), 0.08)), base.a) : base
   }
   // The card and the overview are glass (opaque in "Omarchy"), as the rest of the system (Damir, 16.12.2026.), blurred by Hyprland. A theme's
   // lower alpha is kept; under 0.55 the words would not be readable over a bright window.
-  function cardGroundOf(n) { return flattened(n) ? groundOf(n) : Util.alpha(groundOf(n), Math.max(0.55, Math.min(Commons.Color.popups.background.a, 0.78))) }
+  // "Staklo" is the thinnest: 0.55, just over ignore_alpha = 0.5 of damir-otok, so it is blurred; on a light theme dark words need more.
+  function cardGroundOf(n) { return glassy(n) ? Util.alpha(groundOf(n), light ? 0.72 : 0.55) : flattened(n) ? groundOf(n) : Util.alpha(groundOf(n), Math.max(0.55, Math.min(Commons.Color.popups.background.a, 0.78))) }
   readonly property color capsule: capsuleOf(name)
   readonly property color ground: groundOf(name)
   readonly property color solid: Util.alpha(ground, 1)  // bubbles, and what cuts one thing out of another
   readonly property color cardGround: cardGroundOf(name)
-  readonly property color rim: wire ? accent : Commons.Color.popups.border  // the outer edge of the card and of a bubble; the accent in "Terminal"
+  function rimOf(n) {
+    if (wired(n)) return role(n, Commons.Color.accent)
+    if (glassy(n)) return light ? Util.alpha(Commons.Color.popups.text, 0.3) : Qt.rgba(1, 1, 1, 0.36)
+    return Commons.Color.popups.border
+  }
+  readonly property color rim: rimOf(name)  // the outer edge of the card and of a bubble
   readonly property color seam: Qt.tint(Commons.Color.background, Util.alpha(Commons.Color.popups.text, 0.2))  // lines between the parts of the capsule
 
+  // On the thin dark glass the things inside have a light edge of their own (the sketch of 1.105.0).
+  readonly property bool sheer: clear && !light
+  // A line in the colour of the words, or one already white (the hem), is white and at least 0.2, any other keeps its
+  // colour (a muted one of a palette too) and is at least 0.55; none stays none.
+  function sheen(line) {
+    var c = Qt.color(line)
+    if (c.a === 0) return c
+    var words = Qt.colorEqual(Util.alpha(c, 1), Util.alpha(Commons.Color.popups.text, 1)) || Qt.colorEqual(Util.alpha(c, 1), "#ffffff")
+    return words ? Qt.rgba(1, 1, 1, Math.max(c.a, 0.2)) : Util.alpha(c, Math.max(c.a, 0.55))
+  }
+  // The least a pale word may be on the thin glass of a dark theme.
+  function words(part) { return sheer ? Math.max(0.88, part) : part }
   function fg(alpha) { return Util.alpha(Commons.Color.popups.text, alpha) }  // fills, thin lines, pale signs
   function stroke(alpha) { return Util.alpha(Commons.Color.popups.text, alpha) }  // edges of things
   // A corner of `px` in base units already scaled. In "Omarchy" it follows the system's rounding: the outer corner of the card
@@ -158,16 +183,17 @@ QtObject {
   // rings of the limits and the dots of a state stay round: they do not ask here.
   function radiusOf(n, px) { return wired(n) ? 0 : flattened(n) ? px * Math.min(1, (Number(Style.cornerRadius) || 0) / Style.space(24)) : px }
   function radius(px) { return radiusOf(name, px) }
-  // In "Omarchy" a soft line round the things inside the card that have none of their own.
-  readonly property int hem: flat ? 1 : 0
-  readonly property color hemColor: wire ? stroke(0.28) : stroke(0.12)
+  // In "Omarchy" and on the dark glass of "Staklo" a soft line round the things inside the card that have none of their own.
+  readonly property int hem: flat || sheer ? 1 : 0
+  readonly property color hemColor: wire ? stroke(0.28) : sheer ? sheen(stroke(0.12)) : stroke(0.12)
 
-  // ---- the lines of "Terminal"; in the other themes these give back what they were given
+  // ---- the lines of "Terminal"; in the other themes these give back what they were given (the edge of "Staklo" aside)
 
   // The fill of a thing: none.
   function fill(color) { return wire ? Qt.rgba(0, 0, 0, 0) : color }
   // Its line: grey, or `hue` of its state; lighter under the mouse (`hot`); the accent when it is chosen (`on`).
   function edge(today, hot, on, hue) {
+    if (sheer) return sheen(today)
     if (!wire) return today
     if (on) return accent
     if (!hue) return stroke(hot ? 0.65 : 0.28)

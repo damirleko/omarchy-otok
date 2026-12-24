@@ -2163,7 +2163,7 @@ Item {
           radius: Theme.radius(Style.space(14))
           color: Theme.fill(Theme.fg(boardCol.lit ? 0.07 : 0.035))
           border.width: boardCol.lit ? Theme.edgeWidth(1.5, true) : Theme.hem
-          border.color: Theme.edge(boardCol.lit || !Theme.flat ? Util.alpha(boardCol.modelData.color || Commons.Color.popups.text, 0.85) : Theme.hemColor, false, boardCol.lit)
+          border.color: Theme.edge(boardCol.lit || !Theme.hem ? Util.alpha(boardCol.modelData.color || Commons.Color.popups.text, 0.85) : Theme.hemColor, false, boardCol.lit)
           Behavior on color { ColorAnimation { duration: Style.duration(120) } }
         }
         Item {  // the head: the state's sign in Linear's color and how many are in it; the name is in the bubble
@@ -3201,7 +3201,7 @@ Item {
           Plain {
             visible: searchInput.text === ""
             anchors { left: searchInput.left; verticalCenter: parent.verticalCenter }
-            font.pixelSize: Style.font.bodySmall; color: view.otok.dim(0.4); text: "Traži\u2026"
+            font.pixelSize: Style.font.bodySmall; color: Theme.sheer ? Theme.fg(0.55) : view.otok.dim(0.4); text: "Traži\u2026"
             Accessible.ignored: true
           }
           TextInput {
@@ -3534,7 +3534,7 @@ Item {
           Plain {
             visible: timerInput.text === ""
             anchors { left: timerInput.left; verticalCenter: parent.verticalCenter }
-            font.pixelSize: Style.font.bodySmall; color: view.otok.dim(0.4); text: "Minute"
+            font.pixelSize: Style.font.bodySmall; color: Theme.sheer ? Theme.fg(0.55) : view.otok.dim(0.4); text: "Minute"
             Accessible.ignored: true
           }
           Plain {
