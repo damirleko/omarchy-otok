@@ -82,8 +82,8 @@ Item {
 
     function test_01_the_theme_is_there_and_is_kept() {
       compare(Theme.known("terminal"), "terminal")
-      compare(Theme.all[3].label, "Terminal")
-      compare(Theme.all.length, 4)
+      compare(Theme.all[4].label, "Terminal")  // "Staklo" stands before it since 1.105.0
+      compare(Theme.all.length, 5)
       var s = root.service(); s.demo = false
       s.prefs.setText("{}"); s.prefs.loaded()
       s.setTheme("terminal")
@@ -91,17 +91,17 @@ Item {
       compare(JSON.parse(s.prefs.text()).theme, "terminal")
       s.destroy()
     }
-    function test_02_the_fourth_tile_and_the_key_4() {
+    function test_02_the_fifth_tile_and_the_key_5() {
       var s = root.service(), v = open(s)
       s.toggleSettings()
       wait(30)
       verify(!!root.find(v, "theme-terminal"), "the tile")
-      verify(root.find(v, "theme-mono") === null && root.find(v, "theme-glass") === null)
+      verify(root.find(v, "theme-mono") === null)
       var pic = root.find(root.find(v, "theme-terminal"), "thumb")
       var card = root.find(pic, "thumbCard")
       compare(card.radius, 0)
       compare(card.color.a, 1)
-      verify(s.settingsKey({ key: Qt.Key_4, text: "4", modifiers: 0 }))
+      verify(s.settingsKey({ key: Qt.Key_5, text: "5", modifiers: 0 }))
       compare(s.themeName, "terminal")
       same(card.border.color, Theme.accent, "its edge")
       same(root.find(root.find(v, "theme-omarchy"), "thumbCard").border.color, Commons.Color.popups.border, "the other picture keeps its own edge")

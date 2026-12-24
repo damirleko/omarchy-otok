@@ -17,6 +17,8 @@ Shape {
   property real tall: 0  // the card's height, line to line
   property color edge
   property color fill
+  // How far up the fill goes over the capsule's line. Glass stops at its edge: two thin layers would make a darker strip.
+  readonly property real seat: Theme.clear ? rootY + 0.5 : rootY - 1
   preferredRendererType: Shape.CurveRenderer
   visible: at > 0 && at < 800
 
@@ -99,8 +101,8 @@ Shape {
   ShapePath {
     strokeColor: "transparent"; strokeWidth: -1
     fillColor: drop.fill
-    // Over the capsule's own line, no further: the clock is right above.
-    PathSvg { path: drop.now.map(function(o) { return drop.svg(o) + (o.open ? "V" + (drop.rootY - 1) + "H" + o.from[0].toFixed(2) : "") + "Z" }).join("") }
+    // Over the capsule's own line (`seat`), no further: the clock is right above.
+    PathSvg { path: drop.now.map(function(o) { return drop.svg(o) + (o.open ? "V" + drop.seat + "H" + o.from[0].toFixed(2) : "") + "Z" }).join("") }
   }
   ShapePath {
     strokeColor: drop.edge; strokeWidth: 1

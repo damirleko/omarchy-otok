@@ -155,7 +155,7 @@ BarWidget {
     height: Style.space(20)
     radius: Theme.radius(height / 2)
     color: root.otok ? root.otok.capsule : Commons.Color.background  // full black, no line (A, Damir, 14.12.2026.)
-    border { width: Theme.flat ? 1 : 0; color: Theme.rim }  // only "Omarchy" has the line of the system's panels
+    border { width: Theme.edged ? 1 : 0; color: Theme.rim }  // "Omarchy", "Staklo" and "Terminal" have a line
     transform: Press { origin.x: pill.width / 2 }
   }
   // Orange while an agent asks, green once when a job is done. Under the face and the rhythm, and it takes no click.
@@ -185,7 +185,7 @@ BarWidget {
     music: root.musicOn
     jolt: root.jolt
     art: root.sound ? root.sound.art : ""
-    cut: pill.color
+    cut: Qt.tint(Commons.Color.background, pill.color)  // full, though the capsule is glass
     opacity: root.leadRoom === 0 ? 0 : 1  // an empty clip does not cut everything off
   }
   PillEnd {
@@ -205,7 +205,7 @@ BarWidget {
     trailLinear: root.kept ? root.kept.linear : root.trailLinear
     trailTone: root.kept ? root.kept.tone : root.trailOn ? root.otok.kindTone(root.otok.trailRows[0].kind) : "transparent"
     trailInk: root.otok ? root.otok.filledInk : "#0F1215"
-    cut: pill.color
+    cut: Qt.tint(Commons.Color.background, pill.color)  // full, though the capsule is glass
     opacity: root.room === 0 ? 0 : 1
     // Around the middle of the capsule, which is before this when it holds the clock.
     transform: Press { origin.x: (root.withClock ? root.gap - root.clockWidth : pill.x) + pill.width / 2 - tail.x }

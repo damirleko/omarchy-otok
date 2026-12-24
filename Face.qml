@@ -48,7 +48,7 @@ ClippingRectangle {
   }
   // A worker of a bot without a picture: a gear, so it is not taken for Claude.
   Ring { objectName: "faceMark"; visible: face.mark !== ""; anchors.centerIn: parent; width: Style.space(20); kind: face.mark === "" ? "done" : face.mark; cross: true; tint: face.markTone; live: face.live }
-  Plain { anchors.centerIn: parent; visible: !face.avatar && !face.logo && face.mark === ""; font.pixelSize: Style.font.title; text: face.worker ? "⚙" : face.sign; color: face.worker ? Theme.fg(0.7) : face.ink }
+  Plain { anchors.centerIn: parent; visible: !face.avatar && !face.logo && face.mark === ""; font.pixelSize: Style.font.title; text: face.worker ? "⚙" : face.sign; color: face.worker ? Theme.fg(Theme.words(0.7)) : face.ink }
   Rectangle {
     visible: face.worker && face.avatar !== ""
     anchors { right: parent.right; bottom: parent.bottom; margins: Style.space(1) }

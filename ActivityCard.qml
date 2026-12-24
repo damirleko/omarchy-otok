@@ -185,7 +185,7 @@ ClippingRectangle {
   }
   Rectangle {
     objectName: "cardRim"
-    visible: card.wide || Theme.flat
+    visible: card.wide || Theme.hem > 0
     anchors.fill: parent
     radius: card.radius
     color: "transparent"
