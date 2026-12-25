@@ -402,6 +402,8 @@ Item {
       compare(s.otok.todayView, "cards", "Danas se ne mijenja")
       compare(list.contentY, 0, "popis je na vrhu")
       compare(s.view.jobOpen, "neki-posao", "koraci desno se ne diraju s PR-ovima")
+      verify(!s.view.listPick, "izbor zatvara kapsulu")
+      mouseClick(headButton(s), 14, 13); wait(250)
       pick(s, "viewCardsMouse")
       compare(s.otok.prsView, "cards")
       gone(s)

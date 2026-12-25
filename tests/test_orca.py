@@ -8,6 +8,13 @@ FAKE = """#!/bin/sh
 echo "$*" >> "$HOME/calls"
 echo '{"ok": true, "result": {"worktrees": [], "items": []}}'
 """
+# watch.py as on a computer without Amp: one installed for the whole system has no login in the test's HOME, so its calls fail.
+NO_SYSTEM_AMP = """
+import os, runpy, sys
+real = os.access
+os.access = lambda p, *a, **k: str(p) not in ("/usr/bin/amp", "/bin/amp", "/usr/bin/amp-desktop", "/bin/amp-desktop", "/opt/amp/amp-desktop") and real(p, *a, **k)
+runpy.run_path(sys.argv[1], run_name="__main__")
+"""
 
 
 class Running(unittest.TestCase):
@@ -135,7 +142,7 @@ class Blind(unittest.TestCase):
 
     def watch(self, steps):
         """watch.py with steps [(seconds to wait, then a line for its stdin, or a function to call)]; the snapshots it printed."""
-        p = subprocess.Popen([sys.executable, "-I", os.path.join(DIR, "watch.py")], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+        p = subprocess.Popen([sys.executable, "-I", "-c", NO_SYSTEM_AMP, os.path.join(DIR, "watch.py")], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                              stderr=subprocess.DEVNULL, text=True, env={"HOME": self.home, "PATH": "/usr/bin:/bin"})
         for seconds, line in steps:
             time.sleep(seconds)
@@ -177,7 +184,7 @@ class Blind(unittest.TestCase):
         dead = subprocess.Popen(["sleep", "60"])
         self.addCleanup(dead.kill)
         self.runtime(dead.pid)
-        p = subprocess.Popen([sys.executable, "-I", os.path.join(DIR, "watch.py")], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+        p = subprocess.Popen([sys.executable, "-I", "-c", NO_SYSTEM_AMP, os.path.join(DIR, "watch.py")], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                              stderr=subprocess.DEVNULL, text=True, env={"HOME": self.home, "PATH": "/usr/bin:/bin"})
         time.sleep(1.5)
         dead.kill()
