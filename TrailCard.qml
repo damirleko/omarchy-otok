@@ -15,6 +15,15 @@ Item {
   readonly property var rows: otok ? otok.trail : []
   readonly property int most: 8
   readonly property real rowHeight: Style.space(36)
+  // The row under the mouse and its middle on the card, for the bubble of details (TrailTip.qml, 1.106.0). From where the mouse is and how far
+  // the list is scrolled, so it is the row that is there also when the list moves under a still mouse.
+  // On the card itself: an item over the rows would take the hover from them (their ground and ×).
+  HoverHandler { id: over }
+  readonly property real overIn: over.point.position.y - list.y  // from the top of what of the list is seen
+  readonly property int overAt: over.hovered && overIn >= 0 && overIn < list.height && over.point.position.x >= list.x && over.point.position.x < list.x + list.width
+    ? Math.floor((overIn + list.contentY) / rowHeight) : -1
+  readonly property var overRow: rows[overAt] || null
+  readonly property real overY: list.y + (overAt + 0.5) * rowHeight - list.contentY
   readonly property int karlos: rows.filter(function(r) { return String(r.kind).indexOf("karlo") === 0 }).length
   readonly property int linears: rows.filter(function(r) { return String(r.kind).indexOf("linear") === 0 }).length  // Linear's (1.80.0) are in the same trail
   readonly property bool allLinear: rows.length > 0 && linears === rows.length
