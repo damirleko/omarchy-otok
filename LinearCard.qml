@@ -25,8 +25,7 @@ Item {
   readonly property real textX: inset + face + Style.space(13)
   readonly property real button: Style.space(B.SIZE)
   readonly property var lineRows: jobs.slice(0, most).map(function(j) { return { id: j.key, job: j } })
-  function prioWord(p) { return ["Bez važnosti", "Hitno", "Visoka važnost", "Srednja važnost", "Niska važnost"][Math.max(0, Math.min(4, p || 0))] }
-  function signWords(j) { return [prioWord(j.priority), String(j.stateName || "")].filter(function(t) { return t !== "" }).join(" \u00B7 ") }
+  function signWords(j) { return [LI.prioWord(j.priority), String(j.stateName || "")].filter(function(t) { return t !== "" }).join(" \u00B7 ") }
   function dismiss() { if (many) otok.linearDismissAll(); else otok.linearDismiss(job) }
 
   // The motion: once as the card comes, and never again (none at all with Style.reduceMotion).

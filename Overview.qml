@@ -1766,7 +1766,7 @@ Item {
     readonly property string prMark: !pr ? "" : pr.kind === "merged" ? "merged" : prNow && prNow.conflict === true ? "conf" : "open"
     readonly property string prSign: ({ merged: "\u{F062D}", conf: "\u{F0026}", open: "\u{F04C2}" })[prMark] || ""
     readonly property color prInk: prMark === "conf" ? view.otok.ink(Theme.urgent) : view.signInk.prs
-    readonly property string prioWord: ["Bez važnosti", "Hitno", "Visoka važnost", "Srednja važnost", "Niska važnost"][prio]
+    readonly property string prioWord: LI.prioWord(prio)
     readonly property string prWord: ({ merged: "PR spojen", conf: "PR ima sukob", open: "PR otvoren" })[prMark] || ""
     readonly property string branch: String(modelData.branchName || "").trim()
     property bool cut: false  // the title is cut, so the bubble has it whole

@@ -478,7 +478,7 @@ PanelWindow {
         width: parent.width
         sourceComponent: NoteCard { otok: win.otok; group: win.noteGroup }
       }
-      Loader { active: win.trailing && win.up; visible: active; width: parent.width; sourceComponent: TrailCard { otok: win.otok } }
+      Loader { id: trailCard; active: win.trailing && win.up; visible: active; width: parent.width; sourceComponent: TrailCard { otok: win.otok } }
       Loader { active: win.limited && win.up && !!win.otok.music && win.otok.musicHeld; visible: active; width: parent.width; sourceComponent: Music { otok: win.otok } }
       // Rows that stay slide to their new place; only a new one fades in (Pomocnik 9.12.2026., Apple's HIG).
       move: Transition { enabled: !Style.reduceMotion; NumberAnimation { properties: "y"; duration: keyedRows.moving ? Style.duration(220) : 0; easing.type: Easing.OutCubic }
@@ -611,6 +611,21 @@ PanelWindow {
     maxWidth: pill.width
     x: pill.x
     y: pill.y + pill.height + Style.space(4)
+  }
+  // The details of the row of the trail under the mouse, beside the card (1.106.0).
+  TrailTip {
+    id: trailTip
+    objectName: "trailTip"
+    readonly property var card: trailCard.item
+    otok: win.otok
+    row: win.wanted && card ? card.overRow : null
+    open: row !== null
+    who: row ? row.id + "|" + row.kind + "|" + row.made : ""
+    cardX: pill.x
+    cardWidth: pill.width
+    rowY: card ? pill.y + trailCard.y - scroll.contentY + card.overY : 0
+    screenWidth: win.width
+    screenHeight: win.height
   }
   onUpChanged: {
     if (up) return
