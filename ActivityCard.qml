@@ -332,8 +332,8 @@ ClippingRectangle {
       load: card.d.load || 0
     }
     Plain { objectName: "cardMainCount"; visible: card.act.kind === "main" && !card.ended; anchors.verticalCenter: parent.verticalCenter; elide: Text.ElideNone; font.pixelSize: Style.font.title; font.bold: true; text: card.d.count || "" }
-    Chip { id: stopKey; objectName: "cardStop"; bubble: false; visible: !card.ended && card.act.kind === "rec"; glyph: "\u{F04DB}"; tip: "Zaustavi"; tint: Theme.urgent; glow: 1; ink: card.otok.filledInk; onClicked: card.otok.stopFilm() }
-    Chip { id: dropKey; objectName: "cardDrop"; bubble: false; visible: !card.ended && card.act.kind === "reminder"; glyph: "\u{F0156}"; tip: "Obriši"; onClicked: card.otok.dropReminder(card.rem) }
+    Chip { id: stopKey; objectName: "cardStop"; bubble: false; visible: !card.ended && card.act.kind === "rec"; glyph: "\u{F04DB}"; tip: "Zaustavi"; tint: Theme.urgent; glow: 1; ink: card.otok.filledInk; onClicked: { card.view.takeByHand(card.act.id); card.otok.stopFilm() } }
+    Chip { id: dropKey; objectName: "cardDrop"; bubble: false; visible: !card.ended && card.act.kind === "reminder"; glyph: "\u{F0156}"; tip: "Obriši"; onClicked: { card.view.takeByHand(card.act.id); card.otok.dropReminder(card.rem) } }
   }
   // The result of tests: the mark on the right (its wash is under the words, above).
   Ring {

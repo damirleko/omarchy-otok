@@ -46,14 +46,25 @@ Item {
     if (on) next[id] = true; else delete next[id]
     hotAsks = next
   }
-  function takeActs() { if (!still && AC.key(actsNow) !== AC.key(acts)) acts = actsNow }
+  // What Damir takes away himself with a click on a card (a reminder, the recording) goes at once, also while the row
+  // stands still; nothing else comes or goes with it.
+  property var byHand: ({})
+  function takeByHand(id) { byHand[id] = true }
+  function takeActs() {
+    var now = actsNow
+    var next = !still ? now : acts.filter(function(a) { return !byHand[a.id] || now.some(function(b) { return b.id === a.id }) })
+    if (!still) byHand = ({})
+    if (AC.key(next) !== AC.key(acts)) acts = next
+  }
   onActsNowChanged: takeActs()
   onStillChanged: takeActs()
-  // The agents that have a card are not in the line of the day, nor are those that wait for one while the row stands still.
+  // The agents that have a card are not in the line of the day. Nor is one that the mouse keeps from a card it would
+  // otherwise get (it would come under the mouse as a row and leave it again); one behind "+N" is.
   readonly property var carded: {
     var now = actsNow, shown = acts  // actsNow first: read late, it would change `acts` in the middle of this binding
-    var waiting = now.filter(function(a) { return a.kind === "agent" && !shown.some(function(b) { return b.id === a.id }) })
-    return AC.carded(shown).concat(waiting.map(function(a) { return a.rid }))
+    var out = AC.carded(shown)
+    if (otok.hovered !== true) return out
+    return out.concat(AC.carded(now).filter(function(rid) { return !shown.some(function(a) { return a.rid === rid }) }))
   }
   // The top over both sides: the row of cards, then the questions of the agents. When its height changes while the
   // overview is open it slides there (1.107.0); the island's window goes with it (`sliding`), so its edge cuts nothing.
@@ -3072,7 +3083,14 @@ Item {
     }
   }
 
-  ActivityStrip { id: strip; objectName: "strip"; view: view; otok: view.otok; width: parent.width }
+  // While the top slides down the row is cut where the columns under it are, so its cards are not drawn over them.
+  Item {
+    id: stripBox
+    width: parent.width
+    height: view.stripH
+    clip: stripSlide.running
+    ActivityStrip { id: strip; objectName: "strip"; view: view; otok: view.otok; width: parent.width }
+  }
   // The questions of the agents, over both sides (1.107.0), so the sides stay as high as each other. Cut only while it slides.
   Item {
     id: askBox
@@ -3117,7 +3135,7 @@ Item {
     y: view.bandH
     objectName: "peopleColumn"
     width: parent.width - facts.width
-    move: Transition { enabled: !Style.reduceMotion; NumberAnimation { properties: "y"; duration: 0 }
+    move: Transition { enabled: !Style.reduceMotion
       NumberAnimation { property: "opacity"; to: 1; duration: Style.duration(220); easing.type: Easing.OutCubic } }
     add: Transition { enabled: !Style.reduceMotion; NumberAnimation { property: "opacity"; from: 0; to: 1; duration: Style.duration(220); easing.type: Easing.OutCubic } }
     Part {

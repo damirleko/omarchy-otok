@@ -83,8 +83,8 @@ Item {
       property var dropped: []
       function setFilm(rec, reminders, time) { film = { some: rec > 0 || reminders.length > 0, rec: rec, recTime: rec > 0 ? time || "05:43" : "", reminders: reminders, part: function(r) { return r.part || 60 }, until: function(r) { return "10 min" } } }
       property var film: ({ some: false, rec: 0, recTime: "", reminders: [], part: function(r) { return 60 }, until: function(r) { return "10 min" } })
-      function stopFilm() { stops++ }
-      function dropReminder(r) { dropped = dropped.concat([r.timer]) }
+      function stopFilm() { stops++; setFilm(0, film.reminders) }
+      function dropReminder(r) { dropped = dropped.concat([r.timer]); setFilm(film.rec, film.reminders.filter(function(x) { return x.timer !== r.timer })) }
       property bool hushed: false
       property color attention: "#FF5A1F"
       property color waitColor: "#FF5A1F"
@@ -332,10 +332,85 @@ Item {
       compare(dayRows(s.view), ["a3", "a4"], "iza „+N” kao i dosad")
       s.view.rows = work(6)
       wait(100)
-      compare(dayRows(s.view), ["a3", "a4"], "novi čeka karticu")
+      compare(dayRows(s.view), ["a3", "a4", "a5"], "za novoga ionako nema mjesta na traci: u danu je")
       s.otok.hovered = false
       wait(100)
       compare(dayRows(s.view), ["a3", "a4", "a5"])
+      gone(s)
+    }
+  }
+
+  TestCase {
+    name: "Dorada1107"
+    when: windowShown
+    function init() { Style.reduceMotion = false }
+
+    // The overview opened from a card under the mouse: what is there at the opening is on the row.
+    function test_opened_from_a_card_under_the_mouse_the_agents_are_on_the_row() {
+      var s = service(), isl = loadIsland(s)
+      isl.backingWindowVisible = true
+      s.active = [{ key: "w1", app: "claude", name: "Claude", avatar: "", text: "Posao", said: "", since: Date.now(), pids: [] }]
+      s.at = "T"
+      s.shown = { k: "list", jobs: [] }
+      wait(600)
+      s.hovered = true
+      s.toggleAll("", false)
+      wait(600)
+      var people = findByName(isl.contentItem, "peopleColumn") || findByName(isl, "peopleColumn")
+      verify(people, "pregled je otvoren")
+      var view = people.parent
+      compare(view.works.length, 1, "agent je u redovima")
+      compare(view.acts.map(function(a) { return a.kind }), ["agent"])
+      isl.destroy(); s.destroy()
+    }
+    // What Damir takes away with a click in the overview goes at once; the other cards stand still.
+    function test_what_is_removed_by_hand_goes_at_once_and_the_rest_stands_still() {
+      var s = setup({}, [])
+      s.otok.setFilm(Date.now() - 1000, [reminder(0), reminder(1)])
+      wait(850)
+      s.otok.hovered = true
+      compare(acts(s.view), ["rec", "rem:t0", "rem:t1"])
+      s.view.rows = work(1)  // comes under the mouse: it waits
+      wait(300)
+      var drop = findByName(cards(s.view)[1], "cardDrop")
+      mouseClick(drop)
+      wait(60)
+      compare(s.otok.dropped, ["t0"])
+      compare(acts(s.view), ["rec", "rem:t1"], "obrisani ode odmah, agent i dalje čeka")
+      wait(300)
+      mouseClick(findByName(cards(s.view)[0], "cardStop"))
+      wait(60)
+      compare(acts(s.view), ["rem:t1"], "zaustavljeno snimanje ode odmah")
+      s.otok.setFilm(0, [])  // the other one runs out by itself
+      wait(60)
+      compare(acts(s.view), ["rem:t1"], "istekli ostaje dok je miš tu")
+      s.otok.hovered = false
+      compare(acts(s.view), ["agent:a0"])
+      gone(s)
+    }
+    function test_an_agent_that_comes_while_a_note_is_typed_is_in_the_day() {
+      var s = setup({}, [])
+      wait(100)
+      s.otok.typingKey = "jot"
+      s.view.rows = work(1)
+      wait(100)
+      compare(dayRows(s.view), ["a0"], "miš nije na pregledu: kao i prije")
+      gone(s)
+    }
+    // While the top slides down the cards of the row are not drawn over the columns under them.
+    function test_the_cards_do_not_lie_over_the_columns_while_the_top_slides() {
+      var s = setup({}, [])
+      wait(850)
+      s.otok.music = player()
+      s.view.rows = work(1)
+      wait(30)
+      var people = findByName(s.view, "peopleColumn"), c = cards(s.view)[0]
+      var bottom = c.mapToItem(s.view, 0, c.height).y
+      for (var p = c.parent; p && p !== s.view; p = p.parent) if (p.clip) bottom = Math.min(bottom, p.mapToItem(s.view, 0, p.height).y)
+      verify(people.y < 110, "još klizi: " + people.y)
+      verify(bottom <= people.y + 0.5, "kartica do " + bottom + ", stupci od " + people.y)
+      wait(400)
+      compare(c.mapToItem(s.view, 0, c.height).y, people.y)
       gone(s)
     }
   }
