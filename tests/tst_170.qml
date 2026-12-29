@@ -1008,7 +1008,7 @@ Item {
     name: "Sides170"
     when: windowShown
 
-    function test_both_columns_are_470_and_a_question_widens_both_alike() {
+    function test_both_columns_are_470_and_a_question_widens_neither() {
       var s = setup({ music: player() }, work(1))
       wait(60)
       compare(s.view.leftWidth, 470)
@@ -1016,26 +1016,22 @@ Item {
       compare(findByName(s.view, "factsColumn").width, 470)
       compare(s.view.wanted, 940)
       gone(s)
-      // a question that needs more
       var ask = { id: "q1", kind: "need", jobs: [{ key: "q1", name: "Claude", app: "claude", text: "Smijem li?", ask: "Smijem li?", best: -1, since: Date.now() }] }
       var s2 = setup({}, [ask])
-      var row = findAllByName(s2.view, "askRow")[0]
       wait(60)
-      s2.view.leftWidth = 505  // what the measure of a wide question gives; the right side follows at once
-      compare(s2.view.factsWidth, 505)
-      compare(findByName(s2.view, "factsColumn").width, 505)
-      compare(s2.view.wanted, 1010)
-      s2.view.leftWidth = 600
-      compare(s2.view.factsWidth, 600, "most 520 računa measureLeft, ne svojstvo")
+      compare(s2.view.factsWidth, 470)
+      compare(s2.view.wanted, 940)
       gone(s2)
     }
-    function test_a_wide_question_is_measured_to_520_at_most() {
+    // 1.107.0: the question lies over both sides, so however long it is nothing widens.
+    function test_a_long_question_widens_nothing() {
       var long = "Vrlo dugo pitanje koje traži više širine nego što je ima. ".repeat(6)
       var ask = { id: "q1", kind: "need", jobs: [{ key: "q1", name: "Claude", app: "claude", text: long, ask: long, best: -1, since: Date.now() }] }
       var s = setup({}, [ask])
       wait(80)
-      verify(s.view.leftWidth >= 470 && s.view.leftWidth <= 520, "širina " + s.view.leftWidth)
-      compare(s.view.factsWidth, s.view.leftWidth)
+      compare(s.view.leftWidth, 470)
+      compare(s.view.factsWidth, 470)
+      compare(s.view.wanted, 940)
       gone(s)
     }
     function test_all_eight_limits_fit_without_a_plus_as_the_big_card_and_three_small_ones() {
@@ -1052,36 +1048,15 @@ Item {
       })
       gone(s)
     }
-    function test_the_left_side_is_measured_again_when_the_font_is_there_once_and_not_under_the_mouse() {
+    function test_another_font_does_not_widen_a_question_either() {
       var ask = { id: "q1", kind: "need", jobs: [{ key: "q1", name: "Claude", app: "claude", text: "Smijem li?", ask: "Smijem li?", best: -1, since: Date.now() }] }
       var s = setup({}, [ask])
       wait(60)
       var family = Style.font.family
-      compare(s.view.leftWidth, 470)
-      s.view.leftWidth = 505  // what an earlier measure left
       Style.font.family = "DejaVu Serif"
       wait(60)
-      compare(s.view.leftWidth, 470, "font stigao, mjera ponovljena")
-      s.view.leftWidth = 505
-      wait(60)
-      compare(s.view.leftWidth, 505, "samo kad font stigne")
-      // under the mouse it waits and takes it when that is over
-      s.view.askHot("q1", true)
-      Style.font.family = family
-      wait(60)
-      compare(s.view.leftWidth, 505, "miš je na pitanju")
-      s.view.askHot("q1", false)
-      wait(60)
-      compare(s.view.leftWidth, 470, "mjeri kad je miš otišao")
-      // and while a note is typed
-      s.view.leftWidth = 505
-      s.otok.typingKey = "jot"
-      Style.font.family = "DejaVu Serif"
-      wait(60)
-      compare(s.view.leftWidth, 505, "tipka se")
-      s.otok.typingKey = ""
-      wait(60)
       compare(s.view.leftWidth, 470)
+      compare(s.view.wanted, 940)
       Style.font.family = family
       gone(s)
     }
@@ -1117,13 +1092,13 @@ Item {
       compare(findByName(s2.view, "factsColumn").y, 74, "oba stupca ispod kartica")
       gone(s0); gone(s2)
     }
-    function test_with_one_question_under_the_cards_its_right_edge_is_that_of_the_card_above() {
+    function test_with_one_question_under_the_cards_its_edges_are_those_of_the_row() {
       var ask = { id: "q1", kind: "need", jobs: [{ key: "q1", name: "Claude", app: "claude", text: "Smijem li?", ask: "Smijem li?", best: -1, since: Date.now() }] }
       var s = setup({}, work(2).concat([ask]))  // 1.77.0: the card of the music is narrower than half, so two cards of agents
       wait(80)
       var c = cards(s.view), tile = findByName(s.view, "askTile")
       var t = tile.mapToItem(s.view, 0, 0)
-      compare(t.x + tile.width, c[0].x + c[0].width, "isti desni rub")
+      compare(t.x + tile.width, c[1].x + c[1].width, "desni rub zadnje kartice: pitanje je preko cijele širine")
       compare(t.x, c[0].x, "isti lijevi rub")
       compare(tile.radius, c[0].radius, "isto zaobljenje (16) kao kartica")
       var s0 = setup({}, [ask])

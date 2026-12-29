@@ -416,7 +416,7 @@ Item {
       var otok = mockOtokComp.createObject(root, { notes: box })
       var view = overviewComp.createObject(root, { otok: otok })
       wait(20)
-      verify(view.factsWidth <= view.leftMost)
+      verify(view.factsWidth <= view.leftWidth)
       var row = findByName(view, "noteEntry")
       verify(findByName(row, "entryText").width > 0)
       view.destroy(); otok.destroy(); box.destroy()

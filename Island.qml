@@ -405,7 +405,8 @@ PanelWindow {
     // Its size springs: calmly for an event, quicker for what Damir does himself.
     component Spring: SpringAnimation { spring: win.otok.soft ? 3 : 5; damping: win.otok.soft ? 0.3 : 0.38; epsilon: 0.25 }  // the same two as BarWidget.qml
     Behavior on width { enabled: pill.moving && !Style.reduceMotion; Spring {} }
-    Behavior on height { enabled: pill.moving && !Style.reduceMotion; Spring {} }
+    // While the top of the overview slides (1.107.0) the height follows it as it is: a spring behind it would cut the bottom.
+    Behavior on height { enabled: pill.moving && !Style.reduceMotion && !(overview.item && overview.item.sliding); Spring {} }
     Behavior on scale { enabled: pill.moving; Morph {} }
     Behavior on opacity { enabled: pill.moving; Morph {} }
 

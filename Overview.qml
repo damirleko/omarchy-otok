@@ -27,8 +27,9 @@ Item {
   readonly property var asks: rows.filter(function(r) { return r.kind !== "work" })
   readonly property var works: rows.filter(function(r) { return r.kind === "work" })
   readonly property color soft: otok.dim(0.65)
-  // What goes on now (1.70.0). The row of cards stands still while a note or an answer is typed and while the mouse is on a
-  // question of an agent (the buttons of the question must not run away); when that is over it takes what there is at once.
+  // What goes on now (1.70.0). The row of cards stands still while the mouse is on the overview (1.107.0: a card that came
+  // would push everything under the mouse) and while a note or an answer is typed; when that is over it takes what there
+  // is at once. A question of an agent comes in all the same.
   property bool musicOld: false  // a song paused for long when the overview opened is no activity
   readonly property bool musicPlays: !!otok.music && otok.music.isPlaying === true
   onMusicPlaysChanged: if (musicPlays) musicOld = false  // once it plays it is an activity again, whatever it was
@@ -38,7 +39,7 @@ Item {
     works: works.map(function(r) { var j = (fresh[r.id] || r).jobs[0] || {}; return { id: r.id, app: j.app } }) })
   property var acts: []
   property var hotAsks: ({})
-  readonly property bool still: otok.typingKey !== "" || Object.keys(hotAsks).length > 0
+  readonly property bool still: otok.hovered === true || otok.typingKey !== "" || Object.keys(hotAsks).length > 0
   function askHot(id, on) {
     if (!!hotAsks[id] === on) return
     var next = Object.assign({}, hotAsks)
@@ -47,10 +48,22 @@ Item {
   }
   function takeActs() { if (!still && AC.key(actsNow) !== AC.key(acts)) acts = actsNow }
   onActsNowChanged: takeActs()
-  onStillChanged: { takeActs(); if (!still && fontLate) { fontLate = false; Qt.callLater(measureLeft) } }
-  // The agents that have a card are not in the line of the day.
-  readonly property var carded: AC.carded(acts)
-  readonly property real bandH: strip.height
+  onStillChanged: takeActs()
+  // The agents that have a card are not in the line of the day, nor are those that wait for one while the row stands still.
+  readonly property var carded: {
+    var now = actsNow, shown = acts  // actsNow first: read late, it would change `acts` in the middle of this binding
+    var waiting = now.filter(function(a) { return a.kind === "agent" && !shown.some(function(b) { return b.id === a.id }) })
+    return AC.carded(shown).concat(waiting.map(function(a) { return a.rid }))
+  }
+  // The top over both sides: the row of cards, then the questions of the agents. When its height changes while the
+  // overview is open it slides there (1.107.0); the island's window goes with it (`sliding`), so its edge cuts nothing.
+  property real stripH: strip.height
+  property real askH: asking.implicitHeight
+  Behavior on stripH { enabled: view.slides; NumberAnimation { id: stripSlide; duration: Style.duration(220); easing.type: Easing.OutCubic } }
+  Behavior on askH { enabled: view.slides; NumberAnimation { id: askSlide; duration: Style.duration(220); easing.type: Easing.OutCubic } }
+  readonly property bool slides: warm && !settingsOn && !Style.reduceMotion
+  readonly property bool sliding: stripSlide.running || askSlide.running
+  readonly property real bandH: stripH + askH
   readonly property real pad: Style.space(18)
   // A long list shows this many rows and scrolls the rest in the same place, with no "Još" row
   // (Damir, 14.12.2026.; the row went 15.12.2026.).
@@ -3060,40 +3073,53 @@ Item {
   }
 
   ActivityStrip { id: strip; objectName: "strip"; view: view; otok: view.otok; width: parent.width }
+  // The questions of the agents, over both sides (1.107.0), so the sides stay as high as each other. Cut only while it slides.
+  Item {
+    id: askBox
+    y: view.stripH
+    width: parent.width
+    height: view.askH
+    clip: askSlide.running
+    Column {
+      id: asking
+      objectName: "askColumn"
+      width: parent.width
+      move: Transition { enabled: !Style.reduceMotion; NumberAnimation { properties: "y"; duration: keyedAsks.moving ? Style.duration(220) : 0; easing.type: Easing.OutCubic }
+        NumberAnimation { property: "opacity"; to: 1; duration: Style.duration(220); easing.type: Easing.OutCubic } }
+      add: Transition { enabled: !Style.reduceMotion; NumberAnimation { property: "opacity"; from: 0; to: 1; duration: Style.duration(220); easing.type: Easing.OutCubic } }
+      KeyedModel { id: keyedAsks; source: view.asks }
+      Repeater {
+        id: askRows
+        model: keyedAsks
+        Column {
+          id: ask
+          required property string rid
+          required property int index
+          readonly property var modelData: keyedAsks.row(rid) || ({ id: rid, kind: "need", jobs: [{}] })
+          width: asking.width
+          topPadding: Style.space(index ? 8 : strip.height ? 10 : 8)
+          Item {
+            objectName: "askRow"
+            width: parent.width
+            height: row.height
+            HoverHandler { onHoveredChanged: view.askHot(ask.rid, hovered) }
+            Component.onDestruction: view.askHot(ask.rid, false)
+            // Its edges are those of the cards over it.
+            Tile { objectName: "askTile"; radius: Theme.radius(Style.space(strip.height ? 16 : 18)); x: Style.space(10); width: parent.width - x - Style.space(10); height: parent.height; color: Theme.fill(Util.alpha(view.otok.waitColor, 0.12)); border.color: Theme.edge(Theme.hemColor, false, false, view.otok.waitColor); border.width: Theme.edgeWidth(Theme.hem, false) }
+            IslandRow { id: row; x: Style.space(9); width: parent.width - 2 * x; otok: view.otok; live: view.live; kind: ask.modelData.kind; older: ask.modelData.group === true; jobs: (view.fresh[ask.modelData.id] || ask.modelData).jobs; big: true; overview: true }
+          }
+        }
+      }
+    }
+  }
   Column {
     id: people
     y: view.bandH
     objectName: "peopleColumn"
     width: parent.width - facts.width
-    move: Transition { enabled: !Style.reduceMotion; NumberAnimation { properties: "y"; duration: keyedAsks.moving ? Style.duration(220) : 0; easing.type: Easing.OutCubic }
+    move: Transition { enabled: !Style.reduceMotion; NumberAnimation { properties: "y"; duration: 0 }
       NumberAnimation { property: "opacity"; to: 1; duration: Style.duration(220); easing.type: Easing.OutCubic } }
     add: Transition { enabled: !Style.reduceMotion; NumberAnimation { property: "opacity"; from: 0; to: 1; duration: Style.duration(220); easing.type: Easing.OutCubic } }
-    KeyedModel { id: keyedAsks; source: view.asks }
-    Repeater {
-      id: askRows
-      model: keyedAsks
-      Column {
-        id: ask
-        required property string rid
-        required property int index
-        readonly property var modelData: keyedAsks.row(rid) || ({ id: rid, kind: "need", jobs: [{}] })
-        readonly property real wanted: asking.wanted + 2 * asking.x
-        width: people.width
-        topPadding: Style.space(index ? 0 : view.bandH ? 10 : 8)
-        Item {
-          objectName: "askRow"
-          width: parent.width
-          height: asking.height
-          HoverHandler { onHoveredChanged: view.askHot(ask.rid, hovered) }
-          Component.onDestruction: view.askHot(ask.rid, false)
-          // Under the cards its right edge and the gap are those of a card.
-          Tile { objectName: "askTile"; radius: Theme.radius(Style.space(view.bandH ? 16 : 18)); x: Style.space(10); width: parent.width - x - Style.space(view.bandH ? 5 : 10); height: parent.height; color: Theme.fill(Util.alpha(view.otok.waitColor, 0.12)); border.color: Theme.edge(Theme.hemColor, false, false, view.otok.waitColor); border.width: Theme.edgeWidth(Theme.hem, false) }
-          IslandRow { id: asking; x: Style.space(9); width: parent.width - 2 * x; otok: view.otok; live: view.live; kind: ask.modelData.kind; older: ask.modelData.group === true; jobs: (view.fresh[ask.modelData.id] || ask.modelData).jobs; big: true; overview: true }
-        }
-        Item { width: 1; height: Style.space(8) }
-        Rule {}
-      }
-    }
     Part {
       id: prsPart
       objectName: "prsPart"
@@ -3103,7 +3129,7 @@ Item {
       opacity: view.listHas ? 1 : 0
       onImplicitHeightChanged: Qt.callLater(view.rememberHeights)
       onVisibleChanged: Qt.callLater(view.rememberHeights)
-      first: true  // what is above it (asks, film, music) ends in a rule of its own
+      first: true  // nothing of the left side is above it
       trim: Style.space(5)
       // The icons of the two lists (1.81.0). A click on the one that is not shown shows its list; a click on the shown one opens a capsule beside it with the
       // views, Kartice and Redci, and for Linear also Ploča between them (1.84.0; the one that is on is lit, the name is in the bubble); a click on a view changes it at once, one more on the icon
@@ -3698,23 +3724,9 @@ Item {
   // Between the two sides.
   Hair { id: midRule; x: people.width; y: view.bandH + Style.space(view.bandH ? 12 : 18); width: 1; height: view.height - foot.height - Style.space(6) - y }
 
-  // Both sides are as wide, and a question that needs more widens both.
-  property real leftWidth: leftMin
-  // 470 each (1.70.0); a question widens both, to 520 at most.
-  readonly property real leftMin: Style.space(470)
-  readonly property real leftMost: Style.space(520)
-  function measureLeft() {
-    var most = 0
-    for (var i = 0; i < askRows.count; i++) if (askRows.itemAt(i)) most = Math.max(most, askRows.itemAt(i).wanted)
-    leftWidth = Math.max(leftMin, Math.min(leftMost, Math.ceil(most)))
-  }
+  // Both sides are as wide: 470 each (1.70.0), whatever a question says (1.107.0).
+  readonly property real leftWidth: Style.space(470)
   FontMetrics { id: boldBodyFont; font.family: Style.font.family; font.pixelSize: Style.font.body; font.bold: true }  // the line of a bold title
-  FontMetrics { id: plainFont; font.family: Style.font.family; font.pixelSize: Style.font.bodySmall; onFontChanged: view.fontCame() }
-  FontMetrics { id: boldFont; font.family: Style.font.family; font.pixelSize: Style.font.bodySmall; font.bold: true }
-  // The width of the question is counted again once, when the font is there; not while a note is typed or the mouse is on a
-  // question (the sides must not move under it), then when that is over.
-  property bool fontLate: false
-  function fontCame() { if (still) fontLate = true; else Qt.callLater(measureLeft) }
 
   readonly property real factsWidth: leftWidth
   property var seenHere: ({})  // PRs right-clicked as seen while it is open
@@ -3871,6 +3883,8 @@ Item {
   Keys.onPressed: function(e) { if (otok.settingsKey && otok.settingsKey(e)) e.accepted = true }
   Binding { target: strip; property: "opacity"; value: 0; when: view.settingsOn }
   Binding { target: strip; property: "enabled"; value: false; when: view.settingsOn }
+  Binding { target: askBox; property: "opacity"; value: 0; when: view.settingsOn }
+  Binding { target: askBox; property: "enabled"; value: false; when: view.settingsOn }
   Binding { target: people; property: "opacity"; value: 0; when: view.settingsOn }
   Binding { target: people; property: "enabled"; value: false; when: view.settingsOn }
   Binding { target: facts; property: "opacity"; value: 0; when: view.settingsOn }
@@ -3892,7 +3906,6 @@ Item {
     musicOld = !!otok.music && otok.music.isPlaying !== true && AC.pausedOld(otok.musicPausedAt || 0, Date.now())
     acts = actsNow
     lostSeen = (otok.jotLost || []).length
-    Qt.callLater(measureLeft)
     Qt.callLater(rememberHeights)
     settleLater()
   }
