@@ -395,6 +395,9 @@ Item {
       s.view.rows = work(1)
       wait(100)
       compare(dayRows(s.view), ["a0"], "miš nije na pregledu: kao i prije")
+      s.otok.hovered = true  // the mouse comes back while the note is still there: the row stays
+      wait(100)
+      compare(dayRows(s.view), ["a0"], "miš se vratio dok se tipka")
       gone(s)
     }
     // While the top slides down the cards of the row are not drawn over the columns under them.

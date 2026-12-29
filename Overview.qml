@@ -59,11 +59,12 @@ Item {
   onActsNowChanged: takeActs()
   onStillChanged: takeActs()
   // The agents that have a card are not in the line of the day. Nor is one that the mouse keeps from a card it would
-  // otherwise get (it would come under the mouse as a row and leave it again); one behind "+N" is.
+  // otherwise get (it would come under the mouse as a row and leave it again); one behind "+N" is, and so is one that waits
+  // for the end of typing.
   readonly property var carded: {
     var now = actsNow, shown = acts  // actsNow first: read late, it would change `acts` in the middle of this binding
     var out = AC.carded(shown)
-    if (otok.hovered !== true) return out
+    if (otok.hovered !== true || otok.typingKey !== "") return out
     return out.concat(AC.carded(now).filter(function(rid) { return !shown.some(function(a) { return a.rid === rid }) }))
   }
   // The top over both sides: the row of cards, then the questions of the agents. When its height changes while the
