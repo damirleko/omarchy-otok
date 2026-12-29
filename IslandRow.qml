@@ -112,12 +112,6 @@ Item {
   readonly property bool busy: sending || went
   readonly property bool runs: kind === "limit" && !many && !!job.forecast  // a limit that will not last until it is renewed
   readonly property bool showExtra: !group && (big || replying || typing || runs || (reply !== "" && !busy))
-  // As wide as it needs to say its title and its one line whole, and for its buttons side by side. Only the
-  // overview asks (Overview.qml): the card of Island.qml is 400 wide and a longer title takes two lines (Damir 15.12.2026.).
-  // A big one's line already has three lines, so it does not widen the overview.
-  readonly property real wanted: Math.max(
-      inset + faces.width + Style.space(11) + Math.max(title.implicitWidth, line.visible && !big ? line.implicitWidth : 0) + Style.space(10) + end.width + Style.space(overview ? 5 : 12),
-      buttons.visible || decision.visible ? extra.anchors.leftMargin + (decision.visible ? decision : buttons).implicitWidth + extra.anchors.rightMargin : 0)
   height: linearAny ? lcard.height : karlo ? kcard.height : karlos ? klist.height : top.height + (showExtra ? extra.implicitHeight + Style.space(overview ? 8 : replying ? 9 : 12) : 0)
   Behavior on height { NumberAnimation { duration: Style.duration(220); easing.type: Easing.OutCubic } }
 

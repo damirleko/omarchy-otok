@@ -205,7 +205,7 @@ Item {
         verify(!mark.visible || mark.text !== "", "znak ima oblik")
         verify(label.x + label.width <= time.mapToItem(m, 0, 0).x + 0.5 || label.y + label.height <= time.y + 0.5, "natpis ne prekriva vrijeme")
       })
-      verify(view.factsWidth >= view.leftMin && view.factsWidth <= view.leftMost)
+      compare(view.factsWidth, Style.space(470))
       view.destroy(); svc.destroy()
     }
 

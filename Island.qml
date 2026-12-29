@@ -135,6 +135,9 @@ PanelWindow {
     var list = jobs.filter(function(j) { if (seen[j.ident]) return false; seen[j.ident] = true; return true })
     return [{ kind: list.length > 1 ? "linearlist" : list[0].kind, jobs: list }]
   }
+  // The overview is made only when its rows are in place (1.107.0): made under the mouse with none, it would take the
+  // agents for ones that have just come, and hold them back.
+  property bool laying: false
   function fill() {
     var s = otok.shown
     if (!s) return
@@ -146,7 +149,7 @@ PanelWindow {
     trailing = s.k === "trail"
     if (noting) noteGroup = s.jobs[0]
     limited = listed && !otok.looking
-    if (all !== (s.k === "all")) { rows = []; all = !all; rowsShown = 0 }  // the new words come in as it changes its width
+    if (all !== (s.k === "all")) { laying = true; rows = []; all = !all; rowsShown = 0 }  // the new words come in as it changes its width
     if (all) {
       var every = otok.askRows({}).concat(otok.busy.concat(otok.helpers).map(function(j) { return { kind: "work", jobs: [j] } }))
       every.forEach(identify)
@@ -187,6 +190,7 @@ PanelWindow {
       else if (!rows.length) scroll.contentY = 0
       fresh = ({}); rows = l
     } else fresh = f
+    laying = false
     if (otok.peeking && !rows.some(function(r) { return r.jobs.some(function(j) { return j.key === otok.peekJob.key }) })) otok.unpeek()
   }
   // The words of the question under the mouse, said by its row; only that row can take them away.
@@ -405,7 +409,8 @@ PanelWindow {
     // Its size springs: calmly for an event, quicker for what Damir does himself.
     component Spring: SpringAnimation { spring: win.otok.soft ? 3 : 5; damping: win.otok.soft ? 0.3 : 0.38; epsilon: 0.25 }  // the same two as BarWidget.qml
     Behavior on width { enabled: pill.moving && !Style.reduceMotion; Spring {} }
-    Behavior on height { enabled: pill.moving && !Style.reduceMotion; Spring {} }
+    // While the top of the overview slides (1.107.0) the height follows it as it is: a spring behind it would cut the bottom.
+    Behavior on height { enabled: pill.moving && !Style.reduceMotion && !(overview.item && overview.item.sliding); Spring {} }
     Behavior on scale { enabled: pill.moving; Morph {} }
     Behavior on opacity { enabled: pill.moving; Morph {} }
 
@@ -452,7 +457,7 @@ PanelWindow {
       layer.effect: BottomFade { fade: Style.space(34); gone: Style.space(40) }
     Loader {
       id: overview
-      active: win.all && win.up
+      active: win.all && win.up && !win.laying
       x: Math.round((scroll.width - width) / 2)
       width: item ? item.wanted : Style.space(720)
       opacity: win.rowsShown

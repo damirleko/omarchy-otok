@@ -106,13 +106,15 @@ Rectangle {
     open: aim.hovered && text !== "" && !meterAim()
     lines: Math.max(4, text.split("\n").length)  // a line for each limit (4 at least, for a long one that wraps)
     maxWidth: Style.space(260)
-    // Over the card; under it when there is no room over it in the overview.
+    // Over the card; under it when there is no room over it in the overview. The big card stands right under the gauge of
+    // the limits, so its bubble lies beside the gauge (1.107.0), not on it.
     y: {
-      var over = -height - Style.space(3)
+      var over = -height - Style.space(card.big ? 7 : 3)
       if (!open || !card.within) return over
       return parent.mapToItem(card.within, 0, over).y < 0 ? parent.height + Style.space(3) : over
     }
     x: {
+      if (card.big) return Style.space(36)
       var mid = (parent.width - width) / 2
       if (!open || !card.within) return mid
       var left = parent.mapToItem(card.within, mid, 0).x
