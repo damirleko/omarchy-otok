@@ -31,6 +31,9 @@ PanelWindow {
   property bool trailing: false  // the trail by the clock (TrailCard.qml)
   property bool noting: false  // a notification of the system (NoteCard.qml)
   property var noteGroup: null  // kept while closing, as the rows are
+  readonly property bool micUp: up && pill.sign === "mic"
+  onMicUpChanged: otok.micDrawn(win, micUp)
+  Component.onDestruction: if (micUp && otok) otok.micDrawn(win, false)
   property var mini: null  // the clock's capsule on this screen
   property bool drips: false  // it comes out of the clock's capsule
   property real flow: 0  // how far: 0 in the capsule, 800 the card

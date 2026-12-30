@@ -224,6 +224,36 @@ BarWidget {
     missed: root.otok ? root.otok.notesMissed.length : 0
     soft: root.otok ? root.otok.dim(0.6) : Commons.Color.popups.text
   }
+  // The headset's microphone is muted (1.110.0): a red circle with a black ring on the upper left corner of the capsule,
+  // over the clock's widget. It takes no click and no mouse, and the capsule is no wider for it.
+  Rectangle {
+    id: micBadge
+    objectName: "micBadge"
+    readonly property real ring: Style.spaceReal(1.5)
+    parent: pill.parent
+    z: 10
+    visible: root.filled && !!root.otok && root.otok.micBadge === true
+    x: pill.x - Style.space(6) - ring
+    y: pill.y - Style.space(3) - ring
+    width: Style.space(14) + 2 * ring
+    height: width
+    radius: Theme.dot(width)
+    color: "#000000"
+    transform: Press { origin.x: pill.x + pill.width / 2 - micBadge.x; origin.y: pill.y + Style.space(10) - micBadge.y }
+    Rectangle {
+      anchors { fill: parent; margins: micBadge.ring }
+      radius: Theme.dot(width)
+      color: Theme.headsetLow
+    }
+    // Drawn twice as large and halved: a font takes whole pixels, and the sign is 10.5.
+    Item {
+      anchors.centerIn: parent
+      width: 2 * micBadge.width
+      height: width
+      scale: 0.5
+      Glyph { objectName: "micBadgeSign"; font.pixelSize: Style.space(21); color: root.otok ? root.otok.filledInk : "#0F1215"; text: "\u{F036D}" }
+    }
+  }
   // The mouse on the sign of the microphone or camera says who uses it, under it.
   readonly property bool onUse: useHit.hovered
   onOnUseChanged: if (otok) otok.useTip(screenName, onUse, box())
