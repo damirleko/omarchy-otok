@@ -1,6 +1,7 @@
 import QtQuick
 import QtTest
 import Quickshell
+import Quickshell.Hyprland
 import qs.Commons
 import qs.Commons as Commons
 import ".."
@@ -88,6 +89,7 @@ Item {
 
     function init() { Style.reduceMotion = false; Style.durationScale = 1; Commons.Color.background = "#08090A"; mouseMove(root, 5, 890) }
     function cleanup() {
+      if (s && s.covered) fullscreen(false)
       if (isl) isl.destroy()
       if (b) b.row.destroy()
       if (s) s.destroy()
@@ -190,6 +192,42 @@ Item {
       s.notes.receive(note(true))
       tryVerify(function() { return badge().visible }, 1000)
       verify(!isl.micUp)
+    }
+
+    // The focused monitor shows a video over the whole screen, or does no longer.
+    function fullscreen(on) {
+      Hyprland.toplevels = { values: on ? [{ workspace: { id: 7 }, lastIpcObject: { fullscreen: 2 } }] : [] }
+      Hyprland.focusedMonitor = { name: "DP-1", activeWorkspace: on ? { id: 7, hasFullscreen: true } : null }
+      compare(s.covered, on)
+    }
+
+    // The bar of another screen is still in view, and no card can open: the circle is there.
+    function test_08_a_card_that_waits_for_the_end_of_fullscreen_does_not_hide_it() {
+      start(true)
+      fullscreen(true)
+      file('{"muted":true}')
+      s.notes.receive(note(true))
+      verify(!!s.pending.note && !s.shown, "kartica čeka")
+      tryVerify(function() { return badge().visible }, 1500)
+      // Out of fullscreen the card comes: the circle makes way, and comes back after it.
+      fullscreen(false)
+      verify(s.isNote)
+      verify(!badge().visible, "dok je kartica vani")
+      cardOpens()
+      neverFor(300)
+      s.close()
+      tryVerify(function() { return !isl.up }, 3000)
+      tryVerify(function() { return badge().visible }, 500)
+    }
+
+    function test_09_fullscreen_over_an_open_card_gives_it_back() {
+      start(true)
+      file('{"muted":true}')
+      s.notes.receive(note(true))
+      cardOpens()
+      fullscreen(true)
+      tryVerify(function() { return badge().visible }, 3000)
+      fullscreen(false)
     }
 
     function test_06_where_it_sits_and_what_it_leaves_alone() {

@@ -1726,7 +1726,7 @@ Item {
   // The card is on the screen, or about to be: the circle waits until it is back in the capsule.
   readonly property bool micCarded: micIslands.length > 0
       || (isNote && shown.jobs[0].notes.some(function(n) { return !!n.mic }))
-      || (!shown && !calendar && !!pending.note && pending.note.jobs.some(function(g) { return g.notes.some(function(n) { return !!n.mic }) }))
+      || (!shown && !calendar && !covered && !!pending.note && pending.note.jobs.some(function(g) { return g.notes.some(function(n) { return !!n.mic }) }))
   readonly property bool micBadge: micMuted && micSettled && !micCarded
 
   // ---- later, pinned, all read (Damir, 6.12.2026.)
