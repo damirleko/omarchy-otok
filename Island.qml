@@ -380,9 +380,11 @@ PanelWindow {
       var j = r.jobs[0]
       return r === win.rows[0] && r.big === true && r.kind === "need" && [j.ask || "", j.said || ""].concat(j.options || [], j.notes || []).join("").length > 450
     })
+    // The headset's card (1.108.0): a picture, a bar and a number need no more.
+    readonly property bool headset: win.noting && !!win.noteGroup && !win.noteGroup.sum && !!win.noteGroup.notes[0] && !!win.noteGroup.notes[0].headset
     // A card is always 400 wide (600 for a long question), whatever its words: a long title takes a second line and
     // never widens it (Damir, 15.12.2026.; this replaces the card that grew to its rows, 9.12.).
-    readonly property real rowsWidth: Style.space(wordy ? 600 : 400)
+    readonly property real rowsWidth: Style.space(headset ? 250 : wordy ? 600 : 400)
     readonly property real openWidth: win.all ? (overview.item ? overview.item.wanted : Style.space(720)) : rowsWidth
     readonly property real openY: Style.bar.sizeHorizontal + Style.space(6)
     // Never past the bottom of the screen: what does not fit is scrolled.
@@ -481,7 +483,9 @@ PanelWindow {
         active: win.noting && !!win.noteGroup && win.up
         visible: active
         width: parent.width
-        sourceComponent: NoteCard { otok: win.otok; group: win.noteGroup }
+        sourceComponent: pill.headset ? headsetCard : wordCard
+        Component { id: wordCard; NoteCard { otok: win.otok; group: win.noteGroup } }
+        Component { id: headsetCard; HeadsetCard { otok: win.otok; group: win.noteGroup } }
       }
       Loader { id: trailCard; active: win.trailing && win.up; visible: active; width: parent.width; sourceComponent: TrailCard { otok: win.otok } }
       Loader { active: win.limited && win.up && !!win.otok.music && win.otok.musicHeld; visible: active; width: parent.width; sourceComponent: Music { otok: win.otok } }

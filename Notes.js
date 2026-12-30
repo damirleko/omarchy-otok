@@ -54,6 +54,18 @@ function execButtons(value) {
   return out
 }
 
+// LHub's headset (1.108.0): the hint x-lhub-headset, '{"percent":0-100|null,"charging":bool}'. Anything else is no
+// card of its own, so the notification is shown as any other.
+function headset(value) {
+  if (typeof value !== "string" || value.length > 1024) return null
+  var d = null
+  try { d = JSON.parse(value) } catch (e) { return null }
+  if (!d || typeof d.charging !== "boolean") return null
+  var p = d.percent
+  if (p !== null && !(Number.isInteger(p) && p >= 0 && p <= 100)) return null
+  return { percent: p, charging: d.charging }
+}
+
 // What is kept of a notification: its words and buttons, never the object, which dies with its sender.
 function snapshot(n) {
   n = n || {}
@@ -84,12 +96,16 @@ function snapshot(n) {
     // Only in memory, from the bus: save() and load() leave them out, so nothing stored ever runs.
     exec: execArgv(hints["omarchy-exec-argv"]),
     execActions: execButtons(hints["omarchy-actions"]),
-    sticky: hints["omarchy-sticky"] === true || hints["omarchy-sticky"] === 1
+    sticky: hints["omarchy-sticky"] === true || hints["omarchy-sticky"] === 1,
+    // Only of an ordinary one: an urgent one keeps its words and its red line.
+    headset: urgency === CRITICAL ? null : headset(hints["x-lhub-headset"])
   }
 }
 
-// One app and one conversation (its title: in a chat the name of who writes) is one group.
+// One app and one conversation (its title: in a chat the name of who writes) is one group. The headset's cards of an
+// app are one group whatever their title says (it has the percent), apart from its notifications with words.
 function groupKey(n) {
+  if (n.headset) return String(n.entry || n.app || "?").toLowerCase() + "\u0001\u0001headset"
   return String(n.entry || n.app || "?").toLowerCase() + "\u0001" + String(n.summary || "")
 }
 
