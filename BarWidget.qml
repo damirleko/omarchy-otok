@@ -233,9 +233,9 @@ BarWidget {
     parent: pill.parent
     z: 10
     visible: root.filled && !!root.otok && root.otok.micBadge === true
-    x: pill.x - Style.space(6) - ring
-    y: pill.y - Style.space(3) - ring
-    width: Style.space(14) + 2 * ring
+    x: pill.x - Style.space(11) - ring
+    y: pill.y - Style.space(2) - ring
+    width: Style.space(18) + 2 * ring
     height: width
     radius: Theme.dot(width)
     color: "#000000"
@@ -245,13 +245,14 @@ BarWidget {
       radius: Theme.dot(width)
       color: Theme.headsetLow
     }
-    // Drawn twice as large and halved: a font takes whole pixels, and the sign is 10.5.
+    // The sign as curves: at this size the font's own pixels leave coloured edges. It starts a whole number of pixels
+    // from the badge's corner.
     Item {
-      anchors.centerIn: parent
-      width: 2 * micBadge.width
+      x: Math.round(sign.x + micBadge.ring) - sign.x
+      y: Math.round(sign.y + micBadge.ring) - sign.y
+      width: Style.space(18)
       height: width
-      scale: 0.5
-      Glyph { objectName: "micBadgeSign"; font.pixelSize: Style.space(21); color: root.otok ? root.otok.filledInk : "#0F1215"; text: "\u{F036D}" }
+      Glyph { id: sign; objectName: "micBadgeSign"; renderType: Text.CurveRendering; font.pixelSize: Style.space(16); color: root.otok ? root.otok.filledInk : "#0F1215"; text: "\u{F036D}" }
     }
   }
   // The mouse on the sign of the microphone or camera says who uses it, under it.

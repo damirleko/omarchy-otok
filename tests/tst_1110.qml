@@ -237,13 +237,13 @@ Item {
       tryVerify(function() { return badge().visible }, 1500)
       var c = badge(), p = pill.mapToItem(b.row, 0, 0), q = c.mapToItem(b.row, 0, 0)
       compare(pill.width, width, "pilula nije šira")
-      compare(c.width, 17)
-      compare(c.height, 17)
-      fuzzyCompare(q.x, p.x - 7.5, 0.01)  // 14 at -6/-3 and the ring of 1.5 round it
-      fuzzyCompare(q.y, p.y - 4.5, 0.01)
+      compare(c.width, 21)
+      compare(c.height, 21)
+      fuzzyCompare(q.x, p.x - 12.5, 0.01)  // 18 at -11/-2 and the ring of 1.5 round it
+      fuzzyCompare(q.y, p.y - 3.5, 0.01)
       verify(Qt.colorEqual(c.color, "#000000"))
       var red = c.children[0]
-      compare(red.width, 14)
+      compare(red.width, 18)
       verify(Qt.colorEqual(red.color, Theme.headsetLow))
       var sign = root.find(c, "micBadgeSign")
       compare(sign.text, "\u{F036D}")
