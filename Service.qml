@@ -1713,6 +1713,22 @@ Item {
     onLoaded: if (root.clockWaited) root.besideClock(text())
   }
 
+  // ---- the muted microphone stays on the capsule (1.110.0): a red circle on its corner (BarWidget.qml)
+
+  readonly property bool micMuted: micWatch.muted
+  MicWatch { id: micWatch; run: Quickshell.env("XDG_RUNTIME_DIR") }
+  // LHub writes the file just before it sends the notification: its card gets that moment to come first.
+  property bool micSettled: false
+  onMicMutedChanged: { micSettled = false; if (micMuted) micSettle.restart(); else micSettle.stop() }
+  Timer { id: micSettle; interval: 400; onTriggered: root.micSettled = true }
+  property var micIslands: []  // those that draw the microphone's card, also while it goes back into the capsule
+  function micDrawn(island, on) { micIslands = micIslands.filter(function(i) { return i !== island }).concat(on ? [island] : []) }
+  // The card is on the screen, or about to be: the circle waits until it is back in the capsule.
+  readonly property bool micCarded: micIslands.length > 0
+      || (isNote && shown.jobs[0].notes.some(function(n) { return !!n.mic }))
+      || (!shown && !calendar && !covered && !!pending.note && pending.note.jobs.some(function(g) { return g.notes.some(function(n) { return !!n.mic }) }))
+  readonly property bool micBadge: micMuted && micSettled && !micCarded
+
   // ---- later, pinned, all read (Damir, 6.12.2026.)
 
   // "Za 10 min": a question leaves the island and the bar, then comes back as new.
