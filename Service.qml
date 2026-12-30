@@ -2302,9 +2302,9 @@ Item {
   // When it ends, one card tells what happened meanwhile.
   property var missed: []  // what was done
   onQuietChanged: {
-    // A headset's card that still waits would open after the quiet, with a percent of before it (1.108.0).
+    // A card without words that still waits would open after the quiet, with a state of before it (1.108.0).
     if (quiet) noteEach(function(g) {
-      if (g.sum || !g.notes.some(function(n) { return n.headset }) || (isNote && shown.jobs[0].key === g.key)) return g
+      if (g.sum || !g.notes.some(N.sign) || (isNote && shown.jobs[0].key === g.key)) return g
       quietLet(g.notes)
       return Object.assign({}, g, { notes: [] })
     })
@@ -2364,8 +2364,8 @@ Item {
     // A replaced one is counted once.
     var others = notesMissed.filter(function(n) { return n.id !== note.id })
     if (!urgent && quiet) {
-      // The headset's card is old news later: not counted, not summed up (1.108.0).
-      if (note.headset) { notesMissed = others; quietLet([note]); return }
+      // A card without words is old news later: not counted, not summed up (1.108.0).
+      if (N.sign(note)) { notesMissed = others; quietLet([note]); return }
       var all = others.concat([note])
       quietLet(all.slice(0, -N.MOST))
       notesMissed = all.slice(-N.MOST)
@@ -2454,13 +2454,15 @@ Item {
     var has = function(g) { return noteHas(g, note.id) }
     var there = (isNote && has(shown.jobs[0])) || noteKinds.some(function(k) { return !!pending[k] && pending[k].jobs.some(has) })
     if (!there) { noteCame(note); return }
-    // One that turned from words into the headset's card, or back, leaves its card and comes as new (1.108.0).
-    var turned = function(n) { return n.id === note.id && !n.headset !== !note.headset }
+    // One that turned from words into a card without them, or back, leaves its card and comes as new (1.108.0).
+    var turned = function(n) { return n.id === note.id && N.sign(n) !== N.sign(note) }
     if ((isNote && shown.jobs[0].notes.some(turned)) || noteKinds.some(function(k) { return !!pending[k] && pending[k].jobs.some(function(g) { return g.notes.some(turned) }) })) {
       noteGone(note.id)
       noteCame(note)
       return
     }
+    // The microphone's new state gets the card's whole time, not what was left of the old one's (1.109.0).
+    if (note.mic && !quiet) { noteCame(note); return }
     var sticky = isNote && N.isSticky(shown.jobs[0])
     noteEach(function(g) {
       return has(g) ? Object.assign({}, g, { notes: g.notes.map(function(n) { return n.id === note.id ? note : n }) }) : g

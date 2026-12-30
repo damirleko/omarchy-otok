@@ -66,6 +66,17 @@ function headset(value) {
   return { percent: p, charging: d.charging }
 }
 
+// LHub's microphone (1.109.0): the hint x-lhub-mic, '{"muted":bool}', held as strictly as the headset's.
+function mic(value) {
+  if (typeof value !== "string" || value.length > 1024) return null
+  var d = null
+  try { d = JSON.parse(value) } catch (e) { return null }
+  return d && typeof d.muted === "boolean" ? { muted: d.muted } : null
+}
+
+// Which of LHub's cards without words a notification is, or "" for one with words.
+function sign(n) { return n.headset ? "headset" : n.mic ? "mic" : "" }
+
 // What is kept of a notification: its words and buttons, never the object, which dies with its sender.
 function snapshot(n) {
   n = n || {}
@@ -98,14 +109,15 @@ function snapshot(n) {
     execActions: execButtons(hints["omarchy-actions"]),
     sticky: hints["omarchy-sticky"] === true || hints["omarchy-sticky"] === 1,
     // Only of an ordinary one: an urgent one keeps its words and its red line.
-    headset: urgency === CRITICAL ? null : headset(hints["x-lhub-headset"])
+    headset: urgency === CRITICAL ? null : headset(hints["x-lhub-headset"]),
+    mic: urgency === CRITICAL ? null : mic(hints["x-lhub-mic"])
   }
 }
 
-// One app and one conversation (its title: in a chat the name of who writes) is one group. The headset's cards of an
-// app are one group whatever their title says (it has the percent), apart from its notifications with words.
+// One app and one conversation (its title: in a chat the name of who writes) is one group. An app's cards without
+// words are one group per kind whatever their title says (percent, muted or not), apart from its notifications with words.
 function groupKey(n) {
-  if (n.headset) return String(n.entry || n.app || "?").toLowerCase() + "\u0001\u0001headset"
+  if (sign(n)) return String(n.entry || n.app || "?").toLowerCase() + "\u0001\u0001" + sign(n)
   return String(n.entry || n.app || "?").toLowerCase() + "\u0001" + String(n.summary || "")
 }
 
