@@ -239,8 +239,8 @@ Item {
       compare(pill.width, width, "pilula nije šira")
       compare(c.width, 21)
       compare(c.height, 21)
-      fuzzyCompare(q.x, p.x - 12.5, 0.01)  // 18 at -11/-2 and the ring of 1.5 round it
-      fuzzyCompare(q.y, p.y - 3.5, 0.01)
+      fuzzyCompare(q.x, p.x - 13, 0.01)  // whole pixels, so that the sign is sharp
+      fuzzyCompare(q.y, p.y - 3, 0.01)
       verify(Qt.colorEqual(c.color, "#000000"))
       var red = c.children[0]
       compare(red.width, 18)

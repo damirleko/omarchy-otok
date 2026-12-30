@@ -233,8 +233,8 @@ BarWidget {
     parent: pill.parent
     z: 10
     visible: root.filled && !!root.otok && root.otok.micBadge === true
-    x: pill.x - Style.space(11) - ring
-    y: pill.y - Style.space(2) - ring
+    x: pill.x - Style.space(13)
+    y: pill.y - Style.space(3)
     width: Style.space(18) + 2 * ring
     height: width
     radius: Theme.dot(width)
@@ -244,15 +244,10 @@ BarWidget {
       anchors { fill: parent; margins: micBadge.ring }
       radius: Theme.dot(width)
       color: Theme.headsetLow
-    }
-    // The sign as curves: at this size the font's own pixels leave coloured edges. It starts a whole number of pixels
-    // from the badge's corner.
-    Item {
-      x: Math.round(sign.x + micBadge.ring) - sign.x
-      y: Math.round(sign.y + micBadge.ring) - sign.y
-      width: micBadge.width - 2 * micBadge.ring
-      height: width
-      Glyph { id: sign; objectName: "micBadgeSign"; renderType: Text.CurveRendering; font.pixelSize: Style.space(16); color: root.otok ? root.otok.filledInk : "#0F1215"; text: "\u{F036D}" }
+      // The sign as curves: at this size the font's own pixels leave coloured edges. Its drawn shape is in the middle of
+      // the circle. The badge starts on a whole pixel and is 21 wide, so that middle is half way through a pixel, where
+      // the thin stem of the microphone is sharp on a screen of scale 1.
+      Glyph { objectName: "micBadgeSign"; renderType: Text.CurveRendering; font.pixelSize: Style.space(16); color: root.otok ? root.otok.filledInk : "#0F1215"; text: "\u{F036D}" }
     }
   }
   // The mouse on the sign of the microphone or camera says who uses it, under it.
