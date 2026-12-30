@@ -250,7 +250,7 @@ BarWidget {
     Item {
       x: Math.round(sign.x + micBadge.ring) - sign.x
       y: Math.round(sign.y + micBadge.ring) - sign.y
-      width: Style.space(18)
+      width: micBadge.width - 2 * micBadge.ring
       height: width
       Glyph { id: sign; objectName: "micBadgeSign"; renderType: Text.CurveRendering; font.pixelSize: Style.space(16); color: root.otok ? root.otok.filledInk : "#0F1215"; text: "\u{F036D}" }
     }
