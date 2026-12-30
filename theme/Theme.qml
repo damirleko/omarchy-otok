@@ -113,6 +113,7 @@ QtObject {
   readonly property color mic: tone(name, "orange", "#F0A35E", "#C25A00")  // also the sign of the notes
   readonly property color adds: tone(name, "green", "#86D993", "#2F8A3C")
   readonly property color dels: tone(name, "red", "#F08A92", "#B3363F")
+  readonly property color headsetLow: tone(name, "red", "#FF8A80", "#B3363F")
   readonly property color refuse: tone(name, "red", "#F85149")
   readonly property color diffOld: tone(name, "red", "#f85149")
   readonly property color diffOldInk: tone(name, "red", "#ff7b72")
