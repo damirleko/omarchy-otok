@@ -121,6 +121,53 @@ class Turns(unittest.TestCase):
         p = mock.patch.object(w, "workers", set())  # sessions once given an Orca task would not count as Damir's own
         p.start()
         self.addCleanup(p.stop)
+        p = mock.patch.object(w, "own_topics", {}, create=True)
+        p.start()
+        self.addCleanup(p.stop)
+
+    def own(self, prompt, state="working", **extra):
+        return {"displayName": "Glavna kopija", "worktreeId": "r::/p", "branch": "refs/heads/damir/x",
+                "agents": [agent(U1, state, prompt=prompt, **extra)]}
+
+    MAIL = "──── From: worker ──── Subject: Zadatak gotov ──── Tri rečenice"
+
+    def test_damirs_thread_stays_while_it_handles_mail(self):
+        first, _ = w.read_turns(ps(self.own("popravi otok", conversationName="Otok popravak")), NOW)
+        for prompt in (self.MAIL, "[Orca: worker reports (item 3 \"Zadatak gotov\")]"):
+            active, blocked = w.read_turns(ps(self.own(prompt, "waiting", conversationName="Otok popravak")), NOW)
+            (j,) = active.values()
+            self.assertEqual(j["key"], first["own:" + U1]["key"])
+            self.assertEqual((j["text"], j["topic"]), ("popravi otok", "Otok popravak"))
+            self.assertEqual([b["kind"] for b in blocked.values()], ["need"])
+
+    def test_damirs_thread_first_seen_on_mail_takes_the_worktree_name(self):
+        active, _ = w.read_turns(ps(self.own(self.MAIL, conversationName="Otok popravak")), NOW)
+        (j,) = active.values()
+        self.assertEqual((j["text"], j["topic"]), ("Glavna kopija", ""))
+        wt = dict(self.own(self.MAIL), displayName="")
+        (j,) = w.read_turns(ps(wt), NOW)[0].values()
+        self.assertEqual(j["text"], "damir/x")
+
+    def test_mail_turns_are_one_job_and_each_is_done(self):
+        t = w.Tracker([])
+        seen = []
+        for i, (prompt, state) in enumerate((("popravi otok", "done"), ("popravi otok", "working"), (self.MAIL, "working"),
+                                             (self.MAIL, "done"), (self.MAIL, "working"), (self.MAIL, "done"))):
+            active, needs = w.read_turns(ps(self.own(prompt, state)), NOW + i)
+            _, events = t.update(active, needs, {}, NOW + i)
+            seen += [(e["k"], e["job"]["key"], e["job"]["text"]) for e in events]
+        k = "own:" + U1
+        self.assertEqual(seen, [(e, k, "popravi otok") for e in ("start", "done", "start", "done")])
+
+    def test_dispatched_thread_is_a_worker_even_with_only_mail(self):
+        # What Orca says of a worker, after a restart of watch.py when only a follow-up by mail is seen.
+        for mark in ({"parentPaneKey": "structured-agent-session-x:y"}, {"taskTitle": "Popravi bug"}):
+            with mock.patch.object(w, "workers", set()):
+                self.assertEqual(w.read_turns(ps(self.own(self.MAIL, **mark)), NOW), ({}, {}), mark)
+                # Its main chat closed or the record was dropped: still the same worker.
+                self.assertEqual(w.read_turns(ps(self.own(self.MAIL)), NOW), ({}, {}), mark)
+            with mock.patch.object(w, "workers", set()):
+                self.assertEqual(w.read_turns(ps(self.own("nastavi", **mark)), NOW), ({}, {}), mark)
 
     def test_each_chat_of_a_bot_is_its_own_job(self):
         active, blocked = w.read_turns(ps(bot_home("Doktor", agent(U1, "working"), agent(U2, "working"))), NOW)

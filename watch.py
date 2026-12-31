@@ -1210,8 +1210,10 @@ def read_turns(ps, now):
     """(bots and Damir's own agents working now, those stopped at a prompt)"""
     active, blocked = {}, {}
     for w in (ps.get("worktrees") or [])[:500]:
+        rows = (w.get("agents") or [])[:20]
+        workers.update(sid_of(a) for a in rows if given_task(a))
         # An agent under another one is its worker or helper, not a turn of its own.
-        agents = [a for a in (w.get("agents") or [])[:20] if not a.get("parentPaneKey")]
+        agents = [a for a in rows if not a.get("parentPaneKey")]
         if not (w.get("bot") and w.get("botHome")):
             for a in agents:
                 read_own(a, w, active, blocked, now)
@@ -1234,21 +1236,35 @@ def read_turns(ps, now):
 
 
 workers = set()  # sessions once given an Orca task; the work list reports those
+own_topics = {}  # session -> (text, topic) of the last message of Damir's own there
+
+
+def sid_of(a):
+    return str(a.get("orcaSessionId") or a.get("paneKey") or "")
+
+
+def given_task(a):
+    """Given a Task by Orca. It fills both fields from the dispatch record; the brief is the fallback."""
+    return bool(a.get("parentPaneKey") or a.get("taskTitle") or str(a.get("prompt") or "").startswith("You are working inside Orca"))
 
 
 def read_own(a, w, active, blocked, now):
     """Claude Code that Damir started himself in an Orca workspace"""
-    sid, prompt = str(a.get("orcaSessionId") or a.get("paneKey") or ""), str(a.get("prompt") or "")
-    if prompt.startswith("You are working inside Orca") or is_mail(prompt):
-        workers.add(sid)
+    sid, prompt = sid_of(a), str(a.get("prompt") or "")
     if a.get("agentType") != "claude" or not sid or sid in workers:
         return
     wid = str(w.get("worktreeId") or "")
+    branch = clean_branch(a.get("gitBranch") or w.get("branch"))
+    text, about = topic(prompt), told_topic(prompt, a.get("conversationName"), ("Claude", "Claude Code"))
+    if is_mail(prompt):  # a report to Damir's thread: it goes on with what he asked for
+        text, about = own_topics.get(sid, ("", ""))
+    elif text:
+        own_topics[sid] = text, about
     job = {"app": "orca", "name": "Claude Code", "avatar": "", "bot": "", "chat": "", "key": "own:" + sid,
-           "text": topic(prompt) or clip(w.get("displayName")),
-           "topic": told_topic(prompt, a.get("conversationName"), ("Claude", "Claude Code")), "since": a.get("stateStartedAt") or now,
+           "text": text or clip(w.get("displayName")) or branch,
+           "topic": about, "since": a.get("stateStartedAt") or now,
            "selector": "id:" + wid if wid and not wid.startswith("folder:") else "",
-           "branch": clean_branch(a.get("gitBranch") or w.get("branch"))}
+           "branch": branch}
     if a.get("state") in ("working", "blocked", "waiting"):
         active[job["key"]] = job  # still in its turn while it asks
     if a.get("state") in ("blocked", "waiting"):
