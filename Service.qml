@@ -546,7 +546,11 @@ Item {
   readonly property real dropOut: 554
   readonly property real dropPass: 2300  // ms it hangs when it hands over to the next job (1.112.0)
   property real dropHang: dropStay
-  property var dropNext: null  // the face of the job it hands over to, or null
+  property var dropNext: null  // the face of the job it hands over to, {pr: true} for the pull request it made, or null
+  property var dropNextJob: null  // that job, to give its start back if the drop turns into one of several done
+  property var dropFaces: []  // of the jobs done together, at most three (AgentDrop.qml)
+  property int dropCount: 0  // and how many they are
+  property real dropManyFrom: 0  // ms it had hung when the second one came
   property real dropT: 0  // ms since it began
   property bool dropping: false
   property string dropAt: ""
@@ -563,8 +567,14 @@ Item {
   function drop(job, kind, name) {
     useBack()
     dropFace = faceOfDrop(job)
-    dropNext = null
-    dropHang = dropStay
+    dropFaces = [dropFace]
+    dropKeys = [job.key]
+    dropCount = 1
+    dropManyFrom = 0
+    dropNextJob = null
+    // A pull request made in this very job (watch.py, only on a "done"): the drop turns into its sign, instead of handing over.
+    dropNext = kind === "done" && job.made > 0 ? { pr: true } : null
+    dropHang = dropNext ? dropPass : dropStay
     dropKind = kind
     if (kind === "done") doneAt = Date.now()
     dropAt = name
@@ -579,17 +589,35 @@ Item {
   // One drop for the end of one job and the start of another (1.112.0): the start of another job waits, or comes while the drop
   // of what is done is still on its way or has just hung out (before its check and the short rest are over). It leaves `p`.
   readonly property real dropPassBy: 1000  // ms of hanging after which the next one is its own drop
-  function handOver(p, doneKey) {
-    if (!p.start || dropNext || dropT >= dropIn + dropPassBy) return
-    var next = p.start.jobs.find(function(j) { return j.key !== doneKey })
+  function handOver(p) {
+    if (!p.start || dropNext || dropCount > 1 || dropT >= dropIn + dropPassBy) return
+    var next = p.start.jobs.find(function(j) { return dropKeys.indexOf(j.key) < 0 })
     if (!next) return
     var left = p.start.jobs.filter(function(j) { return j !== next })
     if (left.length) p.start = { jobs: left, at: p.start.at }; else delete p.start
     dropNext = faceOfDrop(next)
+    dropNextJob = next
     dropHang = dropPass
     dropRun(dropT)
   }
-  property string dropKey: ""  // the job of the drop that is out
+  // More jobs done while they can still join it (waiting, or before the check of the first one and its short rest are over):
+  // one drop with their number (1.112.0; Damir, this replaces one after another for those done at once). A start it was to hand
+  // over to waits again, as its own drop.
+  property var dropKeys: []  // the jobs of the drop that is out
+  function together(p, at) {
+    if (!p.done || dropT >= dropIn + dropManyFrom + dropPassBy) return
+    var more = p.done.jobs.filter(function(j) { return dropKeys.indexOf(j.key) < 0 })
+    delete p.done
+    if (!more.length) return
+    if (dropNextJob) p.start = { jobs: [dropNextJob].concat(p.start ? p.start.jobs : []), at: at }
+    dropNext = dropNextJob = null
+    if (dropCount === 1) dropManyFrom = Math.max(0, dropT - dropIn)
+    dropKeys = dropKeys.concat(more.map(function(j) { return j.key }))
+    dropCount += more.length
+    dropFaces = dropFaces.concat(more.map(faceOfDrop)).slice(0, 3)
+    dropHang = dropManyFrom + dropPass
+    dropRun(dropT)
+  }
   function dropRun(from) {
     dropAnim.stop()
     dropT = from
@@ -608,7 +636,7 @@ Item {
   // Who starts comes into the capsule only after its drop went back into it: the drop first, then its face slides in
   // left of the clock (Damir, 14.12.2026.). A start that will not drop (no animations, Ne ometaj, a card open, which
   // may be held for long) holds nothing.
-  readonly property bool startComing: (dropping && (dropKind === "start" || !!dropNext)) || (!!pending.start && !shown && !Style.reduceMotion && !quiet)
+  readonly property bool startComing: (dropping && (dropKind === "start" || (!!dropNext && !dropNext.pr))) || (!!pending.start && !shown && !Style.reduceMotion && !quiet)
   // The capsule may stretch meanwhile, so the drop follows it.
   onDropTChanged: {
     var m = dropping ? miniOn(dropAt) : null
@@ -1375,7 +1403,8 @@ Item {
   property int prAsked: 0
   function madePrs(active, events) {
     var seen = Object.assign({}, madeSeen), asked = false
-    active.concat(events.filter(function(e) { return e.k === "done" }).map(function(e) { return e.job })).forEach(function(j) {
+    // A "done" says only whether its own job made one (0: it did not, not that the session has none), so a 0 keeps the count.
+    active.concat(events.filter(function(e) { return e.k === "done" && Number(e.job.made) > 0 }).map(function(e) { return e.job })).forEach(function(j) {
       var made = Number(j.made) || 0
       if (made > (seen[j.key] || 0)) asked = true
       delete seen[j.key]
@@ -1422,8 +1451,8 @@ Item {
   // The island opens for every start, also of an app whose window Damir is looking at (Damir, 7.12.2026.).
   // In that window he needs no notification. The card of what is done says it there too (Damir, 7.12.2026.).
   function frontOf(appId) {
-    return appId === "orca" ? "orca" : appId === "com.anthropic.Claude" ? "claude" : /^com\.t3tools\.T3Code$/i.test(appId) ? "t3"
-      : /(^|[.-])amp($|[.-])/i.test(appId) ? "amp" : "other"
+    var name = N.program(appId)  // Orca's window is "orca-ide" (hyprctl clients, 31.12.2026.)
+    return name === "orca" || name === "claude" || name === "t3" || name === "amp" ? name : "other"
   }
   readonly property string frontApp: !ToplevelManager.activeToplevel || !ToplevelManager.activeToplevel.activated ? "" : frontOf(ToplevelManager.activeToplevel.appId)
   // The class of the window in front, for the notifications (Notes.js focusSilent): "" with none, or behind the lock.
@@ -1533,7 +1562,7 @@ Item {
     // The ball of a shrunk card is on its way: only what cannot wait comes over it.
     if ((shrinking || shrinkHome.running) && !p.alert && !p.urgent) { pending = p; return }
     if (quiet) { delete p.start; delete p.done }
-    if (dropping && dropKind === "done" && !shown) handOver(p, dropKey)
+    if (dropping && dropKind === "done" && !shown) { together(p, now); handOver(p) }
     // A sticky card stands until Damir closes it, but after its 8 s it lets by whatever waits (as an urgent one lets
     // a question) and comes back after it. A start that came meanwhile waits for that.
     var sticky = !!shown && shown.k === "note" && N.isSticky(shown.jobs[0])
@@ -1592,7 +1621,7 @@ Item {
         pending = p
         if (nextJob) {
           drop(nextJob, kind, screen)
-          if (kind === "done") { dropKey = nextJob.key; handOver(p, dropKey); pending = p }
+          if (kind === "done") { together(p, now); handOver(p); pending = p }
         }
       }
     }

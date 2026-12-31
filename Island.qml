@@ -375,6 +375,9 @@ PanelWindow {
     life: win.otok.dropLife
     done: win.otok.dropKind === "done"
     next: win.otok.dropNext
+    many: win.otok.dropCount > 1 ? win.otok.dropFaces : []
+    count: win.otok.dropCount
+    manyFrom: win.otok.dropManyFrom
     d: win.otok.dropFace
     x: win.otok.dropSpout.x
     rootY: win.otok.dropSpout.y

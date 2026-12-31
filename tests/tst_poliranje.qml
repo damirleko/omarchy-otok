@@ -368,7 +368,7 @@ Item {
       otok.destroy()
     }
 
-    function test_3_service_drop_queue_plays_both_agents_in_order() {
+    function test_3_service_drops_those_done_together_and_queues_starts() {
       var prevScale = Style.durationScale
       var prevReduce = Style.reduceMotion
       Style.reduceMotion = false
@@ -392,7 +392,7 @@ Item {
       var j1 = { key: "bot:Doktor:1", app: "orca", avatar: "Doktor", worker: false, name: "Doktor", text: "Prvi", ms: 5000 }
       var j2 = { key: "bot:Pregled:2", app: "orca", avatar: "Pregled", worker: false, name: "Pregled", text: "Drugi", ms: 6000 }
 
-      // Two agents finish in the same wave -> first plays, second stays queued, then plays next
+      // Two agents finish in the same wave -> one drop with their number (1.112.0; Damir replaced one after another of 13.12. for those)
       svc.buffer = [{ k: "done", job: j1 }, { k: "done", job: j2 }]
       svc.flush()
 
@@ -400,12 +400,8 @@ Item {
       compare(svc.dropKind, "done")
       compare(played.length, 1)
       compare(played[0], "Doktor")
-      verify(svc.pending.done && svc.pending.done.jobs.length === 1)
-      compare(svc.pending.done.jobs[0].key, "bot:Pregled:2")
-
-      tryCompare(played, "length", 2, 1000)
-      compare(svc.dropKind, "done")
-      compare(played[1], "Pregled")
+      compare(svc.dropCount, 2)
+      compare(svc.dropFaces[1].avatar, "Pregled")
       verify(!svc.pending.done)
       tryCompare(svc, "dropping", false, 1000)
 
