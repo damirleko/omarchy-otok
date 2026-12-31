@@ -85,6 +85,6 @@ Rectangle {
       color: "#D97757"
       border { width: 1; color: face.cut }
     }
-    Plain { anchors.centerIn: parent; visible: !!face.d && !face.d.avatar && logo.status !== Image.Ready; font.pixelSize: Style.font.bodySmall; text: "✻"; color: "#D97757" }
+    Plain { anchors.centerIn: parent; visible: !!face.d && !face.d.avatar && logo.status !== Image.Ready; font.pixelSize: Style.font.bodySmall; text: face.d && face.d.mark || "✻"; color: face.d && face.d.mark ? Theme.fg(0.7) : "#D97757" }
   }
 }

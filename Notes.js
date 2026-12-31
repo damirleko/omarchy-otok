@@ -225,6 +225,39 @@ function known(text, names) {
   })
 }
 
+// ---- 1.112.0: no card for the app whose window Damir looks at; it stays in the history.
+
+// A window of which the island cannot know the tab or the command: a browser (also a web app of it) or a terminal.
+function isBrowser(id) { return /^(chromium|google-chrome|chrome-.*|brave(-browser)?|brave-.*|firefox|zen(-browser)?|librewolf|vivaldi(-stable)?|microsoft-edge|opera)$/i.test(id) }
+function isTerminal(id) { return /^(alacritty|kitty|foot|footclient|com\.mitchellh\.ghostty|org\.wezfurlong\.wezterm|org\.omarchy\..*)$/i.test(id) }
+
+// One name for a program however a window class, a desktop entry or a sender's name says it.
+function program(name) {
+  var s = String(name || "").trim().toLowerCase().replace(/\.desktop$/, "")
+  if (s === "orca-ide") return "orca"
+  if (s === "com.anthropic.claude") return "claude"
+  if (s === "com.t3tools.t3code" || /^t3 code( beta)?$/.test(s)) return "t3"
+  return /(^|[.-])amp($|[.-])/.test(s) ? "amp" : s
+}
+
+// What needs Damir: a permission or a question of an agent. It comes even over its own window: a notification does not say which
+// conversation it is of, so the island cannot prove that it shows that question itself.
+function needsDamir(note) {
+  var title = String(note.summary || "").trim()
+  return /^(Claude is waiting for you|Approval needed$|Input needed$)/i.test(title) || / (asked you|needs input)$/i.test(title)
+      || title.indexOf("\u2753") === 0 || String(note.body || "").trim().indexOf("\u2753") === 0
+}
+
+// Does the notification stay without a card while `front` (the class of the window in front, "" for none or the lock) is looked at?
+// Only an ordinary one of that very program: never urgent, sticky, LHub's card, a question, a browser's or a terminal's.
+function focusSilent(note, front) {
+  if (!note || !front || note.urgency === CRITICAL || note.sticky || sign(note) || needsDamir(note)) return false
+  var entry = String(note.entry || "")
+  if (isBrowser(front) || isTerminal(front) || isBrowser(entry) || isTerminal(entry)) return false
+  var shown = program(front)
+  return program(entry) === shown || program(note.app) === shown
+}
+
 // The words "omarchy.notifications" in disabledPlugins: then the island is the one that receives.
 function ownsNotifications(text) {
   try {

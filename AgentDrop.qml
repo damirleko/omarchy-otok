@@ -14,16 +14,75 @@ Drop {
   property bool done: false
   property real life: 0
   readonly property var amp: d && d.amp || null
+  // The handover (1.112.0): after its check the ball splits, the one with the next job's logo goes right, and the done one flows into it.
+  property var next: null  // the face of the next job, as `d`, or null
+  function ease(x) { return x * x * (3 - 2 * x) }
+  readonly property real apart: next ? ease(part(1000, 380)) : 0
+  readonly property real joined: next ? ease(part(1420, 330)) : 0
+  readonly property real shift: Style.spaceReal(17) * (apart - joined)
+  split: apart > 0 && joined < 1
   readonly property color cut: Qt.tint(Commons.Color.background, fill)  // what cuts a thing out of the ball is full
   readonly property real grown: 1 - Math.pow(1 - Math.max(0, Math.min(1, (at - 170) / 270)), 3)  // the logo grows with the drop
   function part(from, span) { return Math.max(0, Math.min(1, (life - from) / span)) }
   function back(x) { return 1 + 2.70158 * Math.pow(x - 1, 3) + 1.70158 * Math.pow(x - 1, 2) }  // a little past 1, then home
 
+  // Two balls and the neck between them. The pieces overlap, so the line is drawn first, twice as wide, and the fill over it: only
+  // the outer pixel of it stays and they read as one liquid. The neck thins as they part and is gone at `reach`.
+  function blob(x1, r1, x2, r2, cy) {
+    function f(v) { return v.toFixed(2) }
+    function circle(x, r) { return "M" + f(x - r) + " " + f(cy) + "A" + f(r) + " " + f(r) + " 0 1 1 " + f(x + r) + " " + f(cy) + "A" + f(r) + " " + f(r) + " 0 1 1 " + f(x - r) + " " + f(cy) + "Z" }
+    var out = circle(x2, r2)
+    if (r1 < 0.5) return out
+    out += circle(x1, r1)
+    var reach = r1 + r2 + Style.spaceReal(8), d = x2 - x1, k = 0.8, mid = (x1 + x2) / 2, h = Math.min(r1, r2) * k * (1 - 2 * d / reach)
+    if (d < reach) out += "M" + f(x1) + " " + f(cy - r1 * k) + "Q" + f(mid) + " " + f(cy - h) + " " + f(x2) + " " + f(cy - r2 * k)
+        + "L" + f(x2) + " " + f(cy + r2 * k) + "Q" + f(mid) + " " + f(cy + h) + " " + f(x1) + " " + f(cy + r1 * k) + "Z"
+    return out
+  }
+  readonly property real radius: Style.spaceReal(value("wide", at))
+  readonly property string two: split ? blob(-shift, radius * (1 - joined), shift, radius, rootY + Style.spaceReal(value("wideY", at))) : ""
+  ShapePath {
+    strokeColor: ball.split ? ball.edge : "transparent"; strokeWidth: ball.split ? 2 : -1
+    fillColor: "transparent"; joinStyle: ShapePath.RoundJoin
+    PathSvg { path: ball.two }
+  }
+  ShapePath {
+    strokeColor: "transparent"; strokeWidth: -1
+    fillColor: ball.split ? ball.fill : "transparent"; fillRule: ShapePath.WindingFill
+    PathSvg { path: ball.two }
+  }
+
+  // The one that comes: its logo with the ring of a start.
+  Item {
+    objectName: "dropNext"
+    visible: ball.apart > 0
+    x: ball.shift
+    y: ball.rootY + Style.spaceReal(ball.value("wideY", ball.at))
+    scale: ball.grown * ball.apart
+    MiniFace { visible: !ball.next || !ball.next.amp; anchors.centerIn: parent; d: ball.next; cut: ball.cut }
+    AmpIcon {
+      visible: !!ball.next && !!ball.next.amp
+      anchors.centerIn: parent
+      thread: visible ? ball.next.amp.id : ""
+      shape: visible ? ball.next.amp.shape : "orb"
+      yaw: 2 * Math.PI * ball.life / 8000
+    }
+    Ring {
+      visible: !ball.next || !ball.next.amp
+      anchors.centerIn: parent
+      width: Style.space(26)
+      kind: "start"; tint: Theme.accent; live: ball.visible && ball.apart > 0
+    }
+  }
+
   // The middle of the ball.
   Item {
     id: mark
+    objectName: "dropMark"
+    x: -ball.shift
+    opacity: 1 - ball.joined
     y: ball.rootY + Style.spaceReal(ball.value("wideY", ball.at))
-    scale: ball.grown * (ball.amp ? 1 : ball.done ? 1 + 0.12 * Math.sin(ball.part(420, 500) * Math.PI) : 1 + 0.14 * Math.sin(ball.part(0, 700) * Math.PI))
+    scale: ball.grown * (1 - ball.joined) * (ball.amp ? 1 : ball.done ? 1 + 0.12 * Math.sin(ball.part(420, 500) * Math.PI) : 1 + 0.14 * Math.sin(ball.part(0, 700) * Math.PI))
     // One quiet glow around the ball.
     Rectangle {
       objectName: "dropAmpGlow"

@@ -544,14 +544,17 @@ Item {
   readonly property real dropIn: 616  // ms: the way out, as the recording's drop
   readonly property real dropStay: 1400
   readonly property real dropOut: 554
+  readonly property real dropPass: 2300  // ms it hangs when it hands over to the next job (1.112.0)
+  property real dropHang: dropStay
+  property var dropNext: null  // the face of the job it hands over to, or null
   property real dropT: 0  // ms since it began
   property bool dropping: false
   property string dropAt: ""
   property string dropKind: ""  // start or done
   property var dropFace: null
   property point dropSpout: Qt.point(0, 0)
-  readonly property real dropFlow: dropT < dropIn ? 440 * dropT / dropIn : dropT < dropIn + dropStay ? 440 : Math.max(0, 440 * (1 - (dropT - dropIn - dropStay) / dropOut))  // as Drop.at
-  readonly property real dropLife: Math.max(0, Math.min(dropStay, dropT - dropIn))  // ms it has hung free
+  readonly property real dropFlow: dropT < dropIn ? 440 * dropT / dropIn : dropT < dropIn + dropHang ? 440 : Math.max(0, 440 * (1 - (dropT - dropIn - dropHang) / dropOut))  // as Drop.at
+  readonly property real dropLife: Math.max(0, Math.min(dropHang, dropT - dropIn))  // ms it has hung free
   // The screen Damir works on, if the drop may come out of its capsule.
   function dropScreen() {
     var m = Hyprland.focusedMonitor
@@ -559,33 +562,53 @@ Item {
   }
   function drop(job, kind, name) {
     useBack()
-    // An Amp thread in an Orb or on a Runner comes as its own icon (AmpIcon.qml).
-    var shape = job.app !== "amp" || !job.chat ? "" : job.exec === "orb" ? "orb" : job.exec === "runner" ? "cube" : ""
-    dropFace = { avatar: job.avatar, worker: job.worker === true, appIcon: appIcon(job), amp: shape ? { id: job.chat, shape: shape } : null }
+    dropFace = faceOfDrop(job)
+    dropNext = null
+    dropHang = dropStay
     dropKind = kind
     if (kind === "done") doneAt = Date.now()
     dropAt = name
     dropping = true
     dropRun(0)
   }
+  function faceOfDrop(job) {
+    // An Amp thread in an Orb or on a Runner comes as its own icon (AmpIcon.qml).
+    var shape = job.app !== "amp" || !job.chat ? "" : job.exec === "orb" ? "orb" : job.exec === "runner" ? "cube" : ""
+    return { avatar: job.avatar, worker: job.worker === true, appIcon: appIcon(job), amp: shape ? { id: job.chat, shape: shape } : null }
+  }
+  // One drop for the end of one job and the start of another (1.112.0): the start of another job waits, or comes while the drop
+  // of what is done is still on its way or has just hung out (before its check and the short rest are over). It leaves `p`.
+  readonly property real dropPassBy: 1000  // ms of hanging after which the next one is its own drop
+  function handOver(p, doneKey) {
+    if (!p.start || dropNext || dropT >= dropIn + dropPassBy) return
+    var next = p.start.jobs.find(function(j) { return j.key !== doneKey })
+    if (!next) return
+    var left = p.start.jobs.filter(function(j) { return j !== next })
+    if (left.length) p.start = { jobs: left, at: p.start.at }; else delete p.start
+    dropNext = faceOfDrop(next)
+    dropHang = dropPass
+    dropRun(dropT)
+  }
+  property string dropKey: ""  // the job of the drop that is out
   function dropRun(from) {
     dropAnim.stop()
     dropT = from
     dropAnim.from = from
-    dropAnim.duration = Style.duration(dropIn + dropStay + dropOut - from)
+    dropAnim.duration = Style.duration(dropIn + dropHang + dropOut - from)
+    dropAnim.to = dropIn + dropHang + dropOut
     dropAnim.start()
   }
   // Something opens over it, or the calendar: it goes back from where it is.
   function dropAbort() {
-    if (!dropping || dropT >= dropIn + dropStay) return
-    dropRun(dropIn + dropStay + dropOut * (1 - dropFlow / 440))
+    if (!dropping || dropT >= dropIn + dropHang) return
+    dropRun(dropIn + dropHang + dropOut * (1 - dropFlow / 440))
   }
-  NumberAnimation { id: dropAnim; target: root; property: "dropT"; to: root.dropIn + root.dropStay + root.dropOut; onFinished: root.dropping = false }
+  NumberAnimation { id: dropAnim; target: root; property: "dropT"; onFinished: root.dropping = false }
   onDroppingChanged: if (!dropping) pump()
   // Who starts comes into the capsule only after its drop went back into it: the drop first, then its face slides in
   // left of the clock (Damir, 14.12.2026.). A start that will not drop (no animations, Ne ometaj, a card open, which
   // may be held for long) holds nothing.
-  readonly property bool startComing: (dropping && dropKind === "start") || (!!pending.start && !shown && !Style.reduceMotion && !quiet)
+  readonly property bool startComing: (dropping && (dropKind === "start" || !!dropNext)) || (!!pending.start && !shown && !Style.reduceMotion && !quiet)
   // The capsule may stretch meanwhile, so the drop follows it.
   onDropTChanged: {
     var m = dropping ? miniOn(dropAt) : null
@@ -1285,6 +1308,7 @@ Item {
     if (!shown || shown.k !== "all") linearDetailId = ""  // a task's details are of the overview that is open (1.83.0)
     if (!shown || shown.k !== "all") linearDragging = false  // the board went with it (1.84.0)
     if (!shown || shown.k !== "all") settingsOpen = false  // and the settings (1.103.0)
+    if (!shown) shrinking = false
     if (shown) { filmBack(); dropAbort(); useBack(); if (!looking) { live = false; calm.stop() }; return }
     leftAt = 0  // the line of a card that goes stays as it is
     pausedAt = 0
@@ -1402,6 +1426,11 @@ Item {
       : /(^|[.-])amp($|[.-])/i.test(appId) ? "amp" : "other"
   }
   readonly property string frontApp: !ToplevelManager.activeToplevel || !ToplevelManager.activeToplevel.activated ? "" : frontOf(ToplevelManager.activeToplevel.appId)
+  // The class of the window in front, for the notifications (Notes.js focusSilent): "" with none, or behind the lock.
+  property string frontId: locked || !ToplevelManager.activeToplevel || !ToplevelManager.activeToplevel.activated ? "" : String(ToplevelManager.activeToplevel.appId || "")
+  function noteSilent(note) { return N.focusSilent(note, frontId) }
+  // A group that would not open a card now: all of it from the window in front.
+  function groupSilent(g) { return !g.sum && g.notes.length > 0 && g.notes.every(noteSilent) }
   readonly property int frontPid: Hyprland.activeToplevel && Hyprland.activeToplevel.lastIpcObject
       ? Hyprland.activeToplevel.lastIpcObject.pid || 0 : 0
   function away(job) {
@@ -1501,7 +1530,10 @@ Item {
       return
     }
     if ((held || typingKey !== "" || keys) && shown) return
+    // The ball of a shrunk card is on its way: only what cannot wait comes over it.
+    if ((shrinking || shrinkHome.running) && !p.alert && !p.urgent) { pending = p; return }
     if (quiet) { delete p.start; delete p.done }
+    if (dropping && dropKind === "done" && !shown) handOver(p, dropKey)
     // A sticky card stands until Damir closes it, but after its 8 s it lets by whatever waits (as an urgent one lets
     // a question) and comes back after it. A start that came meanwhile waits for that.
     var sticky = !!shown && shown.k === "note" && N.isSticky(shown.jobs[0])
@@ -1513,6 +1545,12 @@ Item {
       var fresh = p.note.jobs.filter(function(g) { return g.sum || N.isSticky(g) || now - g.notes[0].at < 60000 })
       p.note.jobs.filter(function(g) { return fresh.indexOf(g) < 0 }).forEach(function(g) { quietLet(g.notes) })
       if (fresh.length) p.note = { jobs: fresh, at: p.note.at }; else delete p.note
+    }
+    // What waited for its turn while Damir went to that app: he sees it there.
+    if (p.note) {
+      p.note.jobs.filter(groupSilent).forEach(function(g) { quietLet(g.notes) })
+      var seen = p.note.jobs.filter(function(g) { return !groupSilent(g) })
+      if (seen.length) p.note = { jobs: seen, at: p.note.at }; else delete p.note
     }
     // A new pull request that waited over an hour (Ne ometaj, the lock) is no news any more; its result stays as it is.
     if (p.pr) {
@@ -1552,7 +1590,10 @@ Item {
         if (jobs.length > 1) p[kind] = { jobs: jobs.slice(1), at: now }
         else delete p[kind]
         pending = p
-        if (nextJob) drop(nextJob, kind, screen)
+        if (nextJob) {
+          drop(nextJob, kind, screen)
+          if (kind === "done") { dropKey = nextJob.key; handOver(p, dropKey); pending = p }
+        }
       }
     }
     // An urgent card goes at once for a question, and waits first in its queue (noteBack).
@@ -2374,11 +2415,19 @@ Item {
   readonly property var t3Names: JSON.parse(t3Key)
   function isEcho(note) { return N.echoes(note, orcaUp, claudeNames, t3Names) }
   property var notesMissed: []  // what came while quiet
+  property var notesSilent: []  // what came from the window in front: not counted, only expires when its card would
   readonly property bool isNote: !!shown && isNoteKind(shown.k)
   function noteCame(note) {
     var urgent = note.urgency === N.CRITICAL
     // A replaced one is counted once.
     var others = notesMissed.filter(function(n) { return n.id !== note.id })
+    // One of the window in front: no card and nothing to sum up later. A card of its conversation that stands takes it, as before.
+    if (noteSilent(note) && !(isNote && shown.jobs[0].key === note.group)) {
+      notesMissed = others
+      notesSilent = notesSilent.filter(function(n) { return n.id !== note.id }).concat([note]).slice(-N.MOST)
+      quietExpire()
+      return
+    }
     if (!urgent && quiet) {
       // A card without words is old news later: not counted, not summed up (1.108.0).
       if (N.sign(note)) { notesMissed = others; quietLet([note]); return }
@@ -2409,6 +2458,27 @@ Item {
     pending = p
     pump()
   }
+  // ---- the card of a notification shrinks (1.112.0): Damir went to the window it is from. The card (Island.qml) goes into a ball
+  // with the app's logo and a check, and home into the capsule. Not under his mouse or hands, and only when all of it is from there.
+  readonly property bool shrinkDue: !!shown && shown.k === "note" && !held && !keys && typingKey === "" && groupSilent(shown.jobs[0])
+  property bool shrinking: false
+  onShrinkDueChanged: {
+    if (!shrinkDue) { shrinking = false; return }
+    if (Style.reduceMotion) Qt.callLater(function() { if (root.shrinkDue) root.close() })
+    else shrinking = true
+  }
+  // The island is done with it: the ball goes home as softly as it came, and what waits opens once it is there.
+  function shrunk() {
+    if (!shown || !shrinking) return
+    pumpTimer.stop()
+    soft = true
+    shrinkHome.restart()
+    shown = null
+    hovered = false
+  }
+  Timer { id: shrinkHome; interval: 640; onTriggered: root.pump() }
+  // Should no island take it (no screen): the card still goes.
+  Timer { interval: 3000; running: root.shrinking; onTriggered: root.shrunk() }
   property var noteOn: null  // the group on the card, to know when it goes
   // 8 s, or longer when the sender asks (expire_timeout), up to 30 s as Omarchy; urgent and sticky ones stay.
   function noteTime(g) {
@@ -2440,7 +2510,8 @@ Item {
   Timer { id: quietAge; onTriggered: root.quietExpire() }
   function quietExpire() {
     var t = Date.now(), next = 0
-    notesMissed.forEach(function(n) {
+    notesSilent = notesSilent.filter(function(n) { return !!noteBox.refs[n.id] })
+    notesMissed.concat(notesSilent).forEach(function(n) {
       if (n.sticky || !noteBox.refs[n.id]) return
       var due = n.at + noteTime({ notes: [n] })
       if (due <= t) noteBox.expire(n.id); else next = next ? Math.min(next, due) : due
