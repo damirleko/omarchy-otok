@@ -548,7 +548,8 @@ LOOKS_GIT = {"log", "show", "diff", "status", "blame", "branch", "rev-parse", "l
 SEEING = ("Read", "Grep", "Glob", "WebSearch", "WebFetch")
 STEPS_AT = 4 << 20  # the first time only this much of the end of a transcript is read
 PR_MADE = re.compile(r"\bgh\s+pr\s+create\b")
-doing_state = {}  # transcript -> {"pos", "id", "doing", "plan": [[title, status], ...], "making": ids of calls that make a pull request, "made": how many did in this turn, "size": tokens of the last request, "worker",
+PR_URL = re.compile(r"https://github\.com/[^\s/]+/[^\s/]+/pull/\d+")
+doing_state = {}  # transcript -> {"pos", "id", "doing", "plan": [[title, status], ...], "making": ids of calls that make a pull request, "made": how many did in the session, "made_at": when the last one was made (ms), "size": tokens of the last request, "worker",
 #                   "testing": the test run that is on ({"id", "since" ms, "key", "bg"}) or None, "result": what the last one said ({"ok", "text", "at" ms}) or None, "runs": times to be kept,
 #                   "agents": id of a call -> {"text", "at" ms, "over", "task"} of the helper agents of the session}
 helping = {}  # key -> job of a session that answered but whose helper agents still work: told apart from the sessions in a turn, only for the overview
@@ -980,7 +981,9 @@ def take_turns(state, data):
                     # A pull request is made when its call has an answer that is not an error: only then GitHub is asked.
                     if x.get("tool_use_id") in state["making"]:
                         state["making"].discard(x.get("tool_use_id"))
-                        state["made"] += 0 if x.get("is_error") or not recent(d) else 1
+                        if not x.get("is_error"):
+                            state["made_at"] = line_ms(d)
+                            state["made"] += 1 if recent(d) else 0
                     continue
                 if d.get("type") != "assistant" or x.get("type") != "tool_use" or not isinstance(x.get("name"), str):
                     continue
@@ -1024,7 +1027,7 @@ def file_doing(path):
     if first:
         if len(doing_state) > 50:
             doing_state.clear()
-        state = doing_state[path] = {"id": (s.st_dev, s.st_ino), "pos": max(0, s.st_size - STEPS_AT), "doing": "", "plan": [], "making": set(), "made": 0, "size": 0, "worker": None, "looked": 0,
+        state = doing_state[path] = {"id": (s.st_dev, s.st_ino), "pos": max(0, s.st_size - STEPS_AT), "doing": "", "plan": [], "making": set(), "made": 0, "made_at": 0, "size": 0, "worker": None, "looked": 0,
                                         "testing": None, "result": None, "runs": [], "agents": {}, "cwd": "", "branch": ""}
         first = state["pos"] > 0  # it begins inside a line
     if state["worker"] is None and s.st_size > state["looked"]:  # not told yet: looked for again when the file has grown
@@ -1043,6 +1046,15 @@ def file_doing(path):
             state["pos"] += end
             take_turns(state, data[cut:end])
     return state["doing"], steps_of(state["plan"]), state["made"]
+
+
+def finished_job(job):
+    """The job of a "done" event: its last words, what the turn did and, in "made", whether a pull request was made in it: the
+    count of the session (at least 1, also when it was too old to count as news) or 0. `since` is when the turn began."""
+    tx = job["tx"]
+    made = file_doing(tx)[2]
+    here = doing_state.get(tx, {}).get("made_at", 0) >= job["since"]
+    return dict(job, said=file_said(tx) or job.get("said", ""), facts=turn_facts(tx), made=max(made, 1) if here else 0)
 
 
 def file_load(path):
@@ -1499,6 +1511,30 @@ def replies_of(text):
     return text[: m.start()], [o for o in (plain(l, 300) for l in m.group(1).splitlines()) if o][:5]
 
 
+def amp_turn(msgs):
+    """Where the turn of an Amp thread begins: at Damir's last message (the results of tools are user messages too)"""
+    for n in range(len(msgs) - 1, -1, -1):
+        c = msgs[n].get("content")
+        if msgs[n].get("role") == "user" and (isinstance(c, str) or any(isinstance(x, dict) and x.get("type") == "text" for x in c or [])):
+            return n
+    return 0
+
+
+def amp_made(blocks):
+    """How many pull requests these blocks of messages made: the call ended well and printed the address of one"""
+    calls, made = set(), 0
+    for c in blocks:
+        if c.get("type") == "tool_use":
+            given = c.get("input")
+            if isinstance(given, dict) and PR_MADE.search(str(given.get("command") or "")):
+                calls.add(str(c.get("id")))
+        elif c.get("type") == "tool_result" and str(c.get("toolUseID")) in calls:
+            run = c.get("run") if isinstance(c.get("run"), dict) else {}
+            out = run.get("result") if isinstance(run.get("result"), dict) else {}
+            made += run.get("status") == "done" and out.get("exitCode") == 0 and bool(PR_URL.search(str(out.get("output") or "")))
+    return made
+
+
 def amp_thread(t, now):
     """What an exported thread shows: whether it works, since when, its status, last words, and what it waits on.
     None when the export has no agent state: that is a failed reading, not a finished thread."""
@@ -1527,6 +1563,7 @@ def amp_thread(t, now):
         if said:
             break
     body, offered_replies = replies_of(said)
+    made = amp_made([b for m in msgs[amp_turn(msgs):] for b in blocks(m)])
     status = meta.get("statusMessage") or {}
     asked = next((c for c in open_tools if c.get("name") == "ask_user_choice"), None)
     need = None
@@ -1558,7 +1595,7 @@ def amp_thread(t, now):
         branch = cur if cur is not None else ref_branch
     else:
         branch = ref_branch
-    return {"working": working, "exec": exec_kind,
+    return {"working": working, "exec": exec_kind, "made": made,
             "since": epoch_ms(state.get("updatedAt"), now),
             "status": clip(status.get("text")), "said": plain(body), "need": need, "branch": branch, "cwd": folder}
 
@@ -1622,7 +1659,7 @@ def read_amp(listed, info, now):
         title = clip(t.get("title")) or "Amp nit"
         job = {"app": "amp", "name": "Amp", "avatar": "", "bot": "", "selector": "", "chat": tid, "key": key,
                "since": got["since"], "text": got["status"] or title, "topic": title, "said": got["said"], "exec": got["exec"],
-               "branch": got.get("branch") or ""}
+               "branch": got.get("branch") or "", "made": got.get("made", 0)}
         need = got["need"]
         held = bool(need) and (need["kind"] not in CONFIRM or got["same"] >= 2)
         if got["working"] or got["ended"] < 2:
@@ -2152,7 +2189,7 @@ def main():
             changed, events = claude.update(active, needs, {}, now, idle, dict(helping))
             for e in events:
                 if e["k"] == "done" and e["job"].get("tx"):
-                    e["job"] = dict(e["job"], said=file_said(e["job"]["tx"]) or e["job"].get("said", ""), facts=turn_facts(e["job"]["tx"]), made=file_doing(e["job"]["tx"])[2])
+                    e["job"] = finished_job(e["job"])
             if changed:
                 report(events)
         if HEALTH != told_health:
