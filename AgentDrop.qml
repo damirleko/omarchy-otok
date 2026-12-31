@@ -27,6 +27,9 @@ Drop {
   readonly property real since: life - manyFrom
   readonly property real apart: group ? ease(clamped(since / 420)) : next ? ease(part(1000, 380)) : 0
   readonly property real joined: group ? ease(clamped((since - 1180) / 380)) : next ? ease(part(1420, 330)) : 0
+  // Of several done together the logos fade as one while the number comes out of the merge, in the middle.
+  readonly property real gone: group ? clamped(joined * 1.4) : 0
+  readonly property real numbers: group ? clamped((joined - 0.3) / 0.7) : 0
   readonly property real shift: group ? 0 : Style.spaceReal(17) * (apart - joined)
   // One more that comes slides in from the side.
   property real slots: Math.max(1, many.length)
@@ -102,15 +105,16 @@ Drop {
       objectName: "dropMark"
       readonly property var face: ball.group ? ball.many[index] : ball.d
       readonly property var amp: face && face.amp || null
-      readonly property bool numbered: ball.group && index === 0 && ball.joined >= 1
+      readonly property bool numbered: ball.group && index === 0 && ball.numbers > 0
+      readonly property bool faced: ball.gone < 1
       // Those done together start their check a moment after they part; the one that was out already keeps its own time.
       readonly property real life: ball.group && !(index === 0 && ball.manyFrom > 0) ? ball.since - 200 : ball.life
       function part(from, span) { return ball.clamped((life - from) / span) }
       x: ball.group ? ball.place(index) : -ball.shift
       visible: opacity > 0
-      // Of those done together the first stays whole and on top, and becomes the number; the others flow into it.
+      // Of those done together the first one's ring and check stay on top and whole, with the number; the others flow into it.
       z: ball.group && index === 0 ? 1 : 0
-      opacity: !ball.group ? 1 - ball.joined : index === 0 ? 1 : (1 - ball.joined) * ball.apart
+      opacity: !ball.group ? 1 - ball.joined : index === 0 ? 1 : (1 - ball.gone) * ball.apart
       y: ball.rootY + Style.spaceReal(ball.value("wideY", ball.at))
       scale: ball.grown * (ball.group ? (numbered ? 1 + 0.12 * Math.sin(ball.clamped((ball.since - 1560) / 300) * Math.PI) : 1)
           : (1 - ball.joined) * (ball.amp ? 1 : ball.done ? 1 + 0.12 * Math.sin(part(420, 500) * Math.PI) : 1 + 0.14 * Math.sin(part(0, 700) * Math.PI)))
@@ -118,7 +122,7 @@ Drop {
       Rectangle {
         objectName: "dropAmpGlow"
         readonly property real t: mark.part(0, 1200)
-        visible: !!mark.amp && ball.done && !mark.numbered
+        visible: !!mark.amp && ball.done && mark.faced
         anchors.centerIn: parent
         width: 2 * (Style.spaceReal(15) + Style.spaceReal(4) * t); height: width; radius: width / 2
         color: "transparent"
@@ -128,17 +132,20 @@ Drop {
       AmpIcon {
         id: ampIcon
         objectName: "dropAmp"
-        visible: !!mark.amp && !mark.numbered
+        visible: !!mark.amp && mark.faced
+        opacity: mark.index === 0 ? 1 - ball.gone : 1
         anchors.centerIn: parent
         thread: mark.amp ? mark.amp.id : ""
         shape: mark.amp ? mark.amp.shape : "orb"
         yaw: ball.done ? 0 : 2 * Math.PI * mark.life / 8000  // one turn in 8 s, as in Amp
       }
-      MiniFace { objectName: "dropFace"; visible: !mark.amp && !mark.numbered; anchors.centerIn: parent; d: mark.face; cut: ball.cut }
+      MiniFace { objectName: "dropFace"; visible: !mark.amp && mark.faced; opacity: mark.index === 0 ? 1 - ball.gone : 1; anchors.centerIn: parent; d: mark.face; cut: ball.cut }
       Text {
         objectName: "dropCount"
         visible: mark.numbered
+        opacity: ball.numbers
         anchors.centerIn: parent
+        anchors.horizontalCenterOffset: -mark.x
         text: ball.count
         color: Theme.fg(0.95)
         textFormat: Text.PlainText

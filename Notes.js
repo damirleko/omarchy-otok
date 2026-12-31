@@ -243,9 +243,12 @@ function program(name) {
 // What needs Damir: a permission or a question of an agent. It comes even over its own window: a notification does not say which
 // conversation it is of, so the island cannot prove that it shows that question itself.
 function needsDamir(note) {
-  var title = String(note.summary || "").trim()
+  var title = String(note.summary || "").trim(), body = String(note.body || "").trim()
+  // An agent's words that end with a question mark ask him too; a person's in a chat do not.
+  var agent = [note.entry, note.app].some(function(n) { return /^(claude|orca|t3|amp)$/.test(program(n)) })
+  if (agent && (/\?$/.test(title) || /\?$/.test(body))) return true
   return /^(Claude is waiting for you|Approval needed$|Input needed$)/i.test(title) || / (asked you|needs input)$/i.test(title)
-      || title.indexOf("\u2753") === 0 || String(note.body || "").trim().indexOf("\u2753") === 0
+      || title.indexOf("\u2753") === 0 || body.indexOf("\u2753") === 0
 }
 
 // Does the notification stay without a card while `front` (the class of the window in front, "" for none or the lock) is looked at?

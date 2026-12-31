@@ -208,7 +208,8 @@ PanelWindow {
   Connections {
     target: win.otok
     function onShownChanged() {
-      if (win.take() && win.out) { win.arrive(); if (pour.running) win.drip() }  // a click hurries a drop on its way
+      // New words in a card that shrinks stay off the ball: they join it quietly, and come if the card comes back.
+      if (win.take() && win.out && !shrinkAway.running) { win.arrive(); if (pour.running) win.drip() }  // a click hurries a drop on its way
       if (win.whole) win.otok.cardWhole()  // new words in the card that is up
     }
     function onWaitChanged() { Qt.callLater(win.refill) }
@@ -271,17 +272,20 @@ PanelWindow {
   readonly property bool shrinking: wanted && otok.shrinking
   property var shrinkFace: null  // the logo, from the start until the ball is home
   property real shrinkLife: 0
+  property point shrinkFrom  // where the card had the logo
   onShrinkingChanged: {
     if (shrinking) {
       if (!drips || !out) { otok.shrunk(); return }
       var n = noteGroup.notes[0]
       shrinkFace = { avatar: "", worker: false, appIcon: n.icon || "", mark: "\u{F009A}", amp: null }
+      var face = noteCard.item && noteCard.item.firstFace
+      shrinkFrom = face ? face.mapToItem(null, face.width / 2, face.height / 2) : Qt.point(win.width / 2, pill.y)
       shrinkLife = 0
       pour.stop(); drain.stop(); leave.stop()
       shrinkAway.restart()
     } else if (shrinkAway.running) {
       shrinkAway.stop()
-      if (wanted) { shrinkFace = null; arrive(); drip() }  // he went away again: the card comes back
+      if (wanted && otok.shown) { shrinkFace = null; arrive(); drip() }  // he went away again: the card comes back
     }
   }
   SequentialAnimation {
@@ -659,6 +663,20 @@ PanelWindow {
       from: Qt.rect(pill.x, pill.y, pill.width, pill.height)
     }
   }
+  // While the card is becoming the ball, its logo slides from its place in the card to the middle, never gone; from the
+  // ball on, shrinkMark has it.
+  MiniFace {
+    objectName: "shrinkLogo"
+    readonly property real g: Math.pow(drop.card(win.flow), 2)  // ahead of the card's edge, so it is seen to slide
+    visible: !!win.shrinkFace && win.flow > 500 && win.flow < 800 && win.shrinking
+    d: win.shrinkFace
+    cut: win.otok.capsule
+    color: "transparent"
+    scale: drop.mix(1, Style.space(30) / Style.space(22), g)  // the card's face is 30, this logo 22
+    x: drop.mix(drop.x, win.shrinkFrom.x, g) - width / 2
+    y: drop.mix(win.spout.y + Style.spaceReal(34), win.shrinkFrom.y, g) - height / 2
+  }
+
   // Under the whole card, not in a row: nothing of the card is covered, the card keeps its size and the mouse never
   // lands on it (the mask is the card). It stays above the bottom of the screen.
   Tip {

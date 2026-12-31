@@ -588,6 +588,7 @@ Item {
   }
   // One drop for the end of one job and the start of another (1.112.0): the start of another job waits, or comes while the drop
   // of what is done is still on its way or has just hung out (before its check and the short rest are over). It leaves `p`.
+  readonly property real dropMerged: 1750  // ms of hanging after which the two of a handover are one (AgentDrop.joined)
   readonly property real dropPassBy: 1000  // ms of hanging after which the next one is its own drop
   function handOver(p) {
     if (!p.start || dropNext || dropCount > 1 || dropT >= dropIn + dropPassBy) return
@@ -609,7 +610,10 @@ Item {
     var more = p.done.jobs.filter(function(j) { return dropKeys.indexOf(j.key) < 0 })
     delete p.done
     if (!more.length) return
-    if (dropNextJob) p.start = { jobs: [dropNextJob].concat(p.start ? p.start.jobs : []), at: at }
+    // Who is done among these has no start left to show.
+    var start = (dropNextJob ? [dropNextJob] : []).concat(p.start ? p.start.jobs : [])
+      .filter(function(j) { return !more.some(function(m) { return m.key === j.key }) })
+    if (start.length) p.start = { jobs: start, at: dropNextJob ? at : p.start.at }; else delete p.start
     dropNext = dropNextJob = null
     if (dropCount === 1) dropManyFrom = Math.max(0, dropT - dropIn)
     dropKeys = dropKeys.concat(more.map(function(j) { return j.key }))
@@ -629,6 +633,13 @@ Item {
   // Something opens over it, or the calendar: it goes back from where it is.
   function dropAbort() {
     if (!dropping || dropT >= dropIn + dropHang) return
+    // Cut off before the two became one: the start was not seen, so it waits again.
+    if (dropNextJob && dropT < dropIn + dropMerged) {
+      var p = Object.assign({}, pending)
+      p.start = { jobs: [dropNextJob].concat(p.start ? p.start.jobs : []), at: Date.now() }
+      pending = p
+    }
+    dropNextJob = null
     dropRun(dropIn + dropHang + dropOut * (1 - dropFlow / 440))
   }
   NumberAnimation { id: dropAnim; target: root; property: "dropT"; onFinished: root.dropping = false }
@@ -2407,6 +2418,7 @@ Item {
     missed = []
     notesMissed = []
     quietAge.stop()
+    quietExpire()  // the silent ones go on expiring
     pump()
   }
   function sumTitle(jobs) {
@@ -2450,10 +2462,12 @@ Item {
     var urgent = note.urgency === N.CRITICAL
     // A replaced one is counted once.
     var others = notesMissed.filter(function(n) { return n.id !== note.id })
+    // Replaced, it is no longer the silent one it was, whichever way it goes now.
+    notesSilent = notesSilent.filter(function(n) { return n.id !== note.id })
     // One of the window in front: no card and nothing to sum up later. A card of its conversation that stands takes it, as before.
     if (noteSilent(note) && !(isNote && shown.jobs[0].key === note.group)) {
       notesMissed = others
-      notesSilent = notesSilent.filter(function(n) { return n.id !== note.id }).concat([note]).slice(-N.MOST)
+      notesSilent = notesSilent.concat([note]).slice(-N.MOST)
       quietExpire()
       return
     }
@@ -2492,7 +2506,13 @@ Item {
   readonly property bool shrinkDue: !!shown && shown.k === "note" && !held && !keys && typingKey === "" && groupSilent(shown.jobs[0])
   property bool shrinking: false
   onShrinkDueChanged: {
-    if (!shrinkDue) { shrinking = false; return }
+    if (!shrinkDue) {
+      // Cancelled with the card still up: pump() stopped the timer meanwhile, so it goes on with the time and the queue.
+      var cancelled = shrinking
+      shrinking = false
+      if (cancelled && shown) later(0)
+      return
+    }
     if (Style.reduceMotion) Qt.callLater(function() { if (root.shrinkDue) root.close() })
     else shrinking = true
   }

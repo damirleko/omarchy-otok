@@ -20,6 +20,8 @@ Item {
   readonly property var buttons: sum ? [] : N.buttons(note)
   property bool older: false  // "› Još N" opened
   onGroupChanged: if (count < 2) older = false
+  // The first face, from which the logo of a card that shrinks starts (Island.qml).
+  readonly property Item firstFace: noteFaces.count ? noteFaces.itemAt(0) : null
   implicitHeight: column.implicitHeight + Style.space(28)
   height: implicitHeight
   Behavior on height { enabled: !Style.reduceMotion; NumberAnimation { duration: Style.duration(220); easing.type: Easing.OutCubic } }
