@@ -2272,6 +2272,10 @@ Item {
   // Opened by Damir: a list, the overview, or what is before the clock.
   readonly property var byHand: ["list", "all", "live", "trail"]
   readonly property bool browsing: !!shown && byHand.indexOf(shown.k) >= 0
+  // While what he opened himself is up, a click beside it closes it, on every screen (1.113.0, Island.qml). Not what
+  // the mouse only passes over, nor a card that comes by itself. Written words stay; the click is used up either way.
+  readonly property bool catching: browsing && !looking
+  function clickedBeside() { if (catching && (typingKey === "" || typed.trim() === "")) close() }
   // A right click there or on the clock: the overview, also when nobody works (Damir, 7.12.2026.).
   function toggleAll(screenName, there) {
     if (shown && shown.k === "all") { close(); return }

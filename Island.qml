@@ -71,7 +71,8 @@ PanelWindow {
   visible: shownWindow
   color: "transparent"
   anchors { top: true; left: true; right: true }
-  // As high as its screen, so a long card is cut only there; the empty part lets clicks through (mask).
+  // As high as its screen, so a long card is cut only there; the empty part lets clicks through (mask),
+  // unless a click there closes the island.
   implicitHeight: modelData.height
   exclusionMode: ExclusionMode.Ignore
   WlrLayershell.layer: WlrLayer.Overlay
@@ -84,7 +85,10 @@ PanelWindow {
   WlrLayershell.namespace: "damir-otok"
   // A drop that comes by itself does not take clicks yet.
   readonly property bool solid: out && (!drips || flow > 640 || !otok.soft)
-  mask: Region { item: win.solid ? pill : null }
+  mask: Region {
+    item: win.solid ? pill : null
+    Region { item: win.otok.catching ? beside : null }
+  }
 
   // Its time is up and nobody looked: the card flies to the picture by the clock (Service.flight) instead of going back.
   readonly property bool flying: !!otok.flight && otok.flight.at === modelData.name
@@ -424,6 +428,20 @@ PanelWindow {
     }
   }
 
+  // Everything under the bar, while a click beside the card closes it (Service.catching). The bar keeps its clicks.
+  // No hover: only the card holds the island (hovered).
+  MouseArea {
+    id: beside
+    y: Style.bar.sizeHorizontal
+    width: win.width
+    height: win.height - y
+    // Over the card on another screen: that one is unseen but still lies there, rows and all.
+    z: win.wanted ? 0 : 1
+    enabled: win.otok.catching
+    acceptedButtons: Qt.AllButtons
+    onClicked: win.otok.clickedBeside()
+  }
+
   Rectangle {
     id: pill
     objectName: "islandPill"
@@ -469,6 +487,9 @@ PanelWindow {
     Behavior on height { enabled: pill.moving && !Style.reduceMotion && !(overview.item && overview.item.sliding); Spring {} }
     Behavior on scale { enabled: pill.moving; Morph {} }
     Behavior on opacity { enabled: pill.moving; Morph {} }
+
+    // A click on an empty place of the card is the card's, not one beside it.
+    MouseArea { anchors.fill: parent; acceptedButtons: Qt.AllButtons }
 
     // An urgent notification: a thin red line around the card, until it is closed (5A). The color of an error.
     Rectangle {
