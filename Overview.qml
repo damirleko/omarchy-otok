@@ -114,6 +114,11 @@ Item {
   }
   readonly property real identRoom: longestIdent(identFont)
   readonly property real boldIdentRoom: longestIdent(boldIdentFont)
+  readonly property real boldNumberRoom: {  // a tall small card of a PR writes the number as a task's identifier is written
+    var most = 0, f = boldIdentFont.font.pixelSize
+    prsRaw.forEach(function(p) { most = Math.max(most, boldIdentFont.advanceWidth("#" + String(p.url || "").split("/").pop())) })
+    return f > 0 ? Math.ceil(most) : 0
+  }
   function prDraft(p) { return p.draft === true && p.kind !== "prfail" && p.kind !== "prwait" }
   // Which PR is the big one: Damir's first with failing checks; else (1.76.0) Damir's first whose checks run; else Damir's first
   // finished one that is no draft; else the first of the list, whose ever it is. Karlo's PR is never red, but it can be the big one.
@@ -237,6 +242,15 @@ Item {
   readonly property int searchHits: linearAll.length + prsFiltered.length + jotsFiltered.length
   // The rows of the list of Linear's, kept by the identifier of the task: a task that changes is read again by its card, which stays where it is (and so does the list).
   KeyedModel { id: keyedLinear; source: view.linearOn ? view.prsModel : [] }
+  // 1.111.0: the gap over Zapiši holds small cards of the list that is not chosen above (only with the view of cards), two by two in the
+  // rows there is room for. They stand inside the gap, so they take no part in counting it.
+  readonly property real underH: Style.space(48)
+  readonly property real underGap: Style.space(6)
+  readonly property int underRows: leftGapH >= 2 * underH + underGap - 0.5 ? 2 : leftGapH >= underH - 0.5 ? 1 : 0
+  readonly property int underMost: rowsMode || linearBoard ? 0 : underRows * 2
+  KeyedModel { id: underTasks; source: view.linearOn ? [] : view.linearAll.slice(0, view.underMost) }
+  Timer { id: underGuard; interval: 400 }  // after a switch of the lists other cards stand under the mouse
+  KeyedModel { id: underPrs; source: !view.linearOn ? [] : view.prsFiltered.slice(0, view.underMost).map(function(p) { return Object.assign({}, p, { id: String(p.url) }) }) }
   readonly property int linearBigAt: linearAll.findIndex(function(t) { return !t.pr })
   readonly property string linearBigId: linearOn && !listFlat && linearBigAt >= 0 ? String(linearAll[linearBigAt].id) : ""
   // The view that is chosen for the shown list ("Redci"), and whether the list has no big card (rows, or Linear's tasks that all have a PR already).
@@ -351,7 +365,8 @@ Item {
   property bool listGate: true
   property bool listPick: false
   function retarget() { listGate = false; listLinear = linearOn; listLines = rowsMode; listGate = true; listChanged() }
-  onLinearOnChanged: { listPick = false; retarget() }
+  property bool made: false  // the first reading of the list's choice is no switch
+  onLinearOnChanged: { listPick = false; if (made) underGuard.restart(); retarget() }
   onLinearBoardChanged: listChanged()
   onRowsModeChanged: retarget()
   onLinearAllChanged: {
@@ -1280,7 +1295,7 @@ Item {
     // Karlo's round picture in place of his name (1.80.1); without a picture (none cached yet) his name stays.
     readonly property string face: ["karlo", "karlocicko"].indexOf(author.toLowerCase()) >= 0 ? view.karloAvatar : ""
     readonly property string stateText: {
-      var s = (face ? author + " \u00B7 " : "") + (author ? view.prRepo(modelData) + " \u00B7 " : "") + (modelData.draft === true ? "nacrt \u00B7 " : "") + checks.toLowerCase()
+      var s = (face || authorTip ? author + " \u00B7 " : "") + (author ? view.prRepo(modelData) + " \u00B7 " : "") + (modelData.draft === true ? "nacrt \u00B7 " : "") + checks.toLowerCase()
       return author ? s : s.charAt(0).toUpperCase() + s.slice(1)
     }
     // What the bubble adds to it: the conflict, the comments not settled (Damir's own), how far the checks are.
@@ -1290,6 +1305,7 @@ Item {
       kind === "prwait" && total > 1 ? done + " od " + total + " provjera gotovo" : ""
     ].filter(function(t) { return t !== "" }).join("\n")
     property bool cut: false  // the title is cut, so the bubble has it whole
+    property bool authorTip: false  // the card shows neither Karlo's picture nor a name: the bubble says whose it is
     // A row has no repository (1.81.0): for Damir's own PRs it is the first line of the bubble.
     property bool rowTip: false
     tipWords: (cut ? modelData.text + "\n" : "") + (rowTip && !author ? view.prRepo(modelData) + "\n" : "") + stateText + (moreText ? "\n" + moreText : "")
@@ -1305,11 +1321,17 @@ Item {
   component PrCard: PrBase {
     id: pc
     cut: titleMeasure.truncated
-    readonly property real titleX: big ? Style.space(12) : Style.space(41)
-    readonly property real titleW: big ? width - Style.space(24) : width - titleX - Style.space(11)
+    property bool tall: false  // 1.111.0: the small card under Linear's list: the title in two lines, the number under the sign, nothing else
+    rowTip: tall  // it names no repository
+    authorTip: tall && author !== "" && face === ""
+    // Karlo's picture on a tall card stands after the number; with no room there before the title, in the bottom right corner, which the title leaves free.
+    readonly property bool faceCorner: tall && face !== "" && Style.space(10) + view.boldNumberRoom + Style.space(3 + 14 + 2) > titleX
+    readonly property real tallTop: (height - Style.space(20) - Style.space(2) - numberText.height) / 2  // of the sign with the number under it
+    readonly property real titleX: big ? Style.space(12) : tall ? Math.max(Style.space(50), Style.space(10 + 4) + view.boldNumberRoom) : Style.space(41)
+    readonly property real titleW: big ? width - Style.space(24) : width - titleX - Style.space(tall ? 8 : 11) - (faceCorner ? Style.space(16) : 0)
     // The motion of the big card, only for the card the overview played it for (Overview: playFx).
     readonly property bool fxOn: big && view.fxUrl === String(modelData.url)
-    objectName: big ? "prBig" : "prCard"
+    objectName: big ? "prBig" : tall ? "underPr" : "prCard"
     ink: big ? (red ? Theme.urgent : fxOn && mark === "conf" ? Qt.tint(view.signInk.prs, Util.alpha(Theme.urgent, view.fxHot)) : view.signInk.prs) : view.signInk.prs
     heat: !big ? 0 : fxOn && mark === "conf" ? view.fxHot : mark === "merged" ? 0.88 : 0
     // A new big card comes in, the merged one goes (a second after it says so). Never when the overview has only just opened.
@@ -1347,7 +1369,7 @@ Item {
       objectName: "prSign"
       visible: !pc.ring
       x: pc.big ? Style.space(12) : Style.space(10)
-      y: pc.big ? pc.height - height - Style.space(10) : (pc.height - height) / 2
+      y: pc.big ? pc.height - height - Style.space(10) : pc.tall ? pc.tallTop + (Style.space(20) - height) / 2 : (pc.height - height) / 2
       width: Style.space(pc.big ? 24 : 22)
       horizontalAlignment: pc.big ? Text.AlignLeft : Text.AlignHCenter
       elide: Text.ElideNone
@@ -1362,7 +1384,7 @@ Item {
       visible: pc.ring
       width: Style.space(pc.big ? 24 : 20)
       x: pc.big ? Style.space(12) : Style.space(10) + (Style.space(22) - width) / 2
-      y: pc.big ? pc.height - height - Style.space(10) + Style.space(1) : (pc.height - height) / 2
+      y: pc.big ? pc.height - height - Style.space(10) + Style.space(1) : pc.tall ? pc.tallTop : (pc.height - height) / 2
       line: Style.space(pc.big ? 3 : 2.5)
       tint: pc.signInk
       done: pc.done
@@ -1402,13 +1424,13 @@ Item {
     Plain {
       id: numberText
       objectName: "prNumber"
-      visible: pc.big
-      x: Style.space(12)
-      y: Style.space(11)
-      width: pc.width - Style.space(24) - Style.space(104)
-      font.pixelSize: Style.space(19)
+      visible: pc.big || pc.tall
+      x: Style.space(pc.tall ? 10 : 12)
+      y: pc.tall ? pc.tallTop + Style.space(22) : Style.space(11)
+      width: pc.tall ? pc.titleX - x - Style.space(4) : pc.width - Style.space(24) - Style.space(104)
+      font.pixelSize: pc.tall ? Style.font.caption : Style.space(19)
       font.bold: true
-      color: Commons.Color.popups.text
+      color: pc.tall ? view.soft : Commons.Color.popups.text
       text: pc.number
     }
     Rectangle {  // the author or the repository, as a small tag
@@ -1443,19 +1465,19 @@ Item {
       id: titleText
       objectName: "prTitle"
       x: pc.titleX
-      y: pc.big ? Style.space(11) + Style.space(19) * 1.3 + Style.space(10) : (pc.height - height - underText.height) / 2
+      y: pc.big ? Style.space(11) + Style.space(19) * 1.3 + Style.space(10) : (pc.height - height - (pc.tall ? 0 : underText.height)) / 2
       width: pc.titleW
       font.pixelSize: Style.font.body
       font.bold: pc.big
-      wrapMode: pc.big ? Text.Wrap : Text.NoWrap
+      wrapMode: pc.big || pc.tall ? Text.Wrap : Text.NoWrap
       // Four lines, fewer where the card is not high enough for them above the sign.
-      maximumLineCount: pc.big ? Math.max(1, Math.min(4, Math.floor((pc.height - y - Style.space(36)) / Math.max(1, Math.ceil(boldBodyFont.height))))) : 1
+      maximumLineCount: pc.big ? Math.max(1, Math.min(4, Math.floor((pc.height - y - Style.space(36)) / Math.max(1, Math.ceil(boldBodyFont.height))))) : pc.tall ? 2 : 1
       text: pc.modelData.text || ""
     }
     Plain {  // under the title of a small card: the number and the tag (or the word, where there is one)
       id: underText
       objectName: "prUnder"
-      visible: !pc.big
+      visible: !pc.big && !pc.tall
       x: pc.titleX
       y: titleText.y + titleText.height
       width: pc.titleW
@@ -1468,8 +1490,8 @@ Item {
       id: smallFace
       objectName: "prFace"
       visible: !pc.big && pc.face !== ""
-      x: underText.x + underHead.advanceWidth
-      y: underText.y + (underText.height - height) / 2
+      x: !pc.tall ? underText.x + underHead.advanceWidth : pc.faceCorner ? pc.width - width - Style.space(6) : numberText.x + numberText.implicitWidth + Style.space(3)
+      y: !pc.tall ? underText.y + (underText.height - height) / 2 : pc.faceCorner ? pc.height - height - Style.space(4) : numberText.y + (numberText.height - height) / 2
       size: Style.space(14)
       badge: false
       job: ({ avatar: pc.face })
@@ -1477,7 +1499,7 @@ Item {
     Plain {
       id: smallWord
       objectName: "prWordSmall"
-      visible: !pc.big && pc.word !== ""
+      visible: !pc.big && !pc.tall && pc.word !== ""
       readonly property real beside: pc.face !== "" ? smallFace.width + Style.space(5) : 0  // the picture, when there is one, stands before the word
       x: underText.x + underHead.advanceWidth + beside
       y: underText.y
@@ -1796,6 +1818,7 @@ Item {
     readonly property string branch: String(modelData.branchName || "").trim()
     property bool cut: false  // the title is cut, so the bubble has it whole
     property bool detail: false  // 1.83.0: the big card spread over the list, with the details of the task
+    property bool under: false  // 1.111.0: a small card under the PRs; its details open above, in Linear's list
     ink: prio === 1 ? view.linearInk.urgent : view.linearInk.lilac
     away: !detail && view.growFrom !== null && view.shownDetail === ident
     tipWords: lv.note ? lv.note : detail ? "" : [cut ? title : "", [lv.stateName || "", prioWord, prWord].filter(function(t) { return t !== "" }).join(" \u00B7 ")].filter(function(t) { return t !== "" }).join("\n")
@@ -1803,6 +1826,7 @@ Item {
     // 1.83.0: a click shows the details on the island; Linear itself opens with the round button (a service without details opens Linear, as before).
     onClicked: {
       if (detail) return
+      if (under) { view.openTaskDetail(modelData); return }
       if (!view.otok.linearDetailOpen) { view.otok.linearOpen(modelData); return }
       var v = view  // the big card is gone by the time the call returns
       v.clickedId = ident
@@ -1824,7 +1848,7 @@ Item {
     cut: titleMeasure.truncated
     readonly property real titleX: big ? Style.space(12) : Math.max(Style.space(50), Style.space(10 + 4) + view.boldIdentRoom)  // one x for all the small cards
     readonly property real titleW: big ? width - Style.space(24) : width - titleX - Style.space(8) - (lv.undo !== "" ? Style.space(24) : 0)
-    objectName: !detail ? (big ? "linearBig" : "linearCard") : view.detailOn ? "linearDetail" : "linearClosing"
+    objectName: !detail ? (big ? "linearBig" : under ? "underTask" : "linearCard") : view.detailOn ? "linearDetail" : "linearClosing"
     tipInside: big
     lit: branchButton.hovered
     readonly property real textPart: detail ? view.detailText : 1
@@ -3475,7 +3499,51 @@ Item {
       }
     }
     // What is over in the higher column goes here, so the bottom parts of the two sides (Zapiši, Limiti) begin at the same height.
-    Item { width: 1; height: view.leftGapH }
+    Item {
+      id: underArea
+      objectName: "underArea"
+      width: parent.width
+      height: view.leftGapH
+      Item {
+        id: underGrid
+        x: view.pad + Style.space(2)  // the edges of the list above
+        y: Math.max(0, Math.min(Style.space(1), underArea.height - view.underRows * (view.underH + view.underGap) + view.underGap))
+        width: underArea.width - 2 * x
+        readonly property real cellW: (width - view.underGap) / 2
+        Repeater {
+          model: underTasks
+          TaskCard {
+            required property string rid
+            required property int index
+            under: true
+            modelData: underTasks.row(rid) || ({})
+            x: index % 2 * (underGrid.cellW + view.underGap)
+            y: Math.floor(index / 2) * (view.underH + view.underGap)
+            width: underGrid.cellW
+            height: view.underH
+          }
+        }
+        Repeater {
+          model: underPrs
+          PrCard {
+            required property string rid
+            required property int index
+            tall: true
+            modelData: underPrs.row(rid) || ({})
+            x: index % 2 * (underGrid.cellW + view.underGap)
+            y: Math.floor(index / 2) * (view.underH + view.underGap)
+            width: underGrid.cellW
+            height: view.underH
+          }
+        }
+      }
+      MouseArea {  // the second click of a double one must not open the card that came in the place of the clicked one
+        objectName: "underGuard"
+        anchors.fill: parent
+        visible: underGuard.running
+        acceptedButtons: Qt.AllButtons
+      }
+    }
     // A quick note into ~/Work/inbox.md, and the newest open ones under it; a check ticks one off (Damir, 14.12.2026.).
     Part {
       id: jotPart
@@ -3918,6 +3986,7 @@ Item {
   }
 
   Component.onCompleted: {
+    made = true
     if (wantDetail !== "") shownDetail = wantDetail  // made with the details already open: they are simply there
     takePrSnap()
     if (live) warming.restart()

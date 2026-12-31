@@ -44,7 +44,7 @@ Item {
   function limits(five) { return [limit("max", "5h", five, true), limit("max", "tj", 40, true), limit("pro", "5h", 30, false), limit("pro", "tj", 10, false)] }
   function job(n) { return { id: "chat:" + n, key: "k" + n, at: Date.now() - n * 60000, app: "claude", name: "Claude", text: "Posao " + n, ms: 60000, said: "Gotovo", branch: "", steps: [] } }
   readonly property var titles: ["Prvi zadatak", "Drugi zadatak", "Treći zadatak", "Četvrti zadatak"]
-  readonly property var cardNames: ["linearBig", "linearCard", "linearRow", "boardCard", "prBig", "prCard", "dayBig", "doneJob", "limitCard", "shotCard"]
+  readonly property var cardNames: ["linearBig", "linearCard", "linearRow", "underTask", "underPr", "boardCard", "prBig", "prCard", "dayBig", "doneJob", "limitCard", "shotCard"]
 
   TestCase {
     name: "Ulazak198"
