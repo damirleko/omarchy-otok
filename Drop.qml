@@ -21,6 +21,7 @@ Shape {
   readonly property real seat: Theme.clear ? rootY + 0.5 : rootY - 1
   preferredRendererType: Shape.CurveRenderer
   visible: at > 0 && at < 800
+  property bool split: false  // the ball is two for a moment, drawn by who split it (AgentDrop.qml)
 
   // [at, value], in px at the usual size
   readonly property var keys: ({
@@ -97,7 +98,7 @@ Shape {
     for (var i = o.c.length - 1; i >= 0; i--) { var c = o.c[i]; z += "C" + f([-c[2], c[3], -c[0], c[1], -ends[i][0], ends[i][1]]) }
     return z
   }
-  readonly property var now: visible ? pieces(at) : []
+  readonly property var now: visible && !split ? pieces(at) : []
   ShapePath {
     strokeColor: "transparent"; strokeWidth: -1
     fillColor: drop.fill

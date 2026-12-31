@@ -39,7 +39,7 @@ PanelWindow {
   property real flow: 0  // how far: 0 in the capsule, 800 the card
   property point spout: Qt.point(0, 0)
   function findSpout() { if (drips && mini && mini.withClock) spout = mini.spout() }  // the capsule stretches meanwhile
-  onFlowChanged: findSpout()
+  onFlowChanged: { findSpout(); if (flow === 0) shrinkFace = null }
   property bool drawn: false  // laid out, so from now on it moves
   readonly property string lead: rows.length ? rows[0].kind : ""
   readonly property bool asks: lead === "need" || lead === "error" || (lead === "sum" && rows[0].jobs[0].ms === undefined)
@@ -147,6 +147,7 @@ PanelWindow {
     if (!s) return
     var same = filled === s, l, failed = function(r) { return r.kind === "prfail" || r.kind === "mainfail" }
     filled = s
+    if (!otok.shrinking) shrinkFace = null
     listed = s.k === "list"
     before = s.k === "live"
     noting = s.k === "note" || s.k === "urgent"
@@ -207,7 +208,8 @@ PanelWindow {
   Connections {
     target: win.otok
     function onShownChanged() {
-      if (win.take() && win.out) { win.arrive(); if (pour.running) win.drip() }  // a click hurries a drop on its way
+      // New words in a card that shrinks stay off the ball: they join it quietly, and come if the card comes back.
+      if (win.take() && win.out && !shrinkAway.running) { win.arrive(); if (pour.running) win.drip() }  // a click hurries a drop on its way
       if (win.whole) win.otok.cardWhole()  // new words in the card that is up
     }
     function onWaitChanged() { Qt.callLater(win.refill) }
@@ -263,6 +265,37 @@ PanelWindow {
       drain.duration = flow * pace * 0.9  // home a little faster
       drain.start()
     }
+  }
+
+  // Its card shrinks (Service.shrinking): the words go, the card goes back to a ball, the ball shows a check for a moment, then
+  // the island is told and it goes home as any card does (goHome).
+  readonly property bool shrinking: wanted && otok.shrinking
+  property var shrinkFace: null  // the logo, from the start until the ball is home
+  property real shrinkLife: 0
+  property point shrinkFrom  // where the card had the logo
+  onShrinkingChanged: {
+    if (shrinking) {
+      if (!drips || !out) { otok.shrunk(); return }
+      var n = noteGroup.notes[0]
+      shrinkFace = { avatar: "", worker: false, appIcon: n.icon || "", mark: "\u{F009A}", amp: null }
+      var face = noteCard.item && noteCard.item.firstFace
+      shrinkFrom = face ? face.mapToItem(null, face.width / 2, face.height / 2) : Qt.point(win.width / 2, pill.y)
+      shrinkLife = 0
+      pour.stop(); drain.stop(); leave.stop()
+      shrinkAway.restart()
+    } else if (shrinkAway.running) {
+      shrinkAway.stop()
+      if (wanted && otok.shown) { shrinkFace = null; arrive(); drip() }  // he went away again: the card comes back
+    }
+  }
+  SequentialAnimation {
+    id: shrinkAway
+    ParallelAnimation {
+      NumberAnimation { target: win; property: "rowsShown"; to: 0; duration: Style.duration(180) }
+      NumberAnimation { target: win; property: "flow"; to: 440; duration: Style.duration(620); easing.type: Easing.InOutCubic }
+    }
+    NumberAnimation { target: win; property: "shrinkLife"; from: 0; to: 800; duration: Style.duration(800) }
+    ScriptAction { script: win.otok.shrunk() }
   }
 
   property real rowsShown: 0
@@ -326,12 +359,29 @@ PanelWindow {
     edge: Theme.edged ? win.rim : win.otok.capsule
   }
 
+  // The logo and the check in the ball of a card that shrinks (1.112.0), over the card's own drop while that is a ball.
+  AgentDrop {
+    objectName: "shrinkMark"
+    fill: win.otok.capsule
+    edge: Theme.edged ? win.rim : win.otok.capsule
+    at: win.shrinkFace && win.flow <= 500 ? Math.min(440, win.flow) : 0
+    life: win.shrinkLife
+    done: true
+    d: win.shrinkFace
+    x: win.spout.x
+    rootY: win.spout.y
+  }
+
   // Who started or finished: a drop with its logo (AgentDrop.qml).
   AgentDrop {
     fill: win.otok.capsule
     at: win.otok.dropAt === win.modelData.name ? win.otok.dropFlow : 0
     life: win.otok.dropLife
     done: win.otok.dropKind === "done"
+    next: win.otok.dropNext
+    many: win.otok.dropCount > 1 ? win.otok.dropFaces : []
+    count: win.otok.dropCount
+    manyFrom: win.otok.dropManyFrom
     d: win.otok.dropFace
     x: win.otok.dropSpout.x
     rootY: win.otok.dropSpout.y
@@ -613,6 +663,20 @@ PanelWindow {
       from: Qt.rect(pill.x, pill.y, pill.width, pill.height)
     }
   }
+  // While the card is becoming the ball, its logo slides from its place in the card to the middle, never gone; from the
+  // ball on, shrinkMark has it.
+  MiniFace {
+    objectName: "shrinkLogo"
+    readonly property real g: Math.pow(drop.card(win.flow), 2)  // ahead of the card's edge, so it is seen to slide
+    visible: !!win.shrinkFace && win.flow > 500 && win.flow < 800 && win.shrinking
+    d: win.shrinkFace
+    cut: win.otok.capsule
+    color: "transparent"
+    scale: drop.mix(1, Style.space(30) / Style.space(22), g)  // the card's face is 30, this logo 22
+    x: drop.mix(drop.x, win.shrinkFrom.x, g) - width / 2
+    y: drop.mix(win.spout.y + Style.spaceReal(34), win.shrinkFrom.y, g) - height / 2
+  }
+
   // Under the whole card, not in a row: nothing of the card is covered, the card keeps its size and the mouse never
   // lands on it (the mask is the card). It stays above the bottom of the screen.
   Tip {
