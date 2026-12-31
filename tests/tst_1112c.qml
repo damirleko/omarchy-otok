@@ -166,6 +166,20 @@ Item {
       s.destroy()
     }
 
+    function test_07b_a_start_already_done_does_not_come_back() {
+      var s = drops()
+      send(s, [ev("done", "a"), ev("start", "b")])
+      tryVerify(function() { return s.dropping }, 2000)
+      verify(!!s.dropNext)
+      s.dropRun(s.dropIn + 1050)  // too late to join them
+      send(s, [ev("done", "b")])
+      tryVerify(function() { return !!s.pending.done }, 1000)
+      s.dropAbort()
+      compare(s.pending.start, undefined, "done:b is not to be followed by start:b")
+      compare(s.pending.done.jobs[0].key, "b")
+      s.destroy()
+    }
+
     function test_08_the_logo_is_seen_all_the_way_into_the_ball() {
       var c = open("")
       c.s.frontId = "orca"

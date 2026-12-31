@@ -634,7 +634,9 @@ Item {
   function dropAbort() {
     if (!dropping || dropT >= dropIn + dropHang) return
     // Cut off before the two became one: the start was not seen, so it waits again.
-    if (dropNextJob && dropT < dropIn + dropMerged) {
+    // Not one that is done meanwhile and waits: its start would come after its end.
+    var done = pending.done ? pending.done.jobs : []
+    if (dropNextJob && dropT < dropIn + dropMerged && !done.some(function(j) { return j.key === dropNextJob.key })) {
       var p = Object.assign({}, pending)
       p.start = { jobs: [dropNextJob].concat(p.start ? p.start.jobs : []), at: Date.now() }
       pending = p

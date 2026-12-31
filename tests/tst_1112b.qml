@@ -197,7 +197,7 @@ Item {
       compare(marks[0].x, 0)
       verify(!d.split)
       d.life = 1550  // almost merged
-      verify(shown(d, "dropCount").length === 1, "no empty ball: the number is coming out already")
+      compare(marks[0].opacity, 1, "no empty ball before the number")
       d.destroy()
     }
   }
