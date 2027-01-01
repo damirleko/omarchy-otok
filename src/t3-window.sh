@@ -14,10 +14,10 @@ raise() {
 id='[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}'
 case "$1" in
   open)
-    if [[ "$2" =~ ^$id/$id$ ]]; then
+    if [[ "$2" =~ ^$id/(mcp:)?$id$ ]]; then
       # t3code hands the link to the running app (its desktop entry: Exec=t3code %U), or starts it with the link: it is
       # not started a second time. The window is raised when it is there, or comes within a few seconds.
-      setsid -f t3code "t3code://threads/$2" >/dev/null 2>&1
+      setsid -f t3code "t3code://threads/${2/mcp:/mcp%3A}" >/dev/null 2>&1
       for _ in 1 2 3 4 5 6 7 8 9 10; do
         a=$(addr)
         if [[ "$a" =~ ^0x[0-9a-fA-F]+$ ]]; then raise; break; fi

@@ -1381,6 +1381,7 @@ def read_ask(sid, waiting, since, now):
 
 T3_ENVIRONMENT = HOME + "/.t3/userdata/environment-id"
 T3_ID = re.compile(r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}")
+T3_THREAD = re.compile("(?:mcp:)?" + T3_ID.pattern)  # a thread started by `t3 thread start` has "mcp:" before its id
 t3_threads = {}  # (pid, its start) -> "<environment>/<thread>" of a session in T3 Code
 
 
@@ -1395,7 +1396,7 @@ def t3_chat(pid):
             env = f.read(100).strip()
     except (OSError, ValueError):
         return ""
-    return env + "/" + thread if T3_ID.fullmatch(thread) and T3_ID.fullmatch(env) else ""
+    return env + "/" + thread if T3_THREAD.fullmatch(thread) and T3_ID.fullmatch(env) else ""
 
 
 def session_job(d, pid, app, key, at, chat=""):

@@ -1,5 +1,5 @@
 """1.72.0: how full a Claude conversation is (the yellow number), and T3 Code as an app of its own."""
-import json, os, shutil, subprocess, sys, tempfile, unittest
+import time, json, os, shutil, subprocess, sys, tempfile, unittest
 from otok import DIR, load
 
 w = load("watch")
@@ -190,6 +190,11 @@ class Load(unittest.TestCase):
 def environ_of(**env):
     """A process that waits, with exactly this environment; its pid and the process"""
     p = subprocess.Popen([sys.executable, "-I", "-c", "import time; time.sleep(60)"], env=env)
+    for _ in range(200):  # just after the start the environment of the process can still read as empty
+        with open("/proc/%d/environ" % p.pid, "rb") as f:
+            if f.read(1) or not env:
+                break
+        time.sleep(0.01)
     return p
 
 
@@ -277,6 +282,18 @@ class T3(unittest.TestCase):
         w.last_whole.clear()
         self.assertEqual(self.job(self.session(p))["chat"], "")
 
+    def test_a_thread_started_over_mcp_is_a_thread_too(self):
+        p = self.proc(T3CODE_THREAD_ID="mcp:" + U1)
+        self.assertEqual(w.t3_chat(p.pid), U2 + "/mcp:" + U1)
+
+    def test_nothing_else_passes_as_a_thread_or_an_environment(self):
+        for bad in ("mcp:", "mcp:abc", "mcp:mcp:" + U1, "x:" + U1, "MCP:" + U1, "mcp%3A" + U1, "mcp:" + U1 + "/x", " " + U1):
+            with self.subTest(thread=bad):
+                self.assertEqual(w.t3_chat(self.proc(T3CODE_THREAD_ID=bad).pid), "")
+        with open(w.T3_ENVIRONMENT, "w") as f:
+            f.write("mcp:" + U2)
+        self.assertEqual(w.t3_chat(self.proc(T3CODE_THREAD_ID=U1).pid), "", "okruženje je uvijek čist uuid")
+
     def test_a_process_that_is_gone_has_no_thread_and_is_no_error(self):
         self.assertEqual(w.t3_chat(2 ** 22 + 12345), "")
 
@@ -357,8 +374,12 @@ class T3Open(unittest.TestCase):
         ran = self.run_open("t3", "", U2 + "/" + U1, "", "")
         self.assertEqual(ran, ["setsid t3code t3code://threads/%s/%s" % (U2, U1), 'hyprctl dispatch hl.dsp.focus({ window = "address:0xabc123" })'])
 
+    def test_a_thread_started_over_mcp_opens_with_its_colon_encoded(self):
+        ran = self.run_open("t3", "", U2 + "/mcp:" + U1, "", "")
+        self.assertEqual(ran, ["setsid t3code t3code://threads/%s/mcp%%3A%s" % (U2, U1), 'hyprctl dispatch hl.dsp.focus({ window = "address:0xabc123" })'])
+
     def test_without_a_good_thread_it_is_only_the_window(self):
-        for chat in ("", U1, U2 + "/", "../x/" + U1, U2 + "/" + U1 + "/x", U2 + "/" + U1 + " ; touch x", "$(id)/" + U1, U2.upper() + "/" + U1):
+        for chat in ("", U1, U2 + "/", "../x/" + U1, U2 + "/" + U1 + "/x", U2 + "/" + U1 + " ; touch x", "$(id)/" + U1, U2.upper() + "/" + U1, "mcp:" + U2 + "/" + U1, U2 + "/mcp:", U2 + "/x:" + U1, U2 + "/mcp%3A" + U1, U2 + "/mcp:mcp:" + U1):
             with self.subTest(chat=chat):
                 os.path.exists(self.log) and os.unlink(self.log)
                 self.assertEqual(self.run_open("t3", "", chat, "", ""), ['hyprctl dispatch hl.dsp.focus({ window = "address:0xabc123" })'])
@@ -380,6 +401,76 @@ class T3Open(unittest.TestCase):
 
     def test_the_old_ways_are_the_old_ways(self):
         self.assertEqual(self.run_open("claude", "", "local_" + SID, "", ""), ["setsid claude-desktop claude://code/continue?session=local_%s&source=desktop_action" % SID])
+
+class T3Reply(unittest.TestCase):
+    """reply.sh to a thread of T3 Code, with a stand-in for `t3` first in PATH: the real one is never run."""
+
+    def setUp(self):
+        self.home = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, self.home)
+        self.fake('echo \'{"threadId": "x"}\'')
+
+    def fake(self, body):
+        with open(self.home + "/t3", "w") as f:
+            f.write('#!/bin/sh\nprintf "%s\\n" "$@" > "$HOME/args"\ncat > "$HOME/stdin"\n' + body + "\n")
+        os.chmod(self.home + "/t3", 0o755)
+
+    def reply(self, to, text, path=None):
+        env = {"HOME": self.home, "PATH": path or self.home + ":/usr/bin:/bin"}
+        return subprocess.run(["bash", os.path.join(DIR, "reply.sh"), to, text], capture_output=True, text=True, env=env, timeout=30).stdout.strip()
+
+    def got(self, name):
+        with open(self.home + "/" + name, encoding="utf-8") as f:
+            return f.read()
+
+    def test_the_words_go_to_the_thread_through_stdin_as_they_are(self):
+        words = "-rf \"navodnici\" 'jedni' $HOME $(id) `x` čćšž\ndrugi red \\n"
+        for thread in (U1, "mcp:" + U1):
+            with self.subTest(thread=thread):
+                self.assertEqual(self.reply("t3:" + thread, words), "ok")
+                self.assertEqual(self.got("args").splitlines(), ["thread", "send", "--json", thread, "-"])
+                self.assertEqual(self.got("stdin"), words)
+
+    def test_long_words_are_cut_as_for_orca_and_empty_ones_are_not_sent(self):
+        words = "x" + "čćšž" * 700
+        self.assertEqual(self.reply("t3:" + U1, words), "ok")
+        self.assertEqual((len(self.got("stdin")), self.got("stdin")), (2400, words[:2400]))
+        os.unlink(self.home + "/args")
+        self.assertEqual(self.reply("t3:" + U1, "  \n "), "error: prazna poruka")
+        self.assertFalse(os.path.exists(self.home + "/args"))
+
+    def test_what_went_wrong_is_said(self):
+        cases = (
+            ("exit 124", "T3 Code nije potvrdio, provjeri nit"),  # what `timeout` gives when it stops the command
+            ("echo 'No running T3 Code server uses /home/x/.t3' >&2; exit 1", "T3 Code nije upaljen"),
+            ("echo 'The thread was not found, or it is archived.' >&2; exit 1", "nit nije pronađena"),
+            ("""echo '{"error": "The thread was not found."}'; exit 1""", "nit nije pronađena"),
+            ("echo 'boom' >&2; exit 1", "T3 Code nije primio poruku"),
+            ("""echo '{"threadId": "x"}'; exit 1""", "T3 Code nije primio poruku"),
+            ("echo 'ok'", "T3 Code nije primio poruku"),
+            ("echo '{}'", "T3 Code nije primio poruku"),
+        )
+        for body, said in cases:
+            with self.subTest(body=body):
+                self.fake(body)
+                self.assertEqual(self.reply("t3:" + U1, "Bok"), "error: " + said)
+
+    def test_a_warning_next_to_a_message_that_went_is_not_an_error(self):
+        self.fake("""echo 'Warning: update available' >&2; echo '{"threadId": "x"}'""")
+        self.assertEqual(self.reply("t3:" + U1, "Bok"), "ok")
+
+    def test_without_the_command_it_is_said(self):
+        bare = self.home + "/bare"
+        os.mkdir(bare)
+        for name in ("bash", "timeout", "jq", "mktemp", "rm", "cat"):
+            os.symlink(shutil.which(name), bare + "/" + name)
+        self.assertEqual(self.reply("t3:" + U1, "Bok", bare), "error: T3 nije instaliran")
+
+    def test_a_bad_mark_runs_nothing(self):
+        for to in ("t3:", "t3:abc", "t3:mcp:", "t3:" + U1 + " ; id", "t3:--help", "t3:" + U2 + "/" + U1, "t3:mcp:mcp:" + U1, "T3:" + U1, "mcp:" + U1):
+            with self.subTest(to=to):
+                self.assertEqual(self.reply(to, "Bok"), "error: chat nije pronađen")
+                self.assertFalse(os.path.exists(self.home + "/args"))
 
 
 if __name__ == "__main__":
