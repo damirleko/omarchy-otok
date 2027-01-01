@@ -1662,7 +1662,7 @@ def amp_gap(info, now, whole=True):
     return AMP_COLD
 
 
-def read_amp(listed, info, now):
+def read_amp(listed, info):
     """(threads working, threads waiting on Damir, keys of the finished ones)"""
     active, needs, idle = {}, {}, set()
     for t in listed:
@@ -2152,7 +2152,7 @@ def main():
                 amp_failed.pop(tid, None)
         if amps.first and len(stale) > len(got):
             return  # the first picture has to be whole, or old news would look new
-        active, needs, idle = read_amp(recent, amp_info, now)
+        active, needs, idle = read_amp(recent, amp_info)
         changed, events = amps.update(active, needs, {}, now, idle)
         for e in events:
             if e["k"] == "done" and amp_info.get(e["job"]["chat"], {}).get("said"):

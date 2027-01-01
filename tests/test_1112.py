@@ -115,7 +115,7 @@ class AmpDone(unittest.TestCase):
         for ex in (thread("idle", wrote()), thread("running_tools", wrote()), thread("idle", wrote(), shell("a")),
                    thread("idle", wrote(), shell("a"))):
             info[TID] = w.amp_settle(info.get(TID), w.amp_thread(ex, START))
-            active, needs, idle = w.read_amp([{"id": TID, "title": "Nit"}], info, START)
+            active, needs, idle = w.read_amp([{"id": TID, "title": "Nit"}], info)
             events += tracker.update(active, needs, {}, START, idle)[1]
         self.assertEqual([(e["k"], e["job"].get("made")) for e in events], [("start", 0), ("done", 1)])
 

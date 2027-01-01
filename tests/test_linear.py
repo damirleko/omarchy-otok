@@ -565,7 +565,7 @@ class Link(Wire):
         both("H-2", ME)
         w = n.LinearWatch(lambda i: Fut(n.fetch_linear_issue(i, NOW)), {"since": NOW, "me": {"horvind": ME}, "me_name": {"horvind": "dm"}, "seen": {}, "told": []})
         w.reading([listed("H-1", updated=NOW + 31), listed("H-2", updated=NOW + 31)], NOW + 40)
-        ev = w.poll(1.0, NOW + 41) + w.poll(2.0, NOW + 41)  # asked, then answered
+        ev = w.poll(1.0) + w.poll(2.0)  # asked, then answered
         self.assertEqual([(e["job"]["kind"], e["job"]["ident"], e["job"]["author"]) for e in ev], [("linearnew", "H-1", "ivo.ivic")], "his own assignment of H-2 is no card")
 
     def test_more_comments_than_one_page_none_is_lost(self):
@@ -619,10 +619,10 @@ class Link(Wire):
         self.srv.set_detail(detail_answer("H-1", comments=[("c1", OTHER, NOW + 10, "told before"), ("c2", OTHER, NOW + 20, "new")]))
         w = n.LinearWatch(lambda i: Fut(n.fetch_linear_issue(i, w.since)), saved)
         w.reading(n.fetch_linear(), NOW + 60)
-        self.assertEqual((w.poll(1.0, NOW + 61), len(self.srv.log)), ([], 1), "the same updatedAt: no question about the details, so no event")
+        self.assertEqual((w.poll(1.0), len(self.srv.log)), ([], 1), "the same updatedAt: no question about the details, so no event")
         self.srv.nodes = [self.node("H-1", updatedAt=iso(NOW + 30)), self.node("H-2", updatedAt=iso(NOW - 1000))]
         w.reading(n.fetch_linear(), NOW + 70)
-        ev = w.poll(2.0, NOW + 71) + w.poll(3.0, NOW + 71)
+        ev = w.poll(2.0) + w.poll(3.0)
         self.assertEqual([e["job"]["text"] for e in ev], ["new"], "what was told stays told; what is new is told")
         self.assertEqual(w.me_of("multiforge"), "", "the saved id is of the workspace it was told in; the list says the rest")
 
@@ -741,7 +741,7 @@ class Desk:
         out = []
         for _ in range(steps):
             self.mono += step
-            out += self.w.poll(self.mono, NOW + 1)
+            out += self.w.poll(self.mono)
         return out
 
 
