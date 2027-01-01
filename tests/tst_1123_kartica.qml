@@ -156,11 +156,30 @@ Item {
       done(island, svc)
     }
 
+    function test_11_a_card_of_orca_has_its_name_in_its_text() {
+      var svc = loadRealService()
+      var island = card(svc, [askJob({ key: "item:7:abc", app: "orca", name: "Doktor", where: undefined, text: "Popravi ispis naloga" })])
+      compare(findByName(island, "rowTitle").text, "Popravi ispis naloga")
+      verify(!findByName(island, "rowLine").visible, "ne dvaput")
+      done(island, svc)
+    }
+
+    function test_12_the_general_words_of_a_chat_are_not_its_name() {
+      var svc = loadRealService()
+      var island = card(svc, [askJob({ key: "own:s:1", app: "orca", name: "Claude Code", where: undefined, text: "Čeka tvoj odgovor u chatu", ask: undefined, to: undefined, options: undefined })])
+      compare(findByName(island, "rowTitle").text, "Claude Code te pita")
+      compare(findByName(island, "rowLine").text, "Čeka tvoj odgovor u chatu")
+      done(island, svc)
+    }
+
     function test_06_a_permission_says_so_and_shows_its_whole_command() {
       var svc = loadRealService()
       var island = card(svc, [permJob()])
       compare(findByName(island, "rowTitle").text, "Claude traži dozvolu")
-      verify(!findByName(island, "rowLine").visible)
+      var line = findByName(island, "rowLine")
+      verify(line.visible, "koja sesija traži")
+      compare(line.text, "Ispis naloga za skladište")
+      compare(line.lineCount, 1)
       var code = findByName(island, "permCode")
       verify(findByName(island, "permBlock").visible)
       verify(!code.truncated)

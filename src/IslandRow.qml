@@ -33,6 +33,8 @@ Item {
   // all of it while the mouse is on the card (`reading`, Island.qml).
   property bool brief: false
   property bool reading: false
+  // The name of the job. A card of Orca has no `where`: its words are its name. The general words of a chat are none.
+  readonly property string jobName: brief ? job.where || (String(job.key).indexOf("item:") === 0 && job.text) || "" : ""
   // Karlo's events (1.79.0): karloopen, karlomerged, karloapproved, karlochanges, karloclosed are one card each, `karlolist` is one card
   // with a line for each of several (Island.prRows). The picture and the sign are his; the line along the edge is the color of the kind.
   readonly property bool karlo: kind.indexOf("karlo") === 0 && kind !== "karlolist"
@@ -263,7 +265,7 @@ Item {
           var o = row.otok
           if (row.kind === "sum") return o.sumTitle(row.jobs)
           if (row.group) return o.olderTitle(row.jobs)
-          if (row.brief && !row.perm && row.job.where) return row.job.where  // a permission still says that it is one
+          if (!row.perm && row.jobName) return row.jobName  // a permission still says that it is one
           if (row.job.title) return row.job.title
           if (row.alert) return o.alertTitle(row.job)
           // One alone is only its name: that it works or is done says the ring or the check at the end (Damir, 12.12.2026.).
@@ -275,16 +277,16 @@ Item {
         id: line
         objectName: "rowLine"
         // Not twice: a question of Claude is all it says.
-        // A brief question has no subtitle; only one with nothing under the title still says what it is about.
-        visible: row.brief ? !row.askShown && !row.perm : !row.runs && (!row.askShown || !!row.job.where || row.ask.replace(/\s+/g, " ").indexOf(String(row.job.text || "").replace(/…$/, "")) !== 0)
+        // A brief question has no subtitle; one with nothing under the title still says what it is about, and a permission whose it is.
+        visible: row.brief ? (row.perm ? !!row.jobName : !row.askShown && row.job.text !== row.jobName) : !row.runs && (!row.askShown || !!row.job.where || row.ask.replace(/\s+/g, " ").indexOf(String(row.job.text || "").replace(/…$/, "")) !== 0)
         width: parent.width
         opacity: row.step(1)
         transform: Enter { n: 1 }
         font.pixelSize: Style.font.bodySmall
         color: row.otok.dim(0.8)
         wrapMode: Text.Wrap
-        maximumLineCount: row.group || row.permTop ? 1 : row.big && !row.overview ? 3 : 2
-        text: row.brief ? row.job.text || "" : row.ownCard ? "" : row.group ? row.otok.olderLine(row.jobs) : row.many || row.kind === "sum" ? row.otok.names(row.jobs) : row.kind === "done" && row.big ? row.otok.doneAbout(row.job) : row.big || row.askShown ? row.job.where || row.job.text
+        maximumLineCount: row.group || row.permTop || (row.brief && row.perm) ? 1 : row.big && !row.overview ? 3 : 2
+        text: row.brief ? (row.perm ? row.jobName : row.job.text || "") : row.ownCard ? "" : row.group ? row.otok.olderLine(row.jobs) : row.many || row.kind === "sum" ? row.otok.names(row.jobs) : row.kind === "done" && row.big ? row.otok.doneAbout(row.job) : row.big || row.askShown ? row.job.where || row.job.text
             : row.kind === "start" ? row.otok.startText(row.job, 40) : row.job.text
       }
     }
