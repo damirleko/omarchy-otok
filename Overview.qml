@@ -4190,7 +4190,7 @@ Item {
         }
       }
       Column {
-          width: parent.width
+        width: parent.width
         spacing: Style.space(8)
         topPadding: Style.space(8)
         visible: view.restLimits.length > 0
