@@ -250,6 +250,17 @@ Item {
     savePrefs()
     return cardLook
   }
+  // 1.126.0: how the pill draws the checks of a pull request (CheckMark.qml): the sign of the PR that fills up unless said otherwise.
+  property string checkLook: "sign"
+  property bool checkLookTouched: false
+  function checkLookName(v) { return v === "dots" || v === "train" ? v : "sign" }
+  function setCheckLook(name) {
+    checkLookTouched = true
+    checkLook = checkLookName(name)
+    if (typingKey === "settings") idle.restart()
+    savePrefs()
+    return checkLook
+  }
   function viewName(v, linear) { return v === "rows" ? "rows" : linear === true && v === "board" ? "board" : "cards" }
   function limitsViewName(v) { return v === "rows" || v === "rings" ? v : "cards" }
   function jotViewName(v) { return ["shots", "clips", "timer", "none"].indexOf(v) >= 0 ? v : "notes" }
@@ -282,7 +293,7 @@ Item {
   function savePrefs() {
     if (demo) return
     if (!prefsReady) { savePending = true; return }
-    prefsFile.setText(JSON.stringify(Object.assign({ limitsMode: limitsMode, quiet: hushed, prsView: prsView, linearView: linearView, todayView: todayView }, listKind === "linear" ? { listKind: listKind } : {}, limitsView !== "cards" ? { limitsView: limitsView } : {}, jotView !== "notes" ? { jotView: jotView } : {}, themeName !== "otok" ? { theme: themeName } : {}, cardLook !== "lines" ? { cardLook: cardLook } : {})))
+    prefsFile.setText(JSON.stringify(Object.assign({ limitsMode: limitsMode, quiet: hushed, prsView: prsView, linearView: linearView, todayView: todayView }, listKind === "linear" ? { listKind: listKind } : {}, limitsView !== "cards" ? { limitsView: limitsView } : {}, jotView !== "notes" ? { jotView: jotView } : {}, themeName !== "otok" ? { theme: themeName } : {}, cardLook !== "lines" ? { cardLook: cardLook } : {}, checkLook !== "sign" ? { checkLook: checkLook } : {})))
   }
   function sendLimitsMode() {
     if (news.running && (prefsReady || limitsModeTouched)) news.write("mode " + limitsMode + "\n")
@@ -312,6 +323,7 @@ Item {
         if (d && !root.jotViewTouched) root.jotView = root.jotViewName(d.jotView)
         if (d && !root.themeTouched) root.themeName = Theme.known(d.theme)
         if (d && !root.cardLookTouched) root.cardLook = root.cardLookName(d.cardLook)
+        if (d && !root.checkLookTouched) root.checkLook = root.checkLookName(d.checkLook)
         if (d && !root.listKindTouched) root.listKind = d.listKind === "linear" ? "linear" : "prs"
       } catch (e) {}
       root.flushPrefs()
@@ -750,6 +762,13 @@ Item {
   // questions) or "network" (no connection). Anything else that is read is "network".
   property string linearWhy: ""
   property bool openKnown: false  // the last news came with the list of open pull requests
+  // 1.126.0: a pull request whose checks have just passed stays in the pill, green, for a moment. Only news.py says so (`passed`,
+  // once it believes it): one that was closed, merged, or is not known (GitHub does not answer) only goes.
+  property var passedPr: null
+  property int passedMs: 2500
+  Timer { id: passedRest; interval: root.passedMs; onTriggered: root.passedPr = null }
+  // The pull request the pill draws: a failed one first, then the one that just passed, then the first of the list.
+  readonly property var checkPr: prs.length && prs[0].kind === "prfail" ? prs[0] : passedPr || prs[0] || null
   function takeNews(n) {
     // The list first: queue may show a card at once, and it is judged by the list its own news came with.
     openKnown = Array.isArray(n.open)
@@ -761,6 +780,13 @@ Item {
     var lim = (n.limits || []).slice(0, 24)
     if (JSON.stringify(lim) !== JSON.stringify(limits)) limits = lim
     var checks = (n.prs || []).slice(0, 20)
+    // Green only for one the pill was showing, and before the new list, so that it does not go and come back.
+    var passed = Array.isArray(n.passed) ? n.passed : []
+    var done = prs.find(function(p) { return passed.indexOf(p.url) >= 0 })
+    if (done) {
+      passedPr = Object.assign({}, done, { kind: "prdone", done: done.total, failed: 0 })
+      passedRest.restart()
+    } else if (passedPr && checks.some(function(p) { return p.url === passedPr.url })) passedPr = null  // new checks
     if (JSON.stringify(checks) !== JSON.stringify(prs)) prs = checks
     var merged = Array.isArray(n.main) ? n.main.filter(function(m) {
       return !!m && typeof m === "object" && typeof m.key === "string" && m.key.indexOf("main:") === 0 && isFinite(m.number) && typeof m.url === "string"
@@ -1252,18 +1278,18 @@ Item {
   function question(j) { return j.kind === "error" ? "greška: " + j.text : String(j.ask || "").replace(/\s+/g, " ") || j.text }
   function prName(p) { return "PR #" + p.url.split("/").pop() }
   readonly property var lines: {
-    var pr = prs[0]
+    var pr = checkPr, prMore = prs.length - (pr && pr === prs[0] ? 1 : 0)  // the others; the one that passed is not in the list
     var by = busy.slice().sort(function(a, b) { return a.since - b.since || (a.key < b.key ? -1 : 1) })
     // list: who takes turns on the left; rest: who else works or asks, who may be beside them and who is only in the number.
     if (wait.length) return { k: "wait", alarm: wait[wait.length - 1].key, more: wait.length - 1 + by.length, time: "",
       list: wait.slice().reverse().map(function(j) { return person(j, { text: question(j) }) }), rest: by.map(function(j) { return person(j) }) }
-    if (pr && pr.kind === "prfail") return { k: "pr", alarm: pr.key, more: prs.length - 1 + by.length, time: "",
+    if (pr && pr.kind === "prfail") return { k: "pr", alarm: pr.key, more: prMore + by.length, time: "",
       list: [{ id: pr.key, job: pr, icon: "failed", name: prName(pr), text: "" }], rest: [] }
     if (pinned) return { k: "work", alarm: "", more: by.length - 1, time: minutes(pinned.since), list: [person(pinned, { pin: true })],
       rest: by.filter(function(j) { return j.key !== pinned.key }).map(function(j) { return person(j) }) }
     if (by.length) return { k: "work", alarm: "", more: by.length - 1, time: by.length > 1 ? "" : minutes(by[0].since),
       list: by.map(function(j) { return person(j) }), rest: [] }
-    if (pr) return { k: "pr", alarm: "", more: prs.length - 1, time: minutes(pr.since), list: [{ id: pr.key, job: pr, icon: "checks", name: prName(pr), text: "" }], rest: [] }
+    if (pr) return { k: "pr", alarm: "", more: prMore, time: minutes(pr.since), list: [{ id: pr.key, job: pr, icon: "checks", name: prName(pr), text: "" }], rest: [] }
     return { k: "idle", alarm: "", more: 0, time: "", list: [{ id: "idle", icon: "", name: "", text: "" }], rest: [] }
   }
   readonly property string leads: lines.k + lines.alarm
@@ -1320,6 +1346,7 @@ Item {
   function rhythm(l, line, last) {
     if (last) return { kind: "done", tone: Theme.accent }
     if (l.k === "idle") return { kind: "", tone: "transparent" }
+    if (l.k === "pr" && line.job && line.job.kind === "prdone") return { kind: "done", tone: Theme.accent }
     if (l.k === "wait" ? line.job.kind === "error" : l.alarm !== "") return { kind: "error", tone: Theme.urgent }
     if (l.k === "wait") return { kind: "ask", tone: attention }
     if (l.k === "work" && line.job && line.job.testing) return { kind: "test", tone: Theme.green }
@@ -1330,7 +1357,7 @@ Item {
   readonly property var face: {
     // While a card of Linear's is open the capsule says it: its logo before the clock, a plus (a new task) or a bubble (a comment) after it.
     if (shown && shown.k === "linear") return { line: { id: "linear", job: null, icon: "linear", name: "", text: "" }, second: null, idle: false, time: "", more: 0, rotates: false,
-      rhythm: "", rhythmTone: "transparent", checks: "", linear: shown.jobs[0].kind === "linearcomment" ? "linearcomment" : "linearnew" }
+      rhythm: "", rhythmTone: "transparent", ci: null, look: checkLook, linear: shown.jobs[0].kind === "linearcomment" ? "linearcomment" : "linearnew" }
     var l = lines
     // Whoever just finished takes the first place, unless somebody needs Damir or a pull request failed.
     var last = l.k === "idle" ? ended : ended && ended.nudge && l.alarm === "" ? ended : null
@@ -1353,7 +1380,7 @@ Item {
     var more = l.k === "work" || l.k === "wait" ? pool.length - 1 - (other ? 1 : 0) : l.more + shift
     return { line: line, second: other, idle: l.k === "idle" && !last, time: shift ? "" : l.time, more: more, rotates: rotates && !permWaits,
       rhythm: beat.kind, rhythmTone: beat.tone,
-      checks: l.k === "pr" || !prs.length ? "" : prs[0].kind }
+      ci: l.k === "pr" ? null : checkPr, look: checkLook }  // ci: the checks right of the clock, unless the left side tells of them
   }
 
   // The calendar hangs from the clock: the island waits until it is closed.
@@ -2989,7 +3016,7 @@ Item {
       // A made-up timer goes without a word; a real one stays as it is, and then there is no made-up one.
       if (root.demoTimer) root.closeTimer()
       if (root.demo && s.timer && !root.timerOn && root.startTimer(s.timer.minutes)) { root.timerEnd -= s.timer.ran || 0; root.demoTimer = true }
-      if (root.demo) { film.take(Object.assign({}, film.none, s.live)); root.takeNews({ limits: s.limits, prs: s.prs, open: s.open, trail: s.trail }); root.take(s); return "ok" }
+      if (root.demo) { film.take(Object.assign({}, film.none, s.live)); root.takeNews({ limits: s.limits, prs: s.prs, passed: s.passed, open: s.open, trail: s.trail }); root.take(s); return "ok" }
       root.live = false; root.ended = null; calm.stop(); dropAnim.stop(); root.dropping = false; root.demoTools = null
       root.shown = null; root.pending = ({}); root.buffer = []; root.active = []; root.rawWait = []; root.applyWait()
       root.notesMissed = []; root.notes.history = root.notes.history.filter(function(n) { return !n.demo })

@@ -497,19 +497,20 @@ def repo_of(url):
 
 
 def check_counts(rollup):
-    """(finished, all) checks of a commit, from both kinds (check runs and statuses); (0, 0) when GitHub does not say."""
+    """(finished, all, failed) checks of a commit, from both kinds (check runs and statuses); (0, 0, 0) when GitHub does not say."""
     c = (rollup or {}).get("contexts") or {}
     by = [x for k in ("checkRunCountsByState", "statusContextCountsByState") for x in (c.get(k) or []) if isinstance(x, dict)]
     count = lambda x: x.get("count") if isinstance(x.get("count"), int) else 0
     total = sum(count(x) for x in by) or (c.get("totalCount") if isinstance(c.get("totalCount"), int) else 0)
-    return max(0, total - sum(count(x) for x in by if x.get("state") in RUNNING)) if by else 0, total
+    failed = sum(count(x) for x in by if x.get("state") in FAILED or x.get("state") == "ERROR")  # "ERROR": a status, not a check run
+    return max(0, total - sum(count(x) for x in by if x.get("state") in RUNNING)) if by else 0, total, failed
 
 
 def pr_checks(node, commit):
     """What both readings say of a pull request's checks and conflict. check is "" right after a push; conflict None: GitHub does not know yet."""
     rollup = commit.get("statusCheckRollup") or {}
-    done, total = check_counts(rollup)
-    return {"check": KINDS.get(rollup.get("state"), ""), "done": done, "total": total, "conflict": {"CONFLICTING": True, "MERGEABLE": False}.get(node.get("mergeable"))}
+    done, total, failed = check_counts(rollup)
+    return {"check": KINDS.get(rollup.get("state"), ""), "done": done, "total": total, "failed": failed, "conflict": {"CONFLICTING": True, "MERGEABLE": False}.get(node.get("mergeable"))}
 
 
 def fetch_state(url):
@@ -2108,6 +2109,9 @@ class Checks:
     def __init__(self, told):
         self.told = told  # url -> {oid, check: what was told last, seen}; None before the first reading ever
         self.since, self.good = {}, {}  # url -> when its checks were first seen running; (oid, since when) passed
+        # url -> its row of the last reading; those held as running because their pass is not believed yet; those believed to have
+        # passed in the last reading (the pill turns green for them, 1.126.0)
+        self.shown, self.held, self.passed = {}, set(), []
         # url -> whether it had a conflict when GitHub last said (it says "unknown" for a while after a push); what was saved counts too
         self.conflict = {u: t["conf"] for u, t in (told or {}).items() if t.get("conf") is not None}
 
@@ -2122,6 +2126,7 @@ class Checks:
         first, old, listed = self.told is None, self.told or {}, {p["url"] for p in prs}
         # One missing from this answer keeps what is known of it.
         told, rows, events = {u: t for u, t in old.items() if u not in listed}, [], []
+        self.held, self.passed = set(), []
         for p in prs:
             url, check = p["url"], p["check"]
             # Made just now by Damir (or by a Claude for him), and not seen before: told once, and before its checks, if they too are in this reading.
@@ -2165,19 +2170,27 @@ class Checks:
                 rows.append(self.job(p, "prwait"))
             elif check == "fail" and not t.get("seen") and now - p["updated"] < OLD:
                 rows.append(self.job(p, "prfail"))
+            elif check == "ok" and url in self.shown and (self.shown[url]["kind"] == "prwait" or not t.get("seen")):
+                # The same rule as for the news above, also for checks run again on a commit that has passed before.
+                if now - self.good[url][1] < STEADY:
+                    self.held.add(url)
+                    rows.append(dict(self.shown[url], kind="prwait", failed=0, critical=False, text=p["text"]))
+                else:
+                    self.passed.append(url)
         self.told = dict(list(told.items())[-100:])
         self.since = {u: v for u, v in self.since.items() if u in listed}
         self.good = {u: v for u, v in self.good.items() if u in listed}
+        self.shown = {r["url"]: r for r in rows}
         return sorted(rows, key=lambda r: r["kind"] != "prfail"), events
 
     def unsure(self):
-        return any(self.told.get(u, {}).get("check") != "ok" for u in self.good) if self.told else False
+        return bool(self.held) or (any(self.told.get(u, {}).get("check") != "ok" for u in self.good) if self.told else False)
 
     def job(self, p, kind):
         title = "PR #%d" % p["number"] + (" otvoren" if kind == "prnew" else " ima sukob" if kind == "prconf" else "")
         # Its own key: in the queue of the island the newest of a key is kept, and the result must not swallow the news of the pull request (nor the news the result).
         return {"key": ({"prnew": "prnew:", "prconf": "prconf:"}.get(kind) or "pr:") + p["url"], "app": "news", "kind": kind, "url": p["url"], "title": title, "text": p["text"],
-                "branch": p.get("branch", ""), "critical": kind == "prfail", "since": int(self.since.get(p["url"], 0) * 1000), "made": int(p.get("created", 0) * 1000)}
+                "branch": p.get("branch", ""), "done": p.get("done", 0), "total": p.get("total", 0), "failed": p.get("failed", 0), "critical": kind == "prfail", "since": int(self.since.get(p["url"], 0) * 1000), "made": int(p.get("created", 0) * 1000)}
 
 
 def open_rows(prs):
@@ -2446,7 +2459,7 @@ def main():
                     if arg != mode or not os.path.exists(PREFS):
                         mode = arg
                         save_mode(mode)
-        now, events = time.time(), []
+        now, events, passed = time.time(), [], []
         scan_usage(files, stamps)
         limits = read_limits(files, now, mode)
         events += limit_events(limits, told, mode)
@@ -2467,6 +2480,7 @@ def main():
                 karlo_ended = not_listed(karlo_ended, prs)  # what is on the list just read is open, whatever the last reading of Karlo's part said
                 open_now, open_now_read = prs, True
                 rows, new = checks.update(prs, now)
+                passed = checks.passed
                 listed_rows = open_rows(prs)
                 events += new
                 offline = 0
@@ -2516,8 +2530,8 @@ def main():
         main_rows = watch.rows()
         linear_view = dict(linear.view(), ops=writes.view(), details=details.view())
         view = json.dumps([limits, rows, opened, health, main_rows, trail_rows, linear_view])
-        if events or view != shown:
-            print(json.dumps({"limits": limits, "prs": rows, "open": opened, "events": events, "health": health, "main": main_rows, "trail": trail_rows,
+        if events or passed or view != shown:
+            print(json.dumps({"limits": limits, "prs": rows, "passed": passed, "open": opened, "events": events, "health": health, "main": main_rows, "trail": trail_rows,
                               "linear": linear_view}), flush=True)
             shown = view
 

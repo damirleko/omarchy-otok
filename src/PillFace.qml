@@ -59,9 +59,8 @@ Item {
       Glyph { visible: !!one.d && one.d.pin === true; text: "\u{F0403}"; color: Theme.accent; font.pixelSize: root.fit.icon(11) }
       MiniFace { objectName: "pillMini"; fit: root.fit; heat: root.heat; dotted: root.toneLost && !!one.d && one.d.id === root.face.line.id; visible: one.icon === "face"; d: one.d; cut: root.cut; anchors.verticalCenter: parent.verticalCenter; transform: Translate { x: root.jolt } }
       Glyph { visible: one.icon === "pr"; text: "\u{F04C2}"; font.pixelSize: root.fit.icon(14) }
-      Checks { visible: one.icon === "checks"; live: root.live; width: root.fit.icon(14); line: root.fit.stroke; anchors.verticalCenter: parent.verticalCenter }
-      // The font sets this circle high: at its largest size it needs 1 px down to stand in the middle.
-      Glyph { visible: one.icon === "failed"; text: "\u{F05D6}"; color: Theme.urgent; font.pixelSize: root.fit.icon(14); anchors.verticalCenterOffset: root.fit.sign > Style.space(18) ? 1 : 0 }
+      // The checks of a pull request, while they run, when one failed and for a moment when they passed (1.126.0).
+      CheckMark { visible: one.icon === "checks" || one.icon === "failed"; row: visible && one.d ? one.d.job : null; look: root.face ? root.face.look : "sign"; live: root.live; fit: root.fit; anchors.verticalCenter: parent.verticalCenter }
       LinearSign { objectName: "pillLinear"; visible: one.icon === "linear"; kind: "logo"; tone: LI.ink.card; size: root.fit.icon(15); anchors.verticalCenter: parent.verticalCenter }
     }
     Small {

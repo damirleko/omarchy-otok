@@ -70,8 +70,7 @@ Item {
       rest: Math.round(Style.space(3) * root.fit.k)
       most: root.fit.icon(17)
     }
-    Sign { visible: root.shown && root.face.checks === "prfail"; text: "\u{F05D6}"; color: Theme.urgent; font.pixelSize: root.fit.icon(12) }
-    Checks { visible: root.shown && root.face.checks === "prwait"; live: root.live; width: root.fit.icon(12); line: root.fit.stroke; anchors.verticalCenter: parent.verticalCenter }
+    CheckMark { visible: root.shown && !!root.face.ci; row: root.face ? root.face.ci : null; look: root.face ? root.face.look : "sign"; live: root.live; fit: root.fit; anchors.verticalCenter: parent.verticalCenter }
     // Who else works or asks: a circle of its own.
     MiniFace { objectName: "pillSecond"; fit: root.fit; cut: root.cut; compact: true; visible: root.shown && !!root.face.second; d: root.face ? root.face.second : null; anchors.verticalCenter: parent.verticalCenter }
     Glyph { visible: root.shown && text !== ""; renderType: Text.NativeRendering; font.pixelSize: root.fit.word; text: root.face && root.face.more > 0 ? "+" + root.face.more : "" }

@@ -2,7 +2,7 @@ import QtQuick
 import qs.Commons
 import "theme"
 
-// Checks that run: a ring that turns a quarter every 4 s.
+// Tests that run (Rhythm.qml): a ring that turns a quarter every 4 s.
 Gauge {
   id: checks
   property bool live: true  // on screen, so it may move
