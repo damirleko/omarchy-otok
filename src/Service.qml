@@ -239,7 +239,7 @@ Item {
     savePrefs()
     return themeName
   }
-  // 1.125.0: the look of the card the mouse on the small island opens, chosen in the settings; Lines unless said otherwise.
+  // 1.127.0: the look of the card the mouse on the small island opens, chosen in the settings; Lines unless said otherwise.
   property string cardLook: "lines"
   property bool cardLookTouched: false
   function cardLookName(v) { return v === "orbits" || v === "climb" ? v : "lines" }

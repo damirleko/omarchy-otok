@@ -5,7 +5,7 @@ import qs.Commons
 import "../src"
 import "izvor.js" as Izvor
 
-// 1.125.0: Uspon, izgled kartice na prelazak mišem. Pravi Service i Island, s izgledom Uspon odabranim u postavkama.
+// 1.127.0: Uspon, izgled kartice na prelazak mišem. Pravi Service i Island, s izgledom Uspon odabranim u postavkama.
 Item {
   id: root
   width: 1920

@@ -5,7 +5,7 @@ import "theme"
 import "Doing.js" as D
 import "CardLook.js" as C
 
-// What every look of the card the mouse on the small island opens has (1.125.0; Lines.qml, Orbits.qml, Climb.qml): it draws
+// What every look of the card the mouse on the small island opens has (1.127.0; Lines.qml, Orbits.qml, Climb.qml): it draws
 // `model` (Running.js), says which of it the mouse is on (`picked`, an id or the key of a pull request) and which was clicked
 // (`open`). Nothing of how it looks is here, its parts are in CardParts.qml.
 Item {

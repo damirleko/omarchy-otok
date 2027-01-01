@@ -5,7 +5,7 @@ import qs.Commons
 import "../src"
 import "izvor.js" as Izvor
 
-// 1.125.0: the card the mouse on the small island opens takes the look chosen in the settings, also while it is open and
+// 1.127.0: the card the mouse on the small island opens takes the look chosen in the settings, also while it is open and
 // somebody works. The real Service and Island.
 Item {
   id: root

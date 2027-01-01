@@ -5,7 +5,7 @@ import qs.Commons
 import "../src"
 import "izvor.js" as Izvor
 
-// 1.125.0: nothing of a look is cut off or lies over something else, on the card of 540 and of 400 (under a permission). The
+// 1.127.0: nothing of a look is cut off or lies over something else, on the card of 540 and of 400 (under a permission). The
 // real Service and Island.
 Item {
   id: root
@@ -134,11 +134,11 @@ Item {
       return [{ tag: "540", narrow: false }, { tag: "400", narrow: true }]
     }
     function test_02_orbite_the_name_of_the_sun_stands(d) {
-      var o = open("orbits", [job(1, { topic: "otok 1.125.0 orbite", steps: { n: 3, of: 6, text: "x" }, since: Date.now() - 72 * 60000, load: 85,
+      var o = open("orbits", [job(1, { topic: "otok 1.127.0 orbite", steps: { n: 3, of: 6, text: "x" }, since: Date.now() - 72 * 60000, load: 85,
         testing: { since: Date.now() - 20000, expect: 60 } })], d.narrow)
       var sun = lines(o)[0], name = findByName(sun, "runName"), facts = findByName(sun, "runTime")
       verify(!!name, "the name is there")
-      compare(name.text, "otok 1.125.0 orbite")
+      compare(name.text, "otok 1.127.0 orbite")
       verify(!name.truncated, "whole: " + name.width)
       verify(facts.text.charAt(0) !== "·", facts.text)
       verify(facts.text.indexOf("3/6") >= 0 && facts.text.indexOf("1 h 12 min") >= 0, facts.text)

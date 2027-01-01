@@ -6,7 +6,7 @@ import "theme"
 import "CardLook.js" as C
 import "Running.js" as R
 
-// The look "Orbite" of the card the mouse on the small island opens (1.125.0), with the same interface as Lines.qml: the first
+// The look "Orbite" of the card the mouse on the small island opens (1.127.0), with the same interface as Lines.qml: the first
 // job of `model` (Running.js) is the sun in the middle, the others and the pull requests stand on ellipses round it and the
 // song is a ring of ticks. `picked` is the id of the job or the key of the pull request the mouse is on, `open` the one clicked.
 // Nothing that can be clicked ever goes round: the planets stand, only sparks, helpers and glows move, while `live`. Canvases
@@ -14,7 +14,7 @@ import "Running.js" as R
 CardLook {
   id: box
   // 20 steps a second: nothing is painted anew by a step, but what moves lies over the whole card, and each step costs as much
-  // as it all (measured, 1.125.0).
+  // as it all (measured, 1.127.0).
   tick: 50
 
   function wave(turns, at) { return Math.sin((phase * turns + at) * 2 * Math.PI) }

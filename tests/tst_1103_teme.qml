@@ -258,7 +258,7 @@ Item {
       verify(s.settingsOpen)
       var page = root.find(v, "settings")
       verify(page && page.visible)
-      verify(v.implicitHeight >= h, "never lower with the settings (1.125.0)")
+      verify(v.implicitHeight >= h, "never lower with the settings (1.127.0)")
       compare(root.find(v, "peopleColumn").opacity, 0)
       verify(!root.find(v, "peopleColumn").enabled)
       verify(root.find(v, "sectionLook") !== null, "the section Look")

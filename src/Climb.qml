@@ -6,7 +6,7 @@ import "theme"
 import "CardLook.js" as C
 import "Running.js" as R
 
-// The look "Uspon" of the card the mouse on the small island opens (1.125.0), the same face as Lines.qml. A job with a plan or with
+// The look "Uspon" of the card the mouse on the small island opens (1.127.0), the same face as Lines.qml. A job with a plan or with
 // tests of known length climbs its own mountain (camps are the steps, the sign of its tool stands where it is, helpers are dots
 // beside it), one without walks the valley and shows no progress, a pull request is a flag on the summit and the song is the
 // northern light. The mountains, the sky and the stars are painted once; only small things move, while `live`.

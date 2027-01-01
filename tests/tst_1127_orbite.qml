@@ -5,7 +5,7 @@ import qs.Commons
 import "../src"
 import "izvor.js" as Izvor
 
-// 1.125.0: Orbite, drugi izgled kartice na prelazak mišem. Pravi Service i Island, s izgledom Orbite
+// 1.127.0: Orbite, drugi izgled kartice na prelazak mišem. Pravi Service i Island, s izgledom Orbite
 // odabranim u postavkama.
 Item {
   id: root

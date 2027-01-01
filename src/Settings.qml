@@ -7,7 +7,7 @@ import "Buttons.js" as B
 
 // The settings of the overview (1.103.0, the gear in its foot): a capsule with the sections on top, under it what the
 // chosen section offers. One section so far, the look: a tile for each theme and, under them, one for each look of the
-// card the mouse opens (1.125.0); a click changes the island at once. A new section is a line in `sections` and its own
+// card the mouse opens (1.127.0); a click changes the island at once. A new section is a line in `sections` and its own
 // item beside `look`.
 Item {
   id: page

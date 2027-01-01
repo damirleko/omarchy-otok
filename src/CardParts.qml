@@ -5,7 +5,7 @@ import qs.Commons as Commons
 import "theme"
 import "Doing.js" as D
 
-// The small parts the looks of the card the mouse opens share (1.125.0): CardParts.Song, .Pin, .Arrow, .Load and .Bubble.
+// The small parts the looks of the card the mouse opens share (1.127.0): CardParts.Song, .Pin, .Arrow, .Load and .Bubble.
 // `card` is the look (CardLook.qml).
 QtObject {
   // The cover of the song and its words; `words` wide, `gap` from the cover.

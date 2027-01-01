@@ -2,7 +2,7 @@ import QtQuick
 import qs.Commons
 import "theme"
 
-// A small still drawing of one look of the card the mouse opens (the pictures of Settings.qml, 1.125.0), in the colours of
+// A small still drawing of one look of the card the mouse opens (the pictures of Settings.qml, 1.127.0), in the colours of
 // the chosen theme. Drawn once, and again only when a colour or the size changes.
 Rectangle {
   id: thumb

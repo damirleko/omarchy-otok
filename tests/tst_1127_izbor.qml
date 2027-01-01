@@ -7,7 +7,7 @@ import "../src"
 import "../src/theme"
 import "izvor.js" as Izvor
 
-// 1.125.0: the look of the card the mouse opens is chosen in the settings (Lines, Orbits, Climb), kept in prefs.json, and
+// 1.127.0: the look of the card the mouse opens is chosen in the settings (Lines, Orbits, Climb), kept in prefs.json, and
 // while the settings are open the overview is high enough for both rows of pictures. The mock FileView writes nothing to disk.
 Item {
   id: root
