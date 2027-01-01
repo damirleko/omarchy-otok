@@ -3,7 +3,7 @@ import QtQuick
 import qs.Commons
 import qs.Commons as Commons
 import "theme"
-import "Lines.js" as L
+import "CardLook.js" as C
 import "Running.js" as R
 
 // The look "Uspon" of the card the mouse on the small island opens (1.125.0), the same face as Lines.qml. A job with a plan or with
@@ -221,7 +221,7 @@ CardLook {
       }
       // The camps are the steps; more of them than would fit are only the way and its "n/of".
       Repeater {
-        model: spot.mount && spot.it.steps && spot.percent === null && spot.it.steps.of <= L.MOST_STATIONS ? spot.it.steps.of : 0
+        model: spot.mount && spot.it.steps && spot.percent === null && spot.it.steps.of <= C.MOST_STATIONS ? spot.it.steps.of : 0
         Canvas {
           objectName: "runStation"
           required property int index
@@ -415,7 +415,7 @@ CardLook {
         font.bold: true
         color: spot.prTone
         style: Text.Raised; styleColor: box.alpha(Theme.solid, 0.8)
-        text: spot.pr ? ["PR #" + spot.pr.number, box.checks(spot.pr)].filter(Boolean).join(" · ") : ""
+        text: spot.pr ? box.prWords(spot.pr) : ""
       }
       Row {
         visible: spot.dots

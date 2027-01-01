@@ -3,7 +3,7 @@ import QtQuick
 import qs.Commons
 import "theme"
 import "Doing.js" as D
-import "Lines.js" as L
+import "CardLook.js" as C
 
 // What every look of the card the mouse on the small island opens has (1.125.0; Lines.qml, Orbits.qml, Climb.qml): it draws
 // `model` (Running.js), says which of it the mouse is on (`picked`, an id or the key of a pull request) and which was clicked
@@ -40,7 +40,7 @@ Item {
 
   // A job keeps its color while it lives.
   property var slots: ({})
-  function repaint() { slots = L.paint(slots, model.items) }
+  function repaint() { slots = C.paint(slots, model.items) }
   onModelChanged: repaint()
   Component.onCompleted: repaint()
   readonly property var colors: [Theme.accent, Theme.done, Theme.violet, Theme.write].map(function(c) { return otok.ink(c) })
@@ -48,6 +48,7 @@ Item {
   function colorOf(it) { return it.job ? colors[slots[it.id] || 0] : checkColor(it.pr.check) }
   function alpha(color, part) { return Util.alpha(color, part) }
   function checks(pr) { return pr.check === "fail" ? "palo" : pr.total > 0 ? pr.done + "/" + pr.total : "" }
+  function prWords(pr) { return ["PR #" + pr.number, checks(pr)].filter(Boolean).join(" · ") }
   function checkWords(pr) { return pr.check === "fail" ? "provjere pale" : pr.total > 0 ? "provjere " + pr.done + "/" + pr.total : "provjere traju" }
 
   function find(key) {

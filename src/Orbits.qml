@@ -3,7 +3,7 @@ import QtQuick
 import qs.Commons
 import qs.Commons as Commons
 import "theme"
-import "Lines.js" as L
+import "CardLook.js" as C
 import "Running.js" as R
 
 // The look "Orbite" of the card the mouse on the small island opens (1.125.0), with the same interface as Lines.qml: the first
@@ -63,7 +63,6 @@ CardLook {
   }
   onModelChanged: place()
   Component.onCompleted: place()
-  function prWords(pr) { return ["PR #" + pr.number, checks(pr)].filter(Boolean).join(" · ") }
   function testsOf(it) { return it.testing ? testWords(R.testPercent(it.testing, otok.now)) : "" }
   readonly property var shown: told && picked !== "" ? find(picked) : null
 
@@ -198,9 +197,9 @@ CardLook {
           return { of: 0, done: 0, part: percent === null ? 0 : percent / 100, now: -1 }
         }
         var s = it.steps
-        if (s) return s.of > L.MOST_STATIONS ? { of: 0, done: 0, part: s.n / s.of, now: -1 } : { of: s.of, done: s.n - 1, part: 0, now: s.n - 1 }
+        if (s) return s.of > C.MOST_STATIONS ? { of: 0, done: 0, part: s.n / s.of, now: -1 } : { of: s.of, done: s.n - 1, part: 0, now: s.n - 1 }
         if (!it.job && pr.check === "fail") return { of: 0, done: 0, part: 1, now: -1 }
-        if (!it.job && pr.total > 0 && pr.total <= L.MOST_STATIONS) return { of: pr.total, done: pr.done, part: 0, now: -1 }
+        if (!it.job && pr.total > 0 && pr.total <= C.MOST_STATIONS) return { of: pr.total, done: pr.done, part: 0, now: -1 }
         return { of: 0, done: 0, part: 0, now: -1 }
       }
 

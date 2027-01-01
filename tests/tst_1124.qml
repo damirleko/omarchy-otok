@@ -6,6 +6,7 @@ import qs.Commons as Commons
 import "../src"
 import "../src/Running.js" as R
 import "../src/Lines.js" as L
+import "../src/CardLook.js" as C
 import "izvor.js" as Izvor
 
 // 1.124.0: Linije, kartica na prelazak mišem dok agent radi. Čisti model, pa pravi Service, Island i Lines.
@@ -134,8 +135,8 @@ Item {
     }
     function test_a_line_keeps_its_color() {
       var items = R.model(workRows(3), [], null).items
-      var first = L.paint({}, items)
-      var second = L.paint(first, items.slice(1))
+      var first = C.paint({}, items)
+      var second = C.paint(first, items.slice(1))
       compare(second[items[1].id], first[items[1].id])
       compare(second[items[2].id], first[items[2].id])
       verify(first[items[0].id] !== first[items[1].id])
