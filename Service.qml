@@ -359,10 +359,14 @@ Item {
   Process {
     id: clipWatch
     command: ["wl-paste", "--type", "text", "--watch", "python3", "-I", root.script("clip.py")]
-    running: !root.demo && root.jotView === "clips"
+    // The wait is in the binding: `running = true` set by hand would end the binding.
+    running: !root.demo && root.jotView === "clips" && !clipAgain.running
     onRunningChanged: if (!running) root.clips = []
     stdout: SplitParser { onRead: function(line) { root.takeClip(line) } }
+    onExited: if (!root.demo && root.jotView === "clips") clipAgain.restart()
   }
+  Timer { id: clipAgain; interval: 5000 }
+  onJotViewChanged: clipAgain.stop()
 
   // The timer: counts while the overview is closed too, and tells at the end by a notification (the island receives it
   // when it owns the notifications, else Omarchy shows it). timerEnd is 0 while paused, and timerLeft holds what is left.
@@ -738,14 +742,19 @@ Item {
   function takeNews(n) {
     // The list first: queue may show a card at once, and it is judged by the list its own news came with.
     openKnown = Array.isArray(n.open)
-    openPrs = (n.open || []).slice(0, 40)
+    // Every news says the lists again: one with the same content is not a new list, or whatever shows it is made anew.
+    var open = (n.open || []).slice(0, 40)
+    if (JSON.stringify(open) !== JSON.stringify(openPrs)) openPrs = open
     queue(n.events)
     if (Array.isArray(n.trail)) setTrail(n.trail)
-    limits = (n.limits || []).slice(0, 24)
-    prs = (n.prs || []).slice(0, 20)
-    mains = Array.isArray(n.main) ? n.main.filter(function(m) {
+    var lim = (n.limits || []).slice(0, 24)
+    if (JSON.stringify(lim) !== JSON.stringify(limits)) limits = lim
+    var checks = (n.prs || []).slice(0, 20)
+    if (JSON.stringify(checks) !== JSON.stringify(prs)) prs = checks
+    var merged = Array.isArray(n.main) ? n.main.filter(function(m) {
       return !!m && typeof m === "object" && typeof m.key === "string" && m.key.indexOf("main:") === 0 && isFinite(m.number) && typeof m.url === "string"
     }).slice(0, 20) : []
+    if (JSON.stringify(merged) !== JSON.stringify(mains)) mains = merged
     if (n.linear && typeof n.linear === "object") {
       // The same tasks again (every news carries them) are not a new list: the overview would make its cards anew and scroll to the top.
       var tasks = Array.isArray(n.linear.issues) ? n.linear.issues.filter(linearShaped).slice(0, 100) : []
