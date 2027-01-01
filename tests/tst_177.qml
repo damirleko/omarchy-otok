@@ -5,8 +5,8 @@ import Quickshell.Hyprland
 import Quickshell.Services.Pipewire
 import qs.Commons
 import qs.Commons as Commons
-import ".."
-import "../Wave.js" as W
+import "../src"
+import "../src/Wave.js" as W
 import "izvor.js" as Izvor
 
 // 1.77.0: ritam glazbe. Prvo čisti dio (Wave.js, "Wave177"), zatim Sound.qml i Wave.qml s lažnim PipeWireom ("Sound177"), pilula s pravim
@@ -17,12 +17,12 @@ Item {
   height: 800
 
   property var fakeBar: null
-  function read(f) { var x = new XMLHttpRequest(); x.open("GET", Qt.resolvedUrl("../" + f), false); x.send(); return x.responseText }
+  function read(f) { var x = new XMLHttpRequest(); x.open("GET", Qt.resolvedUrl("../src/" + f), false); x.send(); return x.responseText }
   function find(item, name, out) { out = out || []; if (!item) return out; if (item.objectName === name) out.push(item); var k = item.children || []; for (var i = 0; i < k.length; i++) find(k[i], name, out); return out }
   function findByName(item, name) { var r = find(item, name); return r.length ? r[0] : null }
   function service() {
     var src = Izvor.strict(read("Service.qml"), "Service.qml").replace("Island { otok: root }", "Item {}").text
-    var s = Qt.createQmlObject(src, root, Qt.resolvedUrl("../Service.qml"))
+    var s = Qt.createQmlObject(src, root, Qt.resolvedUrl("../src/Service.qml"))
     s.demo = true
     return s
   }
@@ -32,7 +32,7 @@ Item {
       .replace("property string moduleName2\n", "\n").replace('moduleName: "damir.otok"', "")
       .replace(/readonly property string screenName:.*$/m, 'readonly property string screenName: "DP-1"').replace("id: root", "id: bw").replace(/\broot\./g, "bw.").replace(/target: root\b/g, "target: bw").replace(/bw\.fakeBar/g, "root.fakeBar")
       .replace(/(add|remove)Mini\(root\)/g, "$1Mini(bw)").replace(/: root\b(?!\.)/g, ": bw").text
-    return Qt.createQmlObject(src, root, Qt.resolvedUrl("../BarWidget.qml"))
+    return Qt.createQmlObject(src, root, Qt.resolvedUrl("../src/BarWidget.qml"))
   }
   function setWait(s, l) { s.rawWait = l; s.applyWait() }
   function need(key, kind) { return { key: key, kind: kind || "need", app: "terminal", name: "Claude", avatar: "", text: key, where: key, ask: "Što s " + key + "?", to: "ask:" + key, options: ["A", "B"], notes: ["", ""], best: -1, said: "", since: Date.now() - 60000, pids: [] } }
@@ -66,7 +66,7 @@ Item {
   function stream(app, pid, extra) { return nodeComp.createObject(root, { properties: Object.assign({ "application.name": app, "application.process.id": pid, "media.class": "Stream/Output/Audio" }, extra || {}) }) }
   Component { id: soundComp; Sound { } }
   Component { id: waveComp; Wave { } }
-  readonly property string cover: Qt.resolvedUrl("../assets/Doktor.png")
+  readonly property string cover: Qt.resolvedUrl("../src/assets/Doktor.png")
   readonly property color orange: Qt.rgba(0.82, 0.33, 0.17, 1)
 
 

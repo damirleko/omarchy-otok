@@ -1,11 +1,11 @@
 import QtQuick
 import QtTest
-import "../Activities.js" as AC
-import "../Timeline.js" as T
+import "../src/Activities.js" as AC
+import "../src/Timeline.js" as T
 import Quickshell
 import qs.Commons
 import qs.Commons as Commons
-import ".."
+import "../src"
 import "izvor.js" as Izvor
 
 // 1.70.0: the activities (the recording, the music, the agents that work, the reminders) as cards over both sides of the big
@@ -136,7 +136,7 @@ Item {
   Component { id: overviewComp; Overview { width: 940; rows: []; fresh: ({}); more: 0; live: true } }
   Component { id: backdropComp; Rectangle { z: -10; color: Commons.Color.popups.background; anchors.fill: parent } }
 
-  readonly property string existing: Qt.resolvedUrl("../assets/Doktor.png")
+  readonly property string existing: Qt.resolvedUrl("../src/assets/Doktor.png")
   function player(over) { return playerComp.createObject(root, over || {}) }
   // An agent that works: `n` of them, ids a0, a1 ...; `app` "amp" is Amp's (no card).
   function work(n, app, since) {
@@ -1143,10 +1143,10 @@ Item {
 
     function loadRealService() {
       var xhr = new XMLHttpRequest()
-      xhr.open("GET", Qt.resolvedUrl("../Service.qml"), false)
+      xhr.open("GET", Qt.resolvedUrl("../src/Service.qml"), false)
       xhr.send()
-      verify(xhr.responseText.indexOf("Island { otok: root }") >= 0, "../Service.qml ne sadrži očekivani Island { otok: root } (pokreni s QML_XHR_ALLOW_FILE_READ=1)")
-      return Qt.createQmlObject(Izvor.strict(xhr.responseText, "Service.qml").replace("Island { otok: root }", "Item {}").text, root, Qt.resolvedUrl("../Service.qml"))
+      verify(xhr.responseText.indexOf("Island { otok: root }") >= 0, "../src/Service.qml ne sadrži očekivani Island { otok: root } (pokreni s QML_XHR_ALLOW_FILE_READ=1)")
+      return Qt.createQmlObject(Izvor.strict(xhr.responseText, "Service.qml").replace("Island { otok: root }", "Item {}").text, root, Qt.resolvedUrl("../src/Service.qml"))
     }
     function test_the_moment_of_the_pause_is_kept_while_the_island_runs() {
       var svc = loadRealService()

@@ -3,9 +3,9 @@ import QtTest
 import Quickshell
 import qs.Commons
 import qs.Commons as Commons
-import ".."
-import "../Doing.js" as D
-import "../Activities.js" as AC
+import "../src"
+import "../src/Doing.js" as D
+import "../src/Activities.js" as AC
 import "izvor.js" as Izvor
 
 // 1.78.0: testovi uživo (crta kartice, rezultat 6 s, zeleni prsten u piluli), podagenti (2/4, prsten, opis), poslovi koji još pomažu u redu kartica.
@@ -18,17 +18,17 @@ Item {
   property var testOtok: null
   property var testScreen: ({ name: "DP-1", width: 1920, height: 1080 })
 
-  function read(f) { var x = new XMLHttpRequest(); x.open("GET", Qt.resolvedUrl("../" + f), false); x.send(); return x.responseText }
+  function read(f) { var x = new XMLHttpRequest(); x.open("GET", Qt.resolvedUrl("../src/" + f), false); x.send(); return x.responseText }
   function service(demo) {
     var src = Izvor.strict(read("Service.qml"), "Service.qml").replace("Island { otok: root }", "Item {}").text
-    var s = Qt.createQmlObject(src, root, Qt.resolvedUrl("../Service.qml"))
+    var s = Qt.createQmlObject(src, root, Qt.resolvedUrl("../src/Service.qml"))
     s.demo = demo !== false
     return s
   }
   function island(svc) {
     testOtok = svc
     return Qt.createQmlObject(Izvor.strict(read("Island.qml"), "Island.qml").replace(/^.*(WlrLayershell|BackgroundEffect)\..*$/mg, "").replace("anchors { top: true; left: true; right: true }", "width: 1920")
-      .replace("required property var otok", "property var otok: root.testOtok").replace("required property var modelData", "property var modelData: root.testScreen").text, root, Qt.resolvedUrl("../Island.qml"))
+      .replace("required property var otok", "property var otok: root.testOtok").replace("required property var modelData", "property var modelData: root.testScreen").text, root, Qt.resolvedUrl("../src/Island.qml"))
   }
   function find(item, name, out) { out = out || []; if (!item) return out; if (item.objectName === name) out.push(item); var k = item.children || []; for (var i = 0; i < k.length; i++) find(k[i], name, out); return out }
   function findByName(item, name) { var r = find(item, name); return r.length ? r[0] : null }
@@ -650,7 +650,7 @@ Item {
       var shown = words(mark)
       compare(shown.indexOf("\u{F05D6}"), -1, "uskličnika nema")
       gone(s)
-      var r = Qt.createQmlObject('import QtQuick; import ".."; Ring { kind: "error"; width: 26 }', root, "ring.qml")
+      var r = Qt.createQmlObject('import QtQuick; import "../src"; Ring { kind: "error"; width: 26 }', root, "ring.qml")
       verify(r.cross === false, "drugdje ostaje uskličnik")
       verify(!vis(r, "ringCross"))
       r.destroy()

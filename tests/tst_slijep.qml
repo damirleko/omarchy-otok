@@ -2,7 +2,7 @@ import QtQuick
 import QtTest
 import Quickshell
 import qs.Commons as Commons
-import ".."
+import "../src"
 import "izvor.js" as Izvor
 
 // Otok 1.67.0: otok zna kad je slijep. Pravi Service: popis `blind` iz onoga što javljaju watch.py i news.py, prag, nestajanje i točka u PillEnd.
@@ -13,10 +13,10 @@ Item {
 
   function loadRealService() {
     var xhr = new XMLHttpRequest()
-    xhr.open("GET", Qt.resolvedUrl("../Service.qml"), false)
+    xhr.open("GET", Qt.resolvedUrl("../src/Service.qml"), false)
     xhr.send()
     var src = Izvor.strict(xhr.responseText, "Service.qml").replace("Island { otok: root }", "Item {}").text
-    var svc = Qt.createQmlObject(src, root, Qt.resolvedUrl("../Service.qml"))
+    var svc = Qt.createQmlObject(src, root, Qt.resolvedUrl("../src/Service.qml"))
     if (!svc) throw new Error("Service.qml se ne može učitati (QML_XHR_ALLOW_FILE_READ=1)")
     svc.demo = true
     return svc
@@ -197,7 +197,7 @@ Item {
 
     function test_10_the_dot_is_there_also_when_nobody_works() {
       var idle = { idle: true, rhythm: "", rhythmTone: "transparent", checks: "", second: null, more: 0 }
-      var pill = Qt.createQmlObject('import QtQuick; import "../"; PillEnd { live: false; cut: "#000000" }', root, "pe.qml")
+      var pill = Qt.createQmlObject('import QtQuick; import "../src/"; PillEnd { live: false; cut: "#000000" }', root, "pe.qml")
       pill.face = idle
       var dot = find(pill, "blindDot")
       verify(dot)
@@ -215,7 +215,7 @@ Item {
 
     function test_11_the_dot_comes_after_what_the_job_shows() {
       var job = { idle: false, rhythm: "work", rhythmTone: "#ffaa00", checks: "", second: null, more: 0 }
-      var pill = Qt.createQmlObject('import QtQuick; import "../"; PillEnd { live: false; cut: "#000000" }', root, "pe2.qml")
+      var pill = Qt.createQmlObject('import QtQuick; import "../src/"; PillEnd { live: false; cut: "#000000" }', root, "pe2.qml")
       pill.face = job
       wait(40)
       var without = pill.implicitWidth
@@ -266,14 +266,14 @@ Item {
 
     function loadIsland(svc) {
       var xhr = new XMLHttpRequest()
-      xhr.open("GET", Qt.resolvedUrl("../Island.qml"), false)
+      xhr.open("GET", Qt.resolvedUrl("../src/Island.qml"), false)
       xhr.send()
       root.testOtok = svc
       var src = Izvor.strict(xhr.responseText, "Island.qml").replace(/^.*(WlrLayershell|BackgroundEffect)\..*$/mg, "")
         .replace("anchors { top: true; left: true; right: true }", "width: 1920")
         .replace("required property var otok", "property var otok: root.testOtok")
         .replace("required property var modelData", "property var modelData: root.testScreen").text
-      return Qt.createQmlObject(src, root, Qt.resolvedUrl("../Island.qml"))
+      return Qt.createQmlObject(src, root, Qt.resolvedUrl("../src/Island.qml"))
     }
   }
 }

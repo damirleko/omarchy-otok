@@ -3,8 +3,8 @@ import QtTest
 import Quickshell
 import qs.Commons
 import qs.Commons as Commons
-import ".."
-import "../theme"
+import "../src"
+import "../src/theme"
 import "izvor.js" as Izvor
 
 // 1.114.0: a bigger pill with bigger signs, and no rings. Real Service and BarWidget, on bars of 34, 28 and 26.
@@ -16,9 +16,9 @@ Item {
   property var fakeBar: null
   property real tall: 34
 
-  function read(f) { var x = new XMLHttpRequest(); x.open("GET", Qt.resolvedUrl("../" + f), false); x.send(); return x.responseText }
+  function read(f) { var x = new XMLHttpRequest(); x.open("GET", Qt.resolvedUrl("../src/" + f), false); x.send(); return x.responseText }
   function service() {
-    var s = Qt.createQmlObject(Izvor.strict(read("Service.qml"), "Service.qml").replace("Island { otok: root }", "Item {}").text, root, Qt.resolvedUrl("../Service.qml"))
+    var s = Qt.createQmlObject(Izvor.strict(read("Service.qml"), "Service.qml").replace("Island { otok: root }", "Item {}").text, root, Qt.resolvedUrl("../src/Service.qml"))
     s.demo = true
     return s
   }
@@ -28,7 +28,7 @@ Item {
       .replace("property string moduleName2\n", "\n").replace('moduleName: "damir.otok"', "")
       .replace(/readonly property string screenName:.*$/m, 'readonly property string screenName: "DP-1"').replace("id: root", "id: bw").replace(/\broot\./g, "bw.").replace(/target: root\b/g, "target: bw").replace(/bw\.fakeBar/g, "root.fakeBar").replace(/bw\.tall/g, "root.tall")
       .replace(/(add|remove)Mini\(root\)/g, "$1Mini(bw)").replace(/: root\b(?!\.)/g, ": bw").text
-    return Qt.createQmlObject(src, root, Qt.resolvedUrl("../BarWidget.qml"))
+    return Qt.createQmlObject(src, root, Qt.resolvedUrl("../src/BarWidget.qml"))
   }
   function all(item, name, out) {
     out = out || []
@@ -168,7 +168,7 @@ Item {
     // One width for every rhythm, so that the clock does not step aside when work turns into a question or tests.
     function test_the_rhythm_is_as_wide_whatever_it_says_data() { return [{ tag: "34", bar: 34, wide: 22 }, { tag: "28", bar: 28, wide: 18 }, { tag: "26", bar: 26, wide: 18 }] }
     function test_the_rhythm_is_as_wide_whatever_it_says(d) {
-      var r = Qt.createQmlObject('import QtQuick; import "../"; Rhythm { live: false; property PillSize p: PillSize { bar: ' + d.bar + ' } k: p.k }', root, "r.qml")
+      var r = Qt.createQmlObject('import QtQuick; import "../src/"; Rhythm { live: false; property PillSize p: PillSize { bar: ' + d.bar + ' } k: p.k }', root, "r.qml")
       ;["work", "ask", "test", "error", "done"].forEach(function(kind) { r.kind = kind; compare(r.width, d.wide, kind) })
       r.destroy()
     }
@@ -177,7 +177,7 @@ Item {
     function test_the_dot_is_seen_on_both_themes() {
       var was = Commons.Color.background
       function contrast(a, b) { var x = Theme.luminance(a) + 0.05, y = Theme.luminance(b) + 0.05; return Math.max(x, y) / Math.min(x, y) }
-      var make = 'import QtQuick; import "../"; MiniFace { property PillSize p: PillSize { bar: 34 } fit: p; compact: true; cut: "%1"; d: ({ sign: "claude", tone: "%2" }) }'
+      var make = 'import QtQuick; import "../src/"; MiniFace { property PillSize p: PillSize { bar: 34 } fit: p; compact: true; cut: "%1"; d: ({ sign: "claude", tone: "%2" }) }'
       var tones = ["#e5a50a", "#3584e4", "#ff5a1f", "#e01b24"]
       Commons.Color.background = "#fffcf0"
       tones.forEach(function(tone) {
@@ -197,7 +197,7 @@ Item {
 
     // A worker's own mark moves to the lower left in the pill: the dot of the state has the lower right.
     function test_the_dot_does_not_cover_the_mark_of_a_worker() {
-      var make = 'import QtQuick; import "../"; MiniFace { %1 compact: true; cut: "#000000"; d: ({ avatar: "Doktor", worker: true, tone: "#ff5a1f" }) }'
+      var make = 'import QtQuick; import "../src/"; MiniFace { %1 compact: true; cut: "#000000"; d: ({ avatar: "Doktor", worker: true, tone: "#ff5a1f" }) }'
       var inPill = Qt.createQmlObject(make.arg("property PillSize p: PillSize { bar: 34 } fit: p;"), root, "p.qml"), outside = Qt.createQmlObject(make.arg(""), root, "o.qml")
       var a = root.all(inPill, "workerMark")[0], b = root.all(outside, "workerMark")[0], dot = root.all(inPill, "stateDot")[0]
       var at = a.mapToItem(inPill, 0, 0)
@@ -210,7 +210,7 @@ Item {
     // The cover and the dashes of the music grow with the pill and stay inside it.
     function test_the_music_stays_within_the_pill_data() { return [{ tag: "34", bar: 34, sign: 22 }, { tag: "26", bar: 26, sign: 16 }] }
     function test_the_music_stays_within_the_pill(d) {
-      var make = 'import QtQuick; import "../"; %1 { live: false; music: true; fit: PillSize { bar: ' + d.bar + ' } }'
+      var make = 'import QtQuick; import "../src/"; %1 { live: false; music: true; fit: PillSize { bar: ' + d.bar + ' } }'
       var face = Qt.createQmlObject(make.arg("PillFace"), root, "f.qml"), end = Qt.createQmlObject(make.arg("PillEnd"), root, "e.qml")
       var cover = root.all(face, "pillCover")[0], wave = root.all(end, "pillWave")[0]
       compare(cover.height, d.sign)
@@ -221,7 +221,7 @@ Item {
 
     // The face of the drops and the island is the same as before.
     function test_the_face_outside_the_pill_is_as_before() {
-      var f = Qt.createQmlObject('import QtQuick; import "../"; MiniFace { cut: "#000000"; d: ({ sign: "claude", tone: "#ff5a1f" }) }', root, "c.qml")
+      var f = Qt.createQmlObject('import QtQuick; import "../src/"; MiniFace { cut: "#000000"; d: ({ sign: "claude", tone: "#ff5a1f" }) }', root, "c.qml")
       compare(f.width, 20)
       compare(f.height, 20)
       compare(f.border.width, 1)

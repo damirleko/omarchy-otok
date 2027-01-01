@@ -14,10 +14,10 @@ done
 printf '    %s\n    qmllint %s\n' "$(python3 --version)" "$(qmllint --version | awk '{print $NF}')"
 
 amp_agents="$HOME/.config/amp/AGENTS.md"
-marker="# otok orb environment v3"
-# Stari blokovi (prije v3) zabranjuju QML testove u orbu; snimke ih još imaju.
+marker="# otok orb environment v4"
+# Stari blokovi (prije v4) zabranjuju QML testove u orbu; snimke ih još imaju.
 if [ -f "$amp_agents" ]; then
-    sed -i -E '/^# otok orb environment( v2)?$/,+5d' "$amp_agents"
+    sed -i -E '/^# otok orb environment( v[23])?$/,+5d' "$amp_agents"
 fi
 if ! grep -Fqx "$marker" "$amp_agents" 2>/dev/null; then
     mkdir -p "$(dirname "$amp_agents")"
@@ -27,7 +27,7 @@ $marker
 - Kod otoka je u $repo_root (kopija iz gita); na kolepcu je ~/.config/omarchy/plugins/damir.otok.
 - Testovi: \`cd $repo_root && tests/sve.sh\` (oko 90 s); samo neki \`tests/sve.sh tst_175 test_news\`.
   Nema li mape /opt/kolepc, orb ima samo stari Qt: tada \`tests/sve.sh py\`, a QML testovi na runneru kolepc.
-- QML: \`qmllint *.qml\`.
+- QML: \`qmllint src/*.qml\`.
 - Orb nema živu traku, Chromium ni grim: skice, snimke i vizualni pregled rade se na runneru kolepc.
 NOTE
 fi

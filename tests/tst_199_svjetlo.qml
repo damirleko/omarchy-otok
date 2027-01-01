@@ -2,7 +2,7 @@ import QtQuick
 import QtTest
 import Quickshell
 import qs.Commons
-import ".."
+import "../src"
 import "izvor.js" as Izvor
 
 // 1.99.0: svjetlo oko pilule. Narančasto dok agent pita (oko 10 s pulsira, pa mirno), zeleno jednom kad je gotov,
@@ -14,10 +14,10 @@ Item {
 
   property var fakeBar: null
 
-  function read(f) { var x = new XMLHttpRequest(); x.open("GET", Qt.resolvedUrl("../" + f), false); x.send(); return x.responseText }
+  function read(f) { var x = new XMLHttpRequest(); x.open("GET", Qt.resolvedUrl("../src/" + f), false); x.send(); return x.responseText }
   function service() {
     var src = Izvor.strict(read("Service.qml"), "Service.qml").replace("Island { otok: root }", "Item {}").text
-    var s = Qt.createQmlObject(src, root, Qt.resolvedUrl("../Service.qml"))
+    var s = Qt.createQmlObject(src, root, Qt.resolvedUrl("../src/Service.qml"))
     s.demo = true
     return s
   }
@@ -27,7 +27,7 @@ Item {
       .replace("property string moduleName2\n", "\n").replace('moduleName: "damir.otok"', "")
       .replace(/readonly property string screenName:.*$/m, 'readonly property string screenName: "' + (screen || "DP-1") + '"').replace("id: root", "id: bw").replace(/\broot\./g, "bw.").replace(/target: root\b/g, "target: bw").replace(/bw\.fakeBar/g, "root.fakeBar")
       .replace(/(add|remove)Mini\(root\)/g, "$1Mini(bw)").replace(/: root\b(?!\.)/g, ": bw").text
-    return Qt.createQmlObject(src, root, Qt.resolvedUrl("../BarWidget.qml"))
+    return Qt.createQmlObject(src, root, Qt.resolvedUrl("../src/BarWidget.qml"))
   }
   function find(item, name) {
     if (!item) return null

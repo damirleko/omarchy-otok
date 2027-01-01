@@ -2,8 +2,8 @@ import QtQuick
 import QtTest
 import Quickshell
 import qs.Commons
-import ".."
-import "../Notes.js" as N
+import "../src"
+import "../src/Notes.js" as N
 import "izvor.js" as Izvor
 
 // 1.112.0: no card for an app whose window Damir looks at, an open card shrinks when he goes to it, and the drop of what is
@@ -16,7 +16,7 @@ Item {
   property var testOtok: null
   property var testScreen: ({ name: "DP-1", width: 1920, height: 1080 })
 
-  function read(f) { var x = new XMLHttpRequest(); x.open("GET", Qt.resolvedUrl("../" + f), false); x.send(); return x.responseText }
+  function read(f) { var x = new XMLHttpRequest(); x.open("GET", Qt.resolvedUrl("../src/" + f), false); x.send(); return x.responseText }
   function find(item, name, out) { out = out || []; if (!item) return out; if (item.objectName === name) out.push(item); var k = item.children || []; for (var i = 0; i < k.length; i++) find(k[i], name, out); return out }
   function one(item, name) { return find(item, name)[0] || null }
   function mini() {
@@ -24,7 +24,7 @@ Item {
       spout: function() { return Qt.point(960, 26) }, box: function() { return Qt.rect(900, 0, 120, 26) } }
   }
   function service(front) {
-    var s = Qt.createQmlObject(Izvor.strict(read("Service.qml"), "Service.qml").replace("Island { otok: root }", "Item {}").text, root, Qt.resolvedUrl("../Service.qml"))
+    var s = Qt.createQmlObject(Izvor.strict(read("Service.qml"), "Service.qml").replace("Island { otok: root }", "Item {}").text, root, Qt.resolvedUrl("../src/Service.qml"))
     s.at = "DP-1"
     s.frontId = front || ""
     return s
@@ -32,7 +32,7 @@ Item {
   function island(svc) {
     testOtok = svc
     return Qt.createQmlObject(Izvor.strict(read("Island.qml"), "Island.qml").replace(/^.*(WlrLayershell|BackgroundEffect)\..*$/mg, "").replace("anchors { top: true; left: true; right: true }", "width: 1920")
-      .replace("required property var otok", "property var otok: root.testOtok").replace("required property var modelData", "property var modelData: root.testScreen").text, root, Qt.resolvedUrl("../Island.qml"))
+      .replace("required property var otok", "property var otok: root.testOtok").replace("required property var modelData", "property var modelData: root.testScreen").text, root, Qt.resolvedUrl("../src/Island.qml"))
   }
 
   Component {
@@ -292,7 +292,7 @@ Item {
     }
     function test_24_the_balls_split_and_merge() {
       var make = function(life) {
-        return Qt.createQmlObject(read("AgentDrop.qml"), root, Qt.resolvedUrl("../AgentDrop.qml"))
+        return Qt.createQmlObject(read("AgentDrop.qml"), root, Qt.resolvedUrl("../src/AgentDrop.qml"))
       }
       var d = make()
       d.done = true

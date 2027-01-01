@@ -3,7 +3,7 @@ import QtTest
 import Quickshell
 import qs.Commons
 import qs.Commons as Commons
-import ".."
+import "../src"
 import "izvor.js" as Izvor
 
 // 1.102.0: kartica kojoj je isteklo vrijeme odleti uz sat. Pravi Service, Island, TrailFlight, PillEnd i BarWidget uz sat;
@@ -30,12 +30,12 @@ Item {
     }
   }
 
-  function read(f) { var x = new XMLHttpRequest(); x.open("GET", Qt.resolvedUrl("../" + f), false); x.send(); return x.responseText }
+  function read(f) { var x = new XMLHttpRequest(); x.open("GET", Qt.resolvedUrl("../src/" + f), false); x.send(); return x.responseText }
   function find(item, name, out) { out = out || []; if (!item) return out; if (item.objectName === name) out.push(item); var k = item.children || []; for (var i = 0; i < k.length; i++) find(k[i], name, out); return out }
   function shownOf(item, name) { return find(item, name).filter(function(t) { return t.visible }) }
   function service() {
     var src = Izvor.strict(read("Service.qml"), "Service.qml").replace("Island { otok: root }", "Item {}").text
-    var s = Qt.createQmlObject(src, root, Qt.resolvedUrl("../Service.qml"))
+    var s = Qt.createQmlObject(src, root, Qt.resolvedUrl("../src/Service.qml"))
     s.demo = true
     s.at = "DP-1"
     s.holdMs.pr = 1500
@@ -45,7 +45,7 @@ Item {
   function island(svc) {
     testOtok = svc
     var i = Qt.createQmlObject(Izvor.strict(read("Island.qml"), "Island.qml").replace(/^.*(WlrLayershell|BackgroundEffect)\..*$/mg, "").replace("anchors { top: true; left: true; right: true }", "width: 1920")
-      .replace("required property var otok", "property var otok: root.testOtok").replace("required property var modelData", "property var modelData: root.testScreen").text, root, Qt.resolvedUrl("../Island.qml"))
+      .replace("required property var otok", "property var otok: root.testOtok").replace("required property var modelData", "property var modelData: root.testScreen").text, root, Qt.resolvedUrl("../src/Island.qml"))
     i.backingWindowVisible = true
     return i
   }
@@ -56,7 +56,7 @@ Item {
       .replace("property string moduleName2\n", "\n").replace('moduleName: "damir.otok"', "")
       .replace(/readonly property string screenName:.*$/m, 'readonly property string screenName: "' + (screen || "DP-1") + '"').replace("id: root", "id: bw").replace(/\broot\./g, "bw.").replace(/target: root\b/g, "target: bw").replace(/bw\.fakeBar/g, "root.fakeBar")
       .replace(/(add|remove)Mini\(root\)/g, "$1Mini(bw)").replace(/: root\b(?!\.)/g, ": bw").text
-    var w = Qt.createQmlObject(src, row.slot, Qt.resolvedUrl("../BarWidget.qml"))
+    var w = Qt.createQmlObject(src, row.slot, Qt.resolvedUrl("../src/BarWidget.qml"))
     w.findClock()
     return w
   }

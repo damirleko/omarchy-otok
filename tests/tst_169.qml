@@ -1,11 +1,11 @@
 import QtQuick
 import QtTest
-import "../Timeline.js" as T
+import "../src/Timeline.js" as T
 import Quickshell
 import qs.Commons
 import qs.Commons as Commons
-import ".."
-import "../Notes.js" as N
+import "../src"
+import "../src/Notes.js" as N
 
 // 1.69.0: the line of the day in the big overview. Here the pure part (Timeline.js): how jobs and notifications are
 // merged, where a pause is, how many rows show (TestCase "Timeline169"). The drawn part is the second TestCase ("Overview169"): the

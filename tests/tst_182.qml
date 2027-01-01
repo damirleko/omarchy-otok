@@ -3,7 +3,7 @@ import QtTest
 import Quickshell
 import qs.Commons
 import qs.Commons as Commons
-import ".."
+import "../src"
 import "izvor.js" as Izvor
 
 // 1.82.0: the state and the importance of a task are changed on the island: the strip of choices, the command that is sent, the pulse until the answer,
@@ -13,7 +13,7 @@ Item {
   width: 1000
   height: 900
 
-  function read(f) { var x = new XMLHttpRequest(); x.open("GET", Qt.resolvedUrl("../" + f), false); x.send(); return x.responseText }
+  function read(f) { var x = new XMLHttpRequest(); x.open("GET", Qt.resolvedUrl("../src/" + f), false); x.send(); return x.responseText }
   // The times are shortened (6 s of "Vrati", 20 s without an answer, 6 s of a reason) and the opening of Linear is counted.
   function service(demo) {
     var src = Izvor.strict(read("Service.qml"), "Service.qml").replace("Island { otok: root }", "Item {}")
@@ -21,7 +21,7 @@ Item {
       .replace("readonly property int linearWaitMs: 20000", "readonly property int linearWaitMs: 900")
       .replace("readonly property int linearNoteMs: 6000", "readonly property int linearNoteMs: 700")
       .replace("function linearOpen(task) {", "property var openedIds: []\n  function linearOpen(task) {\n    openedIds = openedIds.concat([task.id])").text
-    var s = Qt.createQmlObject(src, root, Qt.resolvedUrl("../Service.qml"))
+    var s = Qt.createQmlObject(src, root, Qt.resolvedUrl("../src/Service.qml"))
     s.demo = demo === true
     return s
   }

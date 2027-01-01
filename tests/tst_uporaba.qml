@@ -1,6 +1,6 @@
 import QtQuick
 import QtTest
-import ".."
+import "../src"
 
 // When the microphone or camera begins to be used (Live.qml, take): that is what lets the drop out.
 Item {

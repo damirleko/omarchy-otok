@@ -2,7 +2,7 @@ import QtQuick
 import QtTest
 import Quickshell
 import qs.Commons
-import ".."
+import "../src"
 import "izvor.js" as Izvor
 
 // 1.99.0: the details of a task grow out of the card or the row that was clicked and go back into it; with no such place (the board, a task that is
@@ -12,10 +12,10 @@ Item {
   width: 1000
   height: 900
 
-  function read(f) { var x = new XMLHttpRequest(); x.open("GET", Qt.resolvedUrl("../" + f), false); x.send(); return x.responseText }
+  function read(f) { var x = new XMLHttpRequest(); x.open("GET", Qt.resolvedUrl("../src/" + f), false); x.send(); return x.responseText }
   function service() {
     var src = Izvor.strict(read("Service.qml"), "Service.qml").replace("Island { otok: root }", "Item {}").text
-    return Qt.createQmlObject(src, root, Qt.resolvedUrl("../Service.qml"))
+    return Qt.createQmlObject(src, root, Qt.resolvedUrl("../src/Service.qml"))
   }
   function find(item, name, out) { out = out || []; if (!item) return out; if (item.objectName === name) out.push(item); var k = item.children || []; for (var i = 0; i < k.length; i++) find(k[i], name, out); return out }
   function shownAll(item, name) { return find(item, name).filter(function(x) { return x.visible }) }

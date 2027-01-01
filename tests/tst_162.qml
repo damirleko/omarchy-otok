@@ -3,7 +3,7 @@ import QtTest
 import Quickshell
 import qs.Commons
 import qs.Commons as Commons
-import ".."
+import "../src"
 import "izvor.js" as Izvor
 
 // Otok 1.62.0: jedna ikona po alatu u piluli, oštri znakovi Claudea i Ampa, dozvola uvijek prva, stara pitanja u jednom retku,
@@ -39,10 +39,10 @@ Item {
   }
   function loadRealService() {
     var xhr = new XMLHttpRequest()
-    xhr.open("GET", Qt.resolvedUrl("../Service.qml"), false)
+    xhr.open("GET", Qt.resolvedUrl("../src/Service.qml"), false)
     xhr.send()
     var src = Izvor.strict(xhr.responseText, "Service.qml").replace("Island { otok: root }", "Item {}").text
-    var svc = Qt.createQmlObject(src, root, Qt.resolvedUrl("../Service.qml"))
+    var svc = Qt.createQmlObject(src, root, Qt.resolvedUrl("../src/Service.qml"))
     if (!svc) throw new Error("Service.qml se ne može učitati (QML_XHR_ALLOW_FILE_READ=1)")
     svc.demo = true
     return svc
@@ -51,14 +51,14 @@ Item {
   property var testScreen: ({ name: "T", width: 1920, height: 1080 })
   function loadIsland(svc) {
     var xhr = new XMLHttpRequest()
-    xhr.open("GET", Qt.resolvedUrl("../Island.qml"), false)
+    xhr.open("GET", Qt.resolvedUrl("../src/Island.qml"), false)
     xhr.send()
     testOtok = svc
     var src = Izvor.strict(xhr.responseText, "Island.qml").replace(/^.*(WlrLayershell|BackgroundEffect)\..*$/mg, "")
       .replace("anchors { top: true; left: true; right: true }", "width: 1920")
       .replace("required property var otok", "property var otok: root.testOtok")
       .replace("required property var modelData", "property var modelData: root.testScreen").text
-    return Qt.createQmlObject(src, root, Qt.resolvedUrl("../Island.qml"))
+    return Qt.createQmlObject(src, root, Qt.resolvedUrl("../src/Island.qml"))
   }
   Component { id: overviewComp; Overview { width: 900; rows: []; fresh: ({}); more: 0; live: false } }
 
@@ -805,8 +805,8 @@ Item {
     // ---- 1. oštri znakovi u piluli
 
     function test_22_claude_and_amp_are_drawn_without_a_picture() {
-      var claude = Qt.createQmlObject('import QtQuick; import "../"; MiniFace { cut: "#000000"; d: ({ sign: "claude", tone: "#ff5a1f", appIcon: "file:///nema.png" }) }', root, "c.qml")
-      var amp = Qt.createQmlObject('import QtQuick; import "../"; MiniFace { cut: "#000000"; d: ({ sign: "amp", tone: "#ff5a1f", appIcon: "file:///nema.png" }) }', root, "a.qml")
+      var claude = Qt.createQmlObject('import QtQuick; import "../src/"; MiniFace { cut: "#000000"; d: ({ sign: "claude", tone: "#ff5a1f", appIcon: "file:///nema.png" }) }', root, "c.qml")
+      var amp = Qt.createQmlObject('import QtQuick; import "../src/"; MiniFace { cut: "#000000"; d: ({ sign: "amp", tone: "#ff5a1f", appIcon: "file:///nema.png" }) }', root, "a.qml")
       wait(30)
       ;[claude, amp].forEach(function(f) {
         var pictures = []
@@ -837,17 +837,17 @@ Item {
     }
 
     function test_23_the_sign_is_dark_enough_on_a_light_capsule() {
-      var f = Qt.createQmlObject('import QtQuick; import "../"; MiniFace { cut: "#eff1f5"; d: ({ sign: "claude", tone: "#ff5a1f" }) }', root, "l.qml")
+      var f = Qt.createQmlObject('import QtQuick; import "../src/"; MiniFace { cut: "#eff1f5"; d: ({ sign: "claude", tone: "#ff5a1f" }) }', root, "l.qml")
       var spoke = findAllByName(f, "claudeSpoke")[0]
       verify(spoke.color.hslLightness < 0.5, "na svijetloj kapsuli znak je tamniji")
       f.destroy()
     }
 
     function test_24_orca_bots_and_workers_keep_their_picture_and_the_drop_its_look() {
-      var bot = Qt.createQmlObject('import QtQuick; import "../"; MiniFace { cut: "#000000"; d: ({ avatar: "Doktor", worker: true, tone: "#ff5a1f" }) }', root, "b.qml")
+      var bot = Qt.createQmlObject('import QtQuick; import "../src/"; MiniFace { cut: "#000000"; d: ({ avatar: "Doktor", worker: true, tone: "#ff5a1f" }) }', root, "b.qml")
       compare(bot.width, 18)
       verify(!findAllByName(bot, "claudeSpoke").some(function(x) { return x.visible }) && !findByName(bot, "ampWord").visible)
-      var drop = Qt.createQmlObject('import QtQuick; import "../"; MiniFace { cut: "#000000"; d: ({ avatar: "", appIcon: "file:///nema.png" }) }', root, "d.qml")
+      var drop = Qt.createQmlObject('import QtQuick; import "../src/"; MiniFace { cut: "#000000"; d: ({ avatar: "", appIcon: "file:///nema.png" }) }', root, "d.qml")
       compare(drop.width, 18, "kapljica (AgentDrop) nema sign, pa je kao prije")
       verify(!findAllByName(drop, "claudeSpoke").some(function(x) { return x.visible }) && !findByName(drop, "ampWord").visible)
       bot.destroy(); drop.destroy()
@@ -858,7 +858,7 @@ Item {
       failOnWarning(/TypeError/)
       var kinds = [{ sign: "claude", tone: "#ff5a1f" }, { sign: "amp", tone: "#ff5a1f" }, { avatar: "Doktor", worker: true, tone: "#ff5a1f" }]
       kinds.forEach(function(d) {
-        var f = Qt.createQmlObject('import QtQuick; import "../"; MiniFace { cut: "#000000" }', root, "n.qml")
+        var f = Qt.createQmlObject('import QtQuick; import "../src/"; MiniFace { cut: "#000000" }', root, "n.qml")
         f.d = d
         tryCompare(f.border, "color", "#ff5a1f")
         f.d = null
@@ -873,7 +873,7 @@ Item {
     function test_25_the_pill_is_wide_enough_for_either_sign() {
       var cut = "#000000"
       function face(sign, name) { return { idle: false, rhythm: "work", rhythmTone: "#ff5a1f", more: 0, second: null, line: { id: sign + name, icon: "face", avatar: "", sign: sign, tone: "#ff5a1f", name: "x", tool: sign } } }
-      var left = Qt.createQmlObject('import QtQuick; import "../"; PillFace { live: false; cut: "#000000" }', root, "pf.qml")
+      var left = Qt.createQmlObject('import QtQuick; import "../src/"; PillFace { live: false; cut: "#000000" }', root, "pf.qml")
       left.face = face("claude", "1")
       wait(40)
       var claudeW = left.implicitWidth
@@ -887,7 +887,7 @@ Item {
       verify(faces.length > 0)
       faces.forEach(function(f) { verify(f.mapToItem(left, f.width, 0).x <= left.implicitWidth, "znak ne smije biti odrezan") })
       left.destroy()
-      var right = Qt.createQmlObject('import QtQuick; import "../"; PillEnd { live: false; cut: "#000000" }', root, "pe.qml")
+      var right = Qt.createQmlObject('import QtQuick; import "../src/"; PillEnd { live: false; cut: "#000000" }', root, "pe.qml")
       var f1 = face("claude", "1"); f1.second = f1.line
       right.face = f1
       wait(40)

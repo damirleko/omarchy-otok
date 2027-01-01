@@ -3,7 +3,7 @@ import QtTest
 import Quickshell
 import qs.Commons
 import qs.Commons as Commons
-import ".."
+import "../src"
 import "izvor.js" as Izvor
 
 Item {
@@ -191,18 +191,18 @@ Item {
     function loadRealService() {
       var xhr = new XMLHttpRequest()
       try {
-        xhr.open("GET", Qt.resolvedUrl("../Service.qml"), false)
+        xhr.open("GET", Qt.resolvedUrl("../src/Service.qml"), false)
         xhr.send()
       } catch (e) {
-        fail("Ne mogu učitati ../Service.qml (pokreni s QML_XHR_ALLOW_FILE_READ=1): " + e)
+        fail("Ne mogu učitati ../src/Service.qml (pokreni s QML_XHR_ALLOW_FILE_READ=1): " + e)
       }
       verify((xhr.status === 200 || xhr.status === 0) && xhr.responseText && xhr.responseText.length > 0,
-        "Neuspješno čitanje ../Service.qml (status=" + xhr.status + "; treba QML_XHR_ALLOW_FILE_READ=1)")
-      verify(xhr.responseText.indexOf("function pump()") >= 0, "../Service.qml ne sadrži pump()")
-      verify(xhr.responseText.indexOf("Island { otok: root }") >= 0, "../Service.qml ne sadrži očekivani Island { otok: root }")
+        "Neuspješno čitanje ../src/Service.qml (status=" + xhr.status + "; treba QML_XHR_ALLOW_FILE_READ=1)")
+      verify(xhr.responseText.indexOf("function pump()") >= 0, "../src/Service.qml ne sadrži pump()")
+      verify(xhr.responseText.indexOf("Island { otok: root }") >= 0, "../src/Service.qml ne sadrži očekivani Island { otok: root }")
       var src = Izvor.strict(xhr.responseText, "Service.qml").replace("Island { otok: root }", "Item {}").text
-      var svc = Qt.createQmlObject(src, root, Qt.resolvedUrl("../Service.qml"))
-      verify(svc !== null, "Instanciranje ../Service.qml nije uspjelo")
+      var svc = Qt.createQmlObject(src, root, Qt.resolvedUrl("../src/Service.qml"))
+      verify(svc !== null, "Instanciranje ../src/Service.qml nije uspjelo")
       return svc
     }
 
@@ -538,7 +538,7 @@ Item {
     }
 
     function test_14_rhythm_dots_and_faces_follow_live_and_the_capsule() {
-      var r = Qt.createQmlObject('import QtQuick; import "../"; Rhythm { kind: "ask"; live: false }', root, "rhythm.qml")
+      var r = Qt.createQmlObject('import QtQuick; import "../src/"; Rhythm { kind: "ask"; live: false }', root, "rhythm.qml")
       var dots = r.children.filter(function(c) { return c.hasOwnProperty("size") })[0]
       verify(dots)
       verify(!dots.live)  // covered: the dots must not keep blinking
@@ -546,7 +546,7 @@ Item {
       verify(dots.live)
       r.destroy()
       // A face cuts its ring in the color of what is behind it, not in the theme's own.
-      var f = Qt.createQmlObject('import QtQuick; import "../"; MiniFace { cut: "#000000"; d: ({ avatar: "", tone: "#ff0000" }) }', root, "face.qml")
+      var f = Qt.createQmlObject('import QtQuick; import "../src/"; MiniFace { cut: "#000000"; d: ({ avatar: "", tone: "#ff0000" }) }', root, "face.qml")
       compare(String(f.cut), "#000000")
       f.destroy()
       wait(0)
@@ -555,7 +555,7 @@ Item {
     // Light theme (Damir, 15.12.2026.): the calm dot was 1.4:1 on the capsule; darker and fuller, the dark theme stays as it was.
     function test_22_dots_are_darker_and_fuller_on_a_light_theme() {
       var oldBackground = Commons.Color.background
-      var d = Qt.createQmlObject('import QtQuick; import "../"; Dots { ink: "#FF5A1F"; live: false }', root, "dots.qml")
+      var d = Qt.createQmlObject('import QtQuick; import "../src/"; Dots { ink: "#FF5A1F"; live: false }', root, "dots.qml")
       var dot = function() { return d.children.filter(function(c) { return c.hasOwnProperty("radius") })[0] }
       Commons.Color.background = "#08090A"
       compare(dot().opacity, 0.3)
@@ -662,10 +662,10 @@ Item {
     }
 
     function test_5_overview_active_quick_icons_and_service_active_tools() {
-      var iconA = String(Qt.resolvedUrl("../assets/Doktor.png"))
-      var iconB = String(Qt.resolvedUrl("../assets/Dizajner.png"))
-      var iconC = String(Qt.resolvedUrl("../assets/Pomocnik.png"))
-      var iconD = String(Qt.resolvedUrl("../assets/Pregled.png"))
+      var iconA = String(Qt.resolvedUrl("../src/assets/Doktor.png"))
+      var iconB = String(Qt.resolvedUrl("../src/assets/Dizajner.png"))
+      var iconC = String(Qt.resolvedUrl("../src/assets/Pomocnik.png"))
+      var iconD = String(Qt.resolvedUrl("../src/assets/Pregled.png"))
       var otok = mockOtokComp.createObject(root, {
         activeTools: [],
         claudeIcon: iconA,
@@ -884,14 +884,14 @@ Item {
 
     function test_19_pill_shows_only_the_face_of_an_agent_but_keeps_pr_number() {
       // Damir, 14.12.2026.: no name next to the agent's face in the capsule; a PR keeps "PR #N".
-      var p = Qt.createQmlObject('import QtQuick; import "../"; PillFace { live: false }', root, "pill.qml")
+      var p = Qt.createQmlObject('import QtQuick; import "../src/"; PillFace { live: false }', root, "pill.qml")
       p.face = { idle: false, line: { id: "a", icon: "face", avatar: "", tone: "#ff0000", name: "Claude" } }
       var names = findAllByName(p, "pillName")
       verify(names.length > 0)
       names.forEach(function(n) { compare(n.text, "") })
       var withFace = p.implicitWidth
       p.destroy()
-      var q = Qt.createQmlObject('import QtQuick; import "../"; PillFace { live: false }', root, "pill2.qml")
+      var q = Qt.createQmlObject('import QtQuick; import "../src/"; PillFace { live: false }', root, "pill2.qml")
       q.face = { idle: false, line: { id: "b", icon: "checks", name: "PR #19" } }
       verify(findAllByName(q, "pillName").some(function(n) { return n.text === "PR #19" }))
       verify(q.implicitWidth > withFace)

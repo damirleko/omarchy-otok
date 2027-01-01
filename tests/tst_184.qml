@@ -3,7 +3,7 @@ import QtTest
 import Quickshell
 import qs.Commons
 import qs.Commons as Commons
-import ".."
+import "../src"
 import "izvor.js" as Izvor
 
 // 1.84.0: "Ploča", Linear's tasks in a column for each state; a task taken by the mouse to another column is given that state with the same command as the
@@ -13,12 +13,12 @@ Item {
   width: 1000
   height: 900
 
-  function read(f) { var x = new XMLHttpRequest(); x.open("GET", Qt.resolvedUrl("../" + f), false); x.send(); return x.responseText }
+  function read(f) { var x = new XMLHttpRequest(); x.open("GET", Qt.resolvedUrl("../src/" + f), false); x.send(); return x.responseText }
   function service() {
     var src = Izvor.strict(read("Service.qml"), "Service.qml").replace("Island { otok: root }", "Item {}")
       .replace("readonly property int linearUndoMs: 6000", "readonly property int linearUndoMs: 700")
       .replace("readonly property int linearNoteMs: 6000", "readonly property int linearNoteMs: 700").text
-    return Qt.createQmlObject(src, root, Qt.resolvedUrl("../Service.qml"))
+    return Qt.createQmlObject(src, root, Qt.resolvedUrl("../src/Service.qml"))
   }
   function find(item, name, out) { out = out || []; if (!item) return out; if (item.objectName === name) out.push(item); var k = item.children || []; for (var i = 0; i < k.length; i++) find(k[i], name, out); return out }
   function shown(item, name) { return find(item, name).filter(function(x) { return x.visible }) }

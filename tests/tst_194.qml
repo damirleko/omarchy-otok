@@ -3,8 +3,8 @@ import QtTest
 import Quickshell
 import qs.Commons
 import qs.Commons as Commons
-import ".."
-import "../Buttons.js" as B
+import "../src"
+import "../src/Buttons.js" as B
 import "izvor.js" as Izvor
 
 // 1.94.0: the signs of the parts (PRs, Linear, the clock of the day, the pen, the gauge) stand in circles as big as a
@@ -16,7 +16,7 @@ Rectangle {
   height: 950
   color: "black"
 
-  function read(f) { var x = new XMLHttpRequest(); x.open("GET", Qt.resolvedUrl("../" + f), false); x.send(); return x.responseText }
+  function read(f) { var x = new XMLHttpRequest(); x.open("GET", Qt.resolvedUrl("../src/" + f), false); x.send(); return x.responseText }
   function find(item, name, out) { out = out || []; if (!item) return out; if (item.objectName === name) out.push(item); var k = item.children || []; for (var i = 0; i < k.length; i++) find(k[i], name, out); return out }
   function one(item, name) { var r = find(item, name); return r.length ? r[0] : null }
 
@@ -26,7 +26,7 @@ Rectangle {
   Rectangle { id: stage; z: 1000; width: 40; height: 40; scale: 8; transformOrigin: Item.TopLeft; color: "black"; visible: false }
 
   function setup(list) {
-    var s = Qt.createQmlObject(Izvor.strict(read("Service.qml"), "Service.qml").replace("Island { otok: root }", "Item {}").text, root, Qt.resolvedUrl("../Service.qml"))
+    var s = Qt.createQmlObject(Izvor.strict(read("Service.qml"), "Service.qml").replace("Island { otok: root }", "Item {}").text, root, Qt.resolvedUrl("../src/Service.qml"))
     s.demo = true
     s.listKind = list || "prs"
     s.takeNews({ open: [{ number: 7, title: "Popravak", url: "https://github.com/x/y/pull/7", repo: "y", author: "damirleko", at: Date.now() }],
