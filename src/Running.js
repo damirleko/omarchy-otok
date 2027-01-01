@@ -9,9 +9,10 @@ function repoOf(url) {
   var m = String(url || "").match(/^https:\/\/github\.com\/([^/]+\/[^/]+)\/pull\/\d+/)
   return m ? m[1].toLowerCase() : ""
 }
-// Only the same branch in the same repository ties a pull request to a job; nothing is guessed.
+// Only the same branch in the same repository ties a pull request to a job; nothing is guessed, and the default branch says
+// nothing of the work.
 function linked(job, pr) {
-  return !!job.branch && job.branch === pr.branch && !!job.repo && repoOf(pr.url) === String(job.repo).toLowerCase()
+  return !!job.branch && job.branch !== "main" && job.branch !== "master" && job.branch === pr.branch && !!job.repo && repoOf(pr.url) === String(job.repo).toLowerCase()
 }
 // `row` is the row of the list (news.py); the number of its checks is in the list of the open ones
 function pull(row, open) {
@@ -25,7 +26,8 @@ function item(job, pr, first) {
   var claude = job && D.isClaude(job) ? job : null  // only a Claude says where its plan is and what it does
   return { id: job ? job.key : pr.key, job: job, pr: pr, first: first,
     title: job ? String((job.topic !== undefined ? job.topic : job.text) || job.name || "") : pr.title, since: j.since,
-    steps: D.stepsOf(claude), agents: D.agentsOf(claude), testing: D.testingOf(claude), doing: D.signOf(claude) }
+    steps: D.stepsOf(claude), agents: D.agentsOf(claude), testing: D.testingOf(claude), doing: D.signOf(claude),
+    said: job ? String(job.said || "") : "" }
 }
 // How far tests are, in percent, by the past runs (never 100); null where that is not known
 function testPercent(testing, now) {

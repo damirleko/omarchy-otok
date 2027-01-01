@@ -83,6 +83,20 @@ Item {
       compare(own.job, null)
       compare(own.pr.number, "7")
     }
+    function test_the_default_branch_links_nothing() {
+      ;["main", "master"].forEach(function(b) {
+        var m = R.model([{ kind: "work", jobs: [job(1, { branch: b, repo: "damir/otok" })] }, { kind: "prwait", jobs: [pr(7, { branch: b })] }], [], null)
+        compare(m.items.length, 2, b)
+        compare(m.items[0].pr, null, b)
+      })
+    }
+    function test_without_a_known_end_the_train_does_not_pretend_to_be_nearly_there() {
+      var flow = L.layout(R.model(workRows(1), [], null).items[0], 0, 500, null)
+      compare(flow.train, 250)
+      var items = R.model([{ kind: "work", jobs: [job(1, { testing: { since: 0, expect: 0 } })] }], [], null).items
+      var test = L.layout(items[0], 0, 500, null)
+      compare(test.train, test.tunnel[0], "na ulazu u tunel")
+    }
     function test_checks_of_the_open_list_and_failed_first() {
       var rows = workRows(5).concat([{ kind: "prfail", jobs: [pr(3, { kind: "prfail" })] }])
       var m = R.model(rows, [{ url: pr(3).url, done: 3, total: 5 }], null)
@@ -145,7 +159,7 @@ Item {
       island.height = 1080
       tryVerify(function() { return island.up }, 2000)
       island.out = true  // the mock window never says it is on screen
-      wait(500)
+      wait(800)  // it has settled, so a click counts
       return { svc: svc, island: island }
     }
     function done(o) { mouseMove(root, root.width - 5, root.height - 5); o.island.destroy(); o.svc.destroy() }
@@ -230,7 +244,7 @@ Item {
       var o = open([job(1), job(2), job(3)])
       o.svc.active = [job(3), job(2)]
       tryVerify(function() { return lines(o).length === 2 }, 1500)
-      wait(500)
+      wait(800)
       lines(o).forEach(function(l) {
         o.svc.opened = []
         mouseClick(l, 40, 10)
@@ -309,6 +323,153 @@ Item {
       mouseClick(pin)
       compare(o.svc.pinKey, line.itemId)
       compare(o.svc.opened, [], "prikvačivanje ne otvara razgovor")
+      done(o)
+    }
+    function perm() {
+      return { key: "cc:s:5:i1", kind: "need", app: "claude", name: "Claude", avatar: "", text: "Bash", ask: "Smijem?", since: Date.now(), pids: [], tx: "",
+        to: "ask:i1", options: ["Dozvoli", "Odbij"], answers: true,
+        perm: { kind: "bash", text: "rm -rf x", rows: ["rm -rf x"], lines: "", fits: true, why: "", limit: 8, long: "x", id: "i1" } }
+    }
+    function openAsk(svc) {
+      svc.look(svc.person(svc.wait[0]), "T"); svc.at = "T"
+      var island = loadIsland(svc); island.height = 1080
+      tryVerify(function() { return island.up }, 2000); island.out = true; wait(900)
+      return { svc: svc, island: island }
+    }
+    function cardW(o) { return findByName(o.island, "islandPill").width }
+    function centre(item) { return item.mapToItem(root, item.width / 2, item.height / 2) }
+    function test_16_a_job_that_arrives_moves_nothing_of_a_permission() {
+      var svc = loadRealService(); svc.rawWait = [perm()]; svc.applyWait()
+      var o = openAsk(svc)
+      compare(cardW(o), 400)
+      var allow = findByName(o.island, "permAllow"), at = centre(allow)
+      svc.active = [job(1)]; wait(900)
+      compare(lines(o).length, 1, "posao je linija ispod dozvole")
+      compare(cardW(o), 400)
+      compare(centre(findByName(o.island, "permAllow")), at, "gumb stoji gdje je bio")
+      compare(svc.picks, ({}))
+      svc.active = []; wait(900)
+      compare(cardW(o), 400)
+      compare(centre(findByName(o.island, "permAllow")), at)
+      done(o)
+    }
+    function test_17_a_permission_that_arrives_into_the_lines_takes_no_click_at_once() {
+      var o = open([job(1)])
+      compare(cardW(o), 540)
+      var at = lines(o)[0].mapToItem(root, 60, 40)
+      o.svc.movedAt = 0
+      o.svc.rawWait = [perm()]; o.svc.applyWait()
+      tryVerify(function() { return !!findByName(o.island, "rowTitle") }, 1000)
+      verify(o.svc.movedAt > 0)
+      mouseClick(root, at.x, at.y)
+      compare(o.svc.opened, [])
+      compare(o.svc.picks, ({}))
+      tryVerify(function() { return Math.abs(cardW(o) - 400) < 1 }, 2000)
+      o.svc.movedAt = 0
+      o.svc.rawWait = []; o.svc.applyWait()
+      tryVerify(function() { return Math.abs(cardW(o) - 540) < 1 }, 2000)
+      verify(o.svc.movedAt > 0, "i kad pitanje ode")
+      done(o)
+    }
+    function test_18_a_long_question_keeps_its_600_with_lines() {
+      var long_ = "Ispis naloga reže zadnji stupac kad je naziv artikla dugačak. ".repeat(9)
+      var ask = { key: "cc:q", kind: "need", app: "terminal", name: "Claude", avatar: "", text: "Pitanje", ask: long_, said: "", to: "x", options: ["A", "B"], since: Date.now(), pids: [], tx: "" }
+      var svc = loadRealService(); svc.rawWait = [ask]; svc.applyWait(); svc.active = [job(1)]
+      var o = openAsk(svc)
+      compare(cardW(o), 600)
+      compare(lines(o).length, 1)
+      done(o)
+    }
+    // The mouse rests on a place, something changes, and a click within 400 ms opens nothing; a moment later it does.
+    function shift(jobs, which, change) {
+      var o = open(jobs)
+      var l = lines(o)[which], at = l.mapToItem(root, 60, which ? 4 : 40)
+      mouseMove(root, at.x, at.y); wait(100)
+      o.svc.movedAt = 0
+      change(o.svc); wait(120)
+      verify(o.svc.movedAt > 0, "pomak je zabilježen")
+      o.svc.opened = []
+      mouseClick(root, at.x, at.y)
+      compare(o.svc.opened, [])
+      wait(800)  // the lines slide for a moment, and the click counts 400 ms after
+      mouseClick(lines(o)[0], 60, 10)
+      compare(o.svc.opened, [lines(o)[0].itemId])
+      done(o)
+    }
+    function test_19_a_job_that_arrives_moves_the_lines() { shift([job(1)], 0, function(s) { s.active = [job(1), job(2)] }) }
+    function test_20_a_job_that_goes_moves_the_lines() { shift([job(1), job(2)], 1, function(s) { s.active = [job(1)] }) }
+    function test_21_steps_and_helpers_that_arrive_move_the_lines() {
+      shift([job(1), job(2), job(3)], 1, function(s) {
+        s.active = [job(1, { steps: { n: 1, of: 3, text: "t" }, agents: { n: 2, done: 0, text: "" } }), job(2), job(3)] })
+    }
+    function test_22_a_pull_request_under_the_mouse_takes_no_click_at_once() {
+      var o = open([job(1, { branch: "damir/x7", repo: "damir/otok" })])
+      var at = lines(o)[0].mapToItem(root, lines(o)[0].width - 28, lines(o)[0].mid)
+      mouseMove(root, at.x, at.y); wait(100)
+      o.svc.movedAt = 0
+      o.svc.prs = [pr(7)]; wait(120)
+      mouseClick(root, at.x, at.y)
+      compare(o.svc.opened, [])
+      done(o)
+    }
+    function test_23_music_that_arrives_comes_under_the_lines_and_moves_none() {
+      var o = open([job(1), job(2)])
+      var places = function() { return lines(o).map(function(l) { return l.mapToItem(root, 0, 0).y }).join() }
+      var was = places()
+      o.svc.demoMusic = { trackTitle: "Pjesma", trackArtist: "A", trackArtUrl: "", isPlaying: true }
+      tryVerify(function() { return !!findByName(o.island, "runSong") }, 1000)
+      wait(500)
+      compare(places(), was)
+      done(o)
+    }
+    function reach(jobs, which) {
+      var o = open(jobs)
+      var l = lines(o)[which], id = l.itemId, box = findByName(o.island, "runLines")
+      var from = l.mapToItem(root, 200, 11)
+      mouseMove(root, from.x, from.y); mouseMove(root, from.x + 2, from.y)
+      tryVerify(function() { return !!findByName(o.island, "runTip") }, 1000)
+      wait(500)
+      var tip = findByName(o.island, "runTip")
+      verify(tip.mapToItem(box, 0, 0).y >= l.mapToItem(box, 0, 0).y + l.height, "oblačić ne pokriva svoju liniju")
+      var to = tip.mapToItem(root, 0, tip.height - 6).y
+      for (var y = from.y; y <= to; y += 4) {
+        mouseMove(root, from.x + 2, y)
+        verify(!!findByName(o.island, "runTip"), "bez treperenja na " + y)
+        compare(box.picked, id, "bez prelaska na drugu liniju na " + y)
+      }
+      wait(300)
+      compare(box.picked, id)
+      var tb = tip.mapToItem(box, 0, 0)
+      verify(tb.x >= 0 && tb.x + tip.width <= box.width && tb.y + tip.height <= box.height + 1, "oblačić je u kartici")
+      mouseClick(root, from.x + 2, to - 4)
+      compare(o.svc.opened, [id], "klik u oblačiću")
+      o.svc.opened = []
+      mouseClick(findByName(o.island, "runTipOpen"))
+      compare(o.svc.opened, [id], "strelica")
+      mouseMove(root, root.width - 5, root.height - 5)
+      tryVerify(function() { return !findByName(o.island, "runTip") }, 1000)
+      done(o)
+    }
+    function test_24_the_mouse_reaches_the_bubble_of_the_only_job() {
+      reach([job(1, { steps: { n: 2, of: 5, text: "Skratiti" }, doing: "write", said: "Zadnja poruka" })], 0)
+    }
+    function test_25_the_mouse_reaches_the_bubble_of_each_of_three() {
+      ;[0, 1, 2].forEach(function(i) { reach([job(1), job(2), job(3)], i) })
+    }
+    function test_26_the_last_words_of_the_job_are_in_the_bubble() {
+      var words = "Gotovo je, a testovi prolaze. ".repeat(12)
+      var o = open([job(1, { said: words }), job(2)])
+      hover(lines(o)[0])
+      tryVerify(function() { return !!findByName(o.island, "runTip") }, 1000)
+      var said = findByName(o.island, "runTipSaid")
+      compare(said.text, words)
+      compare(said.lineCount, 2)
+      verify(said.truncated)
+      mouseMove(root, root.width - 5, root.height - 5)
+      tryVerify(function() { return !findByName(o.island, "runTip") }, 1000)
+      hover(lines(o)[1])
+      tryVerify(function() { return !!findByName(o.island, "runTip") }, 1000)
+      compare(findByName(o.island, "runTipSaid"), null, "samo kad postoji")
       done(o)
     }
     function test_14_the_left_click_is_as_before() {
