@@ -1,6 +1,5 @@
 import QtQuick
 import qs.Commons
-import qs.Commons as Commons
 import "theme"
 import "Buttons.js" as B
 import "Notes.js" as N

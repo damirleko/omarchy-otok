@@ -1,6 +1,5 @@
 import QtQuick
 import Quickshell
-import Quickshell.Widgets
 import qs.Commons
 import qs.Commons as Commons
 import "theme"

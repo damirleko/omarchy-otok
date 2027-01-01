@@ -1,6 +1,5 @@
 import QtQuick
 import qs.Commons
-import qs.Commons as Commons
 import "theme"
 
 // The one field for Damir's own words, the same in the card and in the overview: the TextInput goes in it.

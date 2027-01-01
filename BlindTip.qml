@@ -1,6 +1,5 @@
 import QtQuick
 import qs.Commons
-import qs.Commons as Commons
 import "theme"
 
 // What the island cannot see (otok 1.67.0, sketch widgeti/slijep.png): under the left end of the capsule, while the mouse is on the red dot,

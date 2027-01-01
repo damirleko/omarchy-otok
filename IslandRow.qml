@@ -171,16 +171,12 @@ Item {
     }
   }
 
-  Rectangle {
+  HoverGround {
     anchors.fill: parent
     anchors.margins: Style.space(4)
     radius: Theme.radius(Math.min(height / 2, Style.space(20)))
-    color: Theme.fill(Theme.fg(0.07))
-    border.width: Theme.edgeWidth(0, false)
-    border.color: Theme.edge("transparent", true, false)
     visible: row.clickable && !row.overview && !row.big  // all of a big one is not a button
-    opacity: row.hovered ? 1 : 0
-    Behavior on opacity { NumberAnimation { duration: Style.duration(160); easing.type: Easing.OutCubic } }
+    on: row.hovered
   }
 
   Item {
@@ -497,14 +493,9 @@ Item {
           required property var modelData
           objectName: "karloPick"
           width: parent.width; height: Style.space(38)
-          Rectangle {
+          HoverGround {
             anchors { fill: parent; topMargin: Style.space(1); bottomMargin: Style.space(1) }
-            radius: Theme.radius(Style.space(12))
-            color: Theme.fill(Theme.fg(0.07))
-            border.width: Theme.edgeWidth(0, false)
-            border.color: Theme.edge("transparent", true, false)
-            opacity: pickMouse.containsMouse ? 1 : 0
-            Behavior on opacity { NumberAnimation { duration: Style.duration(160); easing.type: Easing.OutCubic } }
+            on: pickMouse.containsMouse
           }
           KindDot { id: dot; x: Style.space(4); anchors.verticalCenter: parent.verticalCenter; otok: row.otok; kind: pick.modelData.kind }
           Row {

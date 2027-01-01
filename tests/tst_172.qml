@@ -414,16 +414,16 @@ Item {
     function test_3_limits_alone_are_no_list() {
       var s = service()
       s.limits = eightRings()
-      verify(!s.hasList)
+      verify(!s.listHeld())
       s.prs = []
       s.active = [job(0)]
-      verify(s.hasList)
+      verify(s.listHeld())
       s.active = []
       s.demoMusic = player()
       verify(s.listable(), "glazba je za popis")
       s.demoMusic = null
       s.prs = [{ url: "https://github.com/o/r/pull/1", repo: "r", text: "PR", kind: "pr" }]
-      verify(!s.hasList, "PR-ovi nisu kapljica (1.115.0)")
+      verify(!s.listHeld(), "PR-ovi nisu kapljica (1.115.0)")
       s.destroy()
     }
     function test_3_the_music_stays_when_it_plays_and_there_are_no_limits_under_it() {
@@ -656,7 +656,7 @@ Item {
       var s = service(), isl = island(s)
       s.at = "DP-1"
       s.limits = eightRings()
-      verify(!s.hasList)
+      verify(!s.listHeld())
       s.toggleList("DP-1", true); wait(200)
       compare(s.shown && s.shown.k, "all")
       s.toggleList("DP-1", true); wait(200)

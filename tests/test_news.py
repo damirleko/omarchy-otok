@@ -552,10 +552,10 @@ class Checks(unittest.TestCase):
         self.assertEqual([(r["url"], r["kind"], r["repo"]) for r in rows],
                          [(URL, "prfail", "horvind-admin"), (URL, "pr", "horvind-admin")])
 
-    def test_missing_gh_skips_fetch_prs(self):
+    def test_missing_gh_skips_the_reading(self):
         with mock.patch.object(n.shutil, "which", return_value=None), \
              mock.patch.object(n.subprocess, "run") as run_mock:
-            self.assertIsNone(n.fetch_prs())
+            self.assertIsNone(n.fetch_news_heads()[0])
             run_mock.assert_not_called()
 
     @unittest.skipUnless("isDraft" in n.QUERY, "otok bez oznake nacrta")
@@ -565,7 +565,7 @@ class Checks(unittest.TestCase):
         answer = json.dumps({"data": {"search": {"nodes": [node(1, True), node(2, False)]}}})
         with mock.patch.object(n.shutil, "which", return_value="/usr/bin/gh"), \
              mock.patch.object(n.subprocess, "run", return_value=mock.Mock(stdout=answer, returncode=0)):
-            prs = n.fetch_prs()
+            prs = n.fetch_news_heads()[0]
         self.assertEqual([(p["draft"], p["check"]) for p in prs], [(True, ""), (False, "")])
         self.assertEqual([(r["draft"], r["kind"], r["repo"]) for r in n.open_rows(prs)],
                          [(True, "pr", "horvind-admin"), (False, "pr", "horvind-admin")])
@@ -577,7 +577,7 @@ class Checks(unittest.TestCase):
         answer = json.dumps({"data": {"search": {"nodes": [node(7, NOW - 60), node(6, NOW - 3600)]}, "others": {"nodes": [theirs]}}})
         with mock.patch.object(n.shutil, "which", return_value="/usr/bin/gh"), \
              mock.patch.object(n.subprocess, "run", return_value=mock.Mock(stdout=answer, returncode=0)):
-            prs = n.fetch_prs()
+            prs = n.fetch_news_heads()[0]
         self.assertEqual([(r["url"][-1], r["author"]) for r in n.open_rows(prs)],
                          [("8", "karlocicko"), ("7", ""), ("6", "")])  # the last changed first, whoever's it is
         c = n.Checks(None)
@@ -668,7 +668,7 @@ class NewPr(unittest.TestCase):
         answer = json.dumps({"data": {"search": {"nodes": [node]}}})
         with mock.patch.object(n.shutil, "which", return_value="/usr/bin/gh"), \
              mock.patch.object(n.subprocess, "run", return_value=mock.Mock(stdout=answer, returncode=0)):
-            prs = n.fetch_prs()
+            prs = n.fetch_news_heads()[0]
         self.assertEqual(int(prs[0]["created"]), int(NOW - 120))
 
     def test_the_new_pr_is_not_in_the_list_of_checks(self):
@@ -778,7 +778,7 @@ class Conflict(unittest.TestCase):
         answer = json.dumps({"data": {"search": {"nodes": [node("CONFLICTING"), node("MERGEABLE"), node("UNKNOWN")]}}})
         with mock.patch.object(n.shutil, "which", return_value="/usr/bin/gh"), \
              mock.patch.object(n.subprocess, "run", return_value=mock.Mock(stdout=answer, returncode=0)):
-            prs = n.fetch_prs()
+            prs = n.fetch_news_heads()[0]
         self.assertEqual([p["conflict"] for p in prs], [True, False, None])
         self.assertEqual((prs[0]["comments"], prs[0]["done"], prs[0]["total"]), (2, 5, 7), "dvije nerije\u0161ene teme; 5 od 7 gotovo, obje vrste")
         row = n.open_rows(prs)[0]
@@ -790,7 +790,7 @@ class Conflict(unittest.TestCase):
         answer = json.dumps({"data": {"search": {"nodes": [node]}}})
         with mock.patch.object(n.shutil, "which", return_value="/usr/bin/gh"), \
              mock.patch.object(n.subprocess, "run", return_value=mock.Mock(stdout=answer, returncode=0)):
-            row = n.open_rows(n.fetch_prs())[0]
+            row = n.open_rows(n.fetch_news_heads()[0])[0]
         self.assertEqual((row["conflict"], row["comments"], row["done"], row["total"]), (False, 0, 0, 0))
 
 
@@ -927,13 +927,13 @@ class MainWatchTests(unittest.TestCase):
         self.w.update([self.pr(5)], 0)
         ev = self.w.update([], 0)
         self.assertEqual(ev, [])
-        (row,) = self.w.rows(0)
+        (row,) = self.w.rows()
         self.assertEqual((row["key"], row["number"], row["repo"], row["title"], row["url"], row["done"], row["total"]),
                          ("main:damir/otok", 5, "otok", "Naslov 5", self.url(5), 2, 2))
         self.assertEqual(self.run_to(10, 29), [], "ne prije drugog mirnog čitanja")
         ev = self.w.update([], 30)
         self.assertEqual([(e["k"], e["job"]["kind"], e["job"]["text"], e["job"]["number"]) for e in ev], [("pr", "mainok", "sve prolazi", 5)])
-        self.assertEqual(self.w.rows(30), [])
+        self.assertEqual(self.w.rows(), [])
         asks = len(self.asked)
         self.assertEqual(self.run_to(40, 600), [])
         self.assertEqual(len(self.asked), asks, "ništa se više ne pita")
@@ -966,7 +966,7 @@ class MainWatchTests(unittest.TestCase):
         self.answer[self.url(5)] = self.merged([("tests", "fail", "u"), ("deploy", "wait", "")])
         self.w.update([self.pr(5)], 0)
         self.assertEqual(self.run_to(0, 300), [])
-        (row,) = self.w.rows(300)
+        (row,) = self.w.rows()
         self.assertEqual((row["done"], row["total"]), (1, 2))
 
     def test_checks_that_appear_gradually_do_not_end_it_early(self):
@@ -975,7 +975,7 @@ class MainWatchTests(unittest.TestCase):
         self.answer[self.url(5)] = lambda u: seq.pop(0) if len(seq) > 1 else seq[0]
         self.w.update([self.pr(5)], 0)
         self.assertEqual(self.run_to(0, 59), [], "jedna provjera prošla, druge se još pojavljuju")
-        self.assertEqual([(r["done"], r["total"]) for r in self.w.rows(59)], [(1, 3)])
+        self.assertEqual([(r["done"], r["total"]) for r in self.w.rows()], [(1, 3)])
         self.assertEqual(self.run_to(60, 89), [])
         (e,) = self.run_to(90, 100)
         self.assertEqual(e["job"]["kind"], "mainok")
@@ -1021,7 +1021,7 @@ class MainWatchTests(unittest.TestCase):
         self.answer[self.url(5)] = self.merged([("a", "ok", ""), ("b", "cut", ""), ("c", "wait", "")])
         self.w.update([self.pr(5)], 0)
         self.w.update([], 0)
-        (row,) = self.w.rows(0)
+        (row,) = self.w.rows()
         self.assertEqual((row["done"], row["total"]), (2, 3))
 
     def test_check_runs_that_have_not_finished_wait(self):
@@ -1038,7 +1038,7 @@ class MainWatchTests(unittest.TestCase):
             self.answer[self.url(5)] = self.merged([("a", "fail", "")], base=base, default=default)
             self.w.update([self.pr(5)], 0)
             self.assertEqual(self.run_to(0, 200), [], base)
-            self.assertEqual(self.w.rows(200), [])
+            self.assertEqual(self.w.rows(), [])
             self.assertFalse(self.w.holding())
         self.setUp()
         self.answer[self.url(5)] = self.merged([("a", "ok", "")], base="main", default="")
@@ -1070,7 +1070,7 @@ class MainWatchTests(unittest.TestCase):
         self.answer[self.url(5)] = self.merged([])
         self.w.update([self.pr(5)], 0)
         self.assertEqual(self.run_to(0, n.NO_CHECKS - 1), [])
-        self.assertEqual(self.w.rows(10), [], "bez provjera nema kartice")
+        self.assertEqual(self.w.rows(), [], "bez provjera nema kartice")
         self.assertTrue(self.w.holding())
         self.assertEqual(self.run_to(n.NO_CHECKS, 1000), [])
         self.assertFalse(self.w.holding(), "tiho odustaje")
@@ -1091,7 +1091,7 @@ class MainWatchTests(unittest.TestCase):
         self.assertTrue(self.w.holding())
         self.assertEqual(self.run_to(n.MAIN_LIMIT, n.MAIN_LIMIT + 100, step=15), [])
         self.assertFalse(self.w.holding())
-        self.assertEqual(self.w.rows(n.MAIN_LIMIT + 100), [])
+        self.assertEqual(self.w.rows(), [])
         self.assertLess(len(self.asked), 35)
 
     def test_github_not_answering_is_neither_green_nor_red_and_it_tries_again(self):
@@ -1099,7 +1099,7 @@ class MainWatchTests(unittest.TestCase):
         self.answer[self.url(5)] = lambda u: answers.pop(0)
         self.w.update([self.pr(5)], 0)
         self.assertEqual(self.run_to(0, 59), [])
-        self.assertEqual(self.w.rows(59), [])
+        self.assertEqual(self.w.rows(), [])
         self.assertEqual([e["job"]["kind"] for e in self.run_to(60, 200)], ["mainok"])
 
     def test_the_answer_failing_after_a_result_does_not_forget_it(self):
@@ -1122,7 +1122,7 @@ class MainWatchTests(unittest.TestCase):
         self.answer[self.url(7)] = self.merged([("a", "ok", "")], oid="m7", at=150)
         self.w.update([self.pr(5), self.pr(6), self.pr(7)], 0)
         self.assertEqual(self.w.update([], 1), [])
-        rows = self.w.rows(1)
+        rows = self.w.rows()
         self.assertEqual([(r["key"], r["number"]) for r in rows], [("main:damir/otok", 6)])
         ev = self.run_to(30, 100)
         self.assertEqual([(e["job"]["kind"], e["job"]["number"]) for e in ev], [("mainok", 6)])
@@ -1132,7 +1132,7 @@ class MainWatchTests(unittest.TestCase):
         self.answer[self.url(6, "damir/drugi")] = self.merged([("a", "ok", "")], oid="m6")
         self.w.update([self.pr(5), self.pr(6, repo="damir/drugi")], 0)
         self.w.update([], 1)
-        self.assertEqual(sorted(r["key"] for r in self.w.rows(1)), ["main:damir/drugi", "main:damir/otok"])
+        self.assertEqual(sorted(r["key"] for r in self.w.rows()), ["main:damir/drugi", "main:damir/otok"])
 
     def test_closed_without_merging_and_still_open_are_not_followed(self):
         for state in ("CLOSED", "OPEN"):
@@ -1140,7 +1140,7 @@ class MainWatchTests(unittest.TestCase):
             self.answer[self.url(5)] = self.merged([("a", "fail", "")], state=state)
             self.w.update([self.pr(5)], 0)
             self.assertEqual(self.run_to(0, 200), [], state)
-            self.assertEqual(self.w.rows(200), [])
+            self.assertEqual(self.w.rows(), [])
             self.assertFalse(self.w.holding())
             self.assertEqual(self.asked, [self.url(5)], "pita se samo jednom")
 
@@ -1149,7 +1149,7 @@ class MainWatchTests(unittest.TestCase):
         self.w.update([self.pr(5)], 0)
         self.w.update([], 1)
         self.w.update([self.pr(5)], 2)  # back in the list
-        self.assertEqual(self.w.rows(2), [])
+        self.assertEqual(self.w.rows(), [])
         self.assertEqual(self.run_to(3, 200, prs=[self.pr(5)]), [])
 
     def test_a_pull_request_that_was_never_asked_about_is_not_asked_again_and_again(self):
@@ -1161,7 +1161,7 @@ class MainWatchTests(unittest.TestCase):
     def test_nothing_is_asked_while_nothing_is_followed(self):
         self.assertEqual(self.run_to(0, 1000, prs=[self.pr(5)]), [])
         self.assertEqual(self.asked, [])
-        self.assertEqual(self.w.rows(0), [])
+        self.assertEqual(self.w.rows(), [])
 
     def test_questions_come_every_thirty_seconds(self):
         self.answer[self.url(5)] = self.merged([("a", "wait", "")])
@@ -1185,7 +1185,7 @@ class MainWatchTests(unittest.TestCase):
         w3.update([self.pr(5)], 100)
         w3.update([], 101)
         self.assertEqual(w3.update([], 140) + w3.update([], 200), [])
-        self.assertEqual(w3.rows(200), [])
+        self.assertEqual(w3.rows(), [])
 
     def test_a_later_merge_commit_is_told_again(self):
         self.answer[self.url(5)] = self.merged([("a", "ok", "")], oid="m1")
@@ -1571,7 +1571,6 @@ class LinearQuery(unittest.TestCase):
             prs, karlo, heads = n.fetch_news_heads()
             self.assertEqual([p["url"] for p in prs], [URL], "a merged one is no row")
             self.assertEqual(heads, {"open": [("damir/h-1-x", URL)], "merged": [("damir/h-2-y", URL.replace("/7", "/8"))]})
-            self.assertEqual(len(n.fetch_news()), 2, "fetch_news is what it was")
 
 
 class KarloParse(unittest.TestCase):
@@ -1617,13 +1616,13 @@ class KarloParse(unittest.TestCase):
         both["data"]["search"] = {"nodes": [node]}
         with mock.patch.object(n.shutil, "which", return_value="/usr/bin/gh"), \
              mock.patch.object(n.subprocess, "run", return_value=mock.Mock(stdout=json.dumps(both), returncode=0)) as run:
-            prs, karlo = n.fetch_news()
+            prs, karlo = n.fetch_news_heads()[:2]
         run.assert_called_once()
         self.assertEqual(([p["number"] for p in prs], [p["number"] for p in karlo["prs"]]), ([3], [5, 6]))
         only = json.dumps({"data": {"search": {"nodes": [node]}}})  # as the old answers look: no Karlo part
         with mock.patch.object(n.shutil, "which", return_value="/usr/bin/gh"), \
              mock.patch.object(n.subprocess, "run", return_value=mock.Mock(stdout=only, returncode=0)):
-            prs, karlo = n.fetch_news()
+            prs, karlo = n.fetch_news_heads()[:2]
         self.assertEqual(([p["number"] for p in prs], karlo), ([3], None))
 
     def test_an_error_only_in_karlos_part_leaves_the_list_of_damir_alone(self):
@@ -1634,7 +1633,7 @@ class KarloParse(unittest.TestCase):
         def asked(errors, code=1):  # gh api graphql ends with a code that is not 0 whenever there are errors, and the answer is on stdout
             run = mock.Mock(stdout=json.dumps({"data": ok, "errors": errors}), returncode=code)
             with mock.patch.object(n.shutil, "which", return_value="/usr/bin/gh"), mock.patch.object(n.subprocess, "run", return_value=run):
-                return n.fetch_news()
+                return n.fetch_news_heads()[:2]
         prs, karlo = asked([{"type": "NOT_FOUND", "path": ["user"], "message": "Could not resolve to a User"}])
         self.assertEqual(([p["number"] for p in prs], karlo), ([3], None))
         prs, karlo = asked([{"path": ["karlo", "nodes", 0, "commits"]}, {"path": ["mine"]}])
@@ -1647,9 +1646,9 @@ class KarloParse(unittest.TestCase):
         for run in (mock.Mock(stdout="", returncode=1), mock.Mock(stdout="{", returncode=0), mock.Mock(stdout="[]", returncode=0),
                     mock.Mock(stdout=json.dumps({"errors": [{"message": "x"}], "data": {}}), returncode=0)):
             with mock.patch.object(n.shutil, "which", return_value="/usr/bin/gh"), mock.patch.object(n.subprocess, "run", return_value=run):
-                self.assertEqual(n.fetch_news(), (None, None))
+                self.assertEqual(n.fetch_news_heads()[:2], (None, None))
         with mock.patch.object(n.shutil, "which", return_value=None), mock.patch.object(n.subprocess, "run") as run_mock:
-            self.assertEqual(n.fetch_news(), (None, None))
+            self.assertEqual(n.fetch_news_heads()[:2], (None, None))
             run_mock.assert_not_called()
 
 

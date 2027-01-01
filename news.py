@@ -25,7 +25,7 @@ kept 30 s) and, in each task, "stateId" and "teamId".
 Otok 1.83.0: `linear detail H-101` (Damir opened the task in the overview) asks its description, how many comments it has and the pictures of the description
 (fetched into ~/.cache/otok/linear/, only from uploads.linear.app); "linear" carries them in "details" ({identifier: {desc, comments, more, pics, picsAll, updated, why, busy}}).
 """
-import fcntl, json, os, re, select, shutil, subprocess, sys, tempfile, threading, time, unicodedata
+import fcntl, hashlib, json, os, re, select, shutil, subprocess, sys, tempfile, threading, time, unicodedata
 import urllib.error, urllib.request
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime
@@ -487,9 +487,13 @@ class Forecast:
                     title="%s: %s" % (l["name"].replace(" 5 sati", " 5 h"), state_text))
 
 
-def repo_of(url):
+def repo_slug(url):
     parts = str(url or "").split("/")
-    return parts[4] if len(parts) > 4 else ""
+    return "%s/%s" % (parts[3], parts[4]) if len(parts) > 4 else ""
+
+
+def repo_of(url):
+    return repo_slug(url).partition("/")[2]
 
 
 def check_counts(rollup):
@@ -499,6 +503,13 @@ def check_counts(rollup):
     count = lambda x: x.get("count") if isinstance(x.get("count"), int) else 0
     total = sum(count(x) for x in by) or (c.get("totalCount") if isinstance(c.get("totalCount"), int) else 0)
     return max(0, total - sum(count(x) for x in by if x.get("state") in RUNNING)) if by else 0, total
+
+
+def pr_checks(node, commit):
+    """What both readings say of a pull request's checks and conflict. check is "" right after a push; conflict None: GitHub does not know yet."""
+    rollup = commit.get("statusCheckRollup") or {}
+    done, total = check_counts(rollup)
+    return {"check": KINDS.get(rollup.get("state"), ""), "done": done, "total": total, "conflict": {"CONFLICTING": True, "MERGEABLE": False}.get(node.get("mergeable"))}
 
 
 def fetch_state(url):
@@ -543,14 +554,10 @@ def parse_prs(d):
         out = []
         for n, own in [(n, True) for n in mine] + [(n, False) for n in others]:
             commit = n["commits"]["nodes"][0]["commit"] if n.get("commits", {}).get("nodes") else {}
-            rollup = commit.get("statusCheckRollup") or {}
-            kind = KINDS.get(rollup.get("state"), "")  # "" right after a push
-            done, total = check_counts(rollup)
             threads = [t for t in ((n.get("reviewThreads") or {}).get("nodes") or []) if isinstance(t, dict)]
             if re.fullmatch(URL, str(n.get("url"))):
                 out.append({"url": n["url"], "number": int(n["number"]), "text": clip(n.get("title")), "oid": str(commit.get("oid")),
-                            "check": kind, "draft": n.get("isDraft") is True, "done": done, "total": total,
-                            "conflict": {"CONFLICTING": True, "MERGEABLE": False}.get(n.get("mergeable")),  # None: GitHub does not know yet
+                            **pr_checks(n, commit), "draft": n.get("isDraft") is True,
                             "comments": sum(1 for t in threads if t.get("isResolved") is False), "updated": epoch(n.get("updatedAt")), "created": epoch(n.get("createdAt")),
                             "author": "" if own else clip((n.get("author") or {}).get("login") or "?", 40)})
         return sorted(out, key=lambda p: -p["updated"])
@@ -558,20 +565,11 @@ def parse_prs(d):
         return None
 
 
-def fetch_prs():
-    """parse_prs of the open pull requests of Damir (and Karlo's in the shared repository), or None when GitHub did not answer."""
-    return parse_prs(graphql(QUERY))
-
-
 def fetch_news_heads():
     """(the open pull requests, what Karlo did, the branches of Damir's pull requests) from ONE question to GitHub: (None, None, None) when it did not
     answer; the second is None when that part of the answer is not whole. The list of the pull requests is never held back by Karlo's part."""
     d = graphql(COMBINED, KARLO_ALIASES)
     return parse_prs(d), parse_karlo(d), parse_heads(d)
-
-
-def fetch_news():
-    return fetch_news_heads()[:2]
 
 
 # Otok 1.80.0: Damir's Linear tasks (read only until 1.82.0: then the state and the priority can be written, never anything else). Asked every LINEAR_EVERY s and when the overview opens, but never
@@ -1227,11 +1225,38 @@ def desc_pictures(v):
     return out
 
 
+def sniff(b):
+    """The ending that the first bytes of a picture say, or ""."""
+    if b.startswith(b"\x89PNG\r\n\x1a\n"):
+        return "png"
+    if b.startswith(b"\xff\xd8\xff"):
+        return "jpg"
+    if b.startswith(b"GIF8"):
+        return "gif"
+    return "webp" if b[:4] == b"RIFF" and b[8:12] == b"WEBP" else ""
+
+
+def write_picture(path, body, prefix="tmp"):
+    """A picture of the cache, written whole or not at all."""
+    folder = os.path.dirname(path)
+    os.makedirs(folder, mode=0o700, exist_ok=True)
+    fd, tmp = tempfile.mkstemp(prefix=prefix, dir=folder)
+    try:
+        with os.fdopen(fd, "wb") as f:
+            f.write(body)
+        os.replace(tmp, path)
+    except Exception:
+        try:
+            os.unlink(tmp)
+        except OSError:
+            pass
+        raise
+
+
 def picture_kind(raw, ctype):
     """The ending of a picture when what came is one that the island shows (the type Linear says and the first bytes agree), else ""."""
     ext = LINEAR_PIC_TYPES.get(str(ctype or "").split(";")[0].strip().lower(), "")
-    heads = {"png": raw[:8] == b"\x89PNG\r\n\x1a\n", "jpg": raw[:3] == b"\xff\xd8\xff", "gif": raw[:4] == b"GIF8", "webp": raw[:4] == b"RIFF" and raw[8:12] == b"WEBP"}
-    return ext if heads.get(ext) else ""
+    return ext if sniff(raw) == ext else ""
 
 
 def fetch_linear_picture(url):
@@ -1240,7 +1265,7 @@ def fetch_linear_picture(url):
     if not str(url).startswith(LINEAR_UPLOADS) or ".." in url:
         return None
     folder = os.path.join(CACHE, "linear")
-    name = __import__("hashlib").sha256(url.encode()).hexdigest()[:32]
+    name = hashlib.sha256(url.encode()).hexdigest()[:32]
     for ext in LINEAR_PIC_TYPES.values():
         if os.path.exists(os.path.join(folder, name + "." + ext)):
             return os.path.join(folder, name + "." + ext)
@@ -1255,12 +1280,8 @@ def fetch_linear_picture(url):
     ext = picture_kind(raw, ctype) if 0 < len(raw) <= LINEAR_PIC_BYTES else ""
     if not ext:
         return None
-    os.makedirs(folder, mode=0o700, exist_ok=True)
     path = os.path.join(folder, name + "." + ext)
-    fd, tmp = tempfile.mkstemp(dir=folder)
-    with os.fdopen(fd, "wb") as f:
-        f.write(raw)
-    os.replace(tmp, path)
+    write_picture(path, raw)
     return path
 
 
@@ -1519,7 +1540,7 @@ class LinearWatch:
         self.mine = {k: v for k, v in self.mine.items() if v > mono}
         self.mine[ident] = mono + LINEAR_OWN
 
-    def poll(self, mono, now):
+    def poll(self, mono):
         """Takes the answers that came, asks what is to be asked. Returns the events that were found: [{"k": "linear", "job": ...}], the oldest first."""
         out = []
         for ident, (fut, updated) in list(self.asking.items()):
@@ -1665,8 +1686,6 @@ def parse_karlo(d):
             if not isinstance(n, dict) or not re.fullmatch(URL, str(n.get("url"))) or repo_slug(n["url"]) != KARLO_REPO:
                 continue
             commit = ((n.get("commits") or {}).get("nodes") or [{}])[0].get("commit") or {}
-            rollup = commit.get("statusCheckRollup") or {}
-            done, total = check_counts(rollup)
             reviews = [{"id": str(r.get("id")), "state": str(r.get("state")), "by": login(r.get("author")), "at": epoch(r.get("submittedAt"))}
                        for r in ((n.get("latestOpinionatedReviews") or {}).get("nodes") or []) if isinstance(r, dict) and r.get("id")]
             closed = [{"id": str(c.get("id")), "by": login(c.get("actor")), "at": epoch(c.get("createdAt"))}
@@ -1675,8 +1694,7 @@ def parse_karlo(d):
             out.append({"url": n["url"], "number": int(n["number"]), "text": clip(n.get("title")), "mine": mine, "state": str(n.get("state")), "draft": n.get("isDraft") is True,
                         "created": epoch(n.get("createdAt")), "updated": epoch(n.get("updatedAt")), "merged": epoch(n.get("mergedAt")), "merged_by": login(n.get("mergedBy")),
                         "adds": count(n.get("additions")), "dels": count(n.get("deletions")), "files": count(n.get("changedFiles")),
-                        "check": KINDS.get(rollup.get("state"), ""), "done": done, "total": total,
-                        "conflict": {"CONFLICTING": True, "MERGEABLE": False}.get(n.get("mergeable")), "ready": ready, "reviews": reviews, "closed": closed})
+                        **pr_checks(n, commit), "ready": ready, "reviews": reviews, "closed": closed})
         except (KeyError, TypeError, ValueError, IndexError):
             continue
     return {"prs": out, "avatar_url": avatar if isinstance(avatar, str) else ""}
@@ -1698,10 +1716,6 @@ class AvatarRedirect(urllib.request.HTTPRedirectHandler):
 
 def avatar_opener():
     return urllib.request.build_opener(AvatarRedirect)
-
-
-def is_picture(b):
-    return b.startswith((b"\x89PNG\r\n\x1a\n", b"\xff\xd8\xff", b"GIF8")) or (b[:4] == b"RIFF" and b[8:12] == b"WEBP")
 
 
 def avatar_path():
@@ -1730,7 +1744,6 @@ def fetch_avatar(url):
         age = None
     if age is not None and age < AVATAR_TTL:
         return path
-    tmp = ""
     try:
         if not avatar_url_ok(url):
             raise ValueError("adresa slike")
@@ -1738,20 +1751,11 @@ def fetch_avatar(url):
             if not avatar_url_ok(getattr(r, "url", "")):
                 raise ValueError("odredište slike")
             body = r.read(AVATAR_MAX + 1)
-        if not 0 < len(body) <= AVATAR_MAX or not is_picture(body):
+        if not 0 < len(body) <= AVATAR_MAX or not sniff(body):
             raise ValueError("slika")
-        os.makedirs(CACHE, mode=0o700, exist_ok=True)
-        fd, tmp = tempfile.mkstemp(prefix=".avatar-", dir=CACHE)
-        with os.fdopen(fd, "wb") as f:
-            f.write(body)
-        os.replace(tmp, path)
+        write_picture(path, body, ".avatar-")
         return path
     except Exception:
-        if tmp:
-            try:
-                os.unlink(tmp)
-            except OSError:
-                pass
         return path if age is not None else ""
 
 
@@ -1827,6 +1831,12 @@ def trail_trim(rows):
     return out
 
 
+def trail_avatar(v):
+    """The picture of a trail row: only one of Karlo's from the cache, else ""."""
+    v = str(v or "")
+    return v if v.startswith(CACHE + "/avatar-") and re.fullmatch(r"[A-Za-z0-9._/-]+", v) and ".." not in v else ""
+
+
 class Trail:
     """Otok 1.79.0: the news that the card showed and nobody looked at. One row per pull request, its last state, newest first, the last TRAIL_MAX;
     never cleared by time. Kept in its own file, one change at a time under a lock (a command and a reading, or two islands for a moment, may write at once)."""
@@ -1877,13 +1887,10 @@ class Trail:
         if not owner:
             return None
         count = lambda x: x if isinstance(x, int) and not isinstance(x, bool) and x >= 0 else 0
-        avatar = str(job.get("avatar") or "")
-        if not (avatar.startswith(CACHE + "/avatar-") and re.fullmatch(r"[A-Za-z0-9._/-]+", avatar) and ".." not in avatar):
-            avatar = ""
         made = job.get("made")
         return {"id": "%s/%s#%d" % (owner, repo, number), "kind": job["kind"], "number": number, "repo": repo, "url": m.group(0) if m else github_url(url),
                 "title": clip(job.get("title"), 120), "text": clip(job.get("text")), "adds": count(job.get("adds")), "dels": count(job.get("dels")),
-                "files": count(job.get("files")), "author": clip(job.get("author"), 40), "avatar": avatar,
+                "files": count(job.get("files")), "author": clip(job.get("author"), 40), "avatar": trail_avatar(job.get("avatar")),
                 "made": int(made) if isinstance(made, (int, float)) and not isinstance(made, bool) and made > 0 else 0,
                 "check": job.get("check") if job.get("check") in ("ok", "fail", "wait") else "", "done": count(job.get("done")), "total": count(job.get("total")),
                 "conflict": job.get("conflict") if isinstance(job.get("conflict"), bool) else None, "critical": job.get("critical") is True,
@@ -1896,15 +1903,12 @@ class Trail:
         ident = str(job.get("ident") or "")
         if not re.fullmatch(LINEAR_ID, ident):
             return None
-        avatar = str(job.get("avatar") or "")
-        if not (avatar.startswith(CACHE + "/avatar-") and re.fullmatch(r"[A-Za-z0-9._/-]+", avatar) and ".." not in avatar):
-            avatar = ""
         made, prio = job.get("made"), job.get("priority")
         return {"id": "linear:" + ident, "kind": job["kind"], "ident": ident, "number": int(ident.rsplit("-", 1)[1]), "team": clip(job.get("team") or ident.rsplit("-", 1)[0], 10),
                 "url": linear_url(job.get("url"), ident), "title": plain_text(job.get("title"), 160), "text": plain_text(job.get("text"), 140),
                 "priority": prio if isinstance(prio, int) and not isinstance(prio, bool) and 0 <= prio <= 4 else 0, "state": clip(job.get("state"), 20).lower(),
                 "stateName": plain_text(job.get("stateName"), 40), "author": plain_text(job.get("author"), 40), "initials": initials(job.get("initials")) if job.get("initials") else "",
-                "avatar": avatar, "made": int(made) if isinstance(made, (int, float)) and not isinstance(made, bool) and made > 0 else 0, "at": int(time.time() * 1000)}
+                "avatar": trail_avatar(job.get("avatar")), "made": int(made) if isinstance(made, (int, float)) and not isinstance(made, bool) and made > 0 else 0, "at": int(time.time() * 1000)}
 
     @staticmethod
     def when(row):
@@ -2073,7 +2077,7 @@ class MainWatch:
                 "title": "#%d u mainu" % e["number"], "text": "pala: " + bad["name"] if bad else "sve prolazi", "critical": bool(bad), "number": e["number"],
                 "repo": repo_of(e["url"]), "since": int(e["since"] * 1000), "made": int(e["merged"] * 1000)}
 
-    def rows(self, now):
+    def rows(self):
         """The followed ones whose checks are known, for the overview: at most one per repository."""
         return [{"key": "main:" + repo_slug(e["url"]), "number": e["number"], "repo": repo_of(e["url"]), "title": e["title"], "url": e["url"],
                  "done": sum(1 for c in e["checks"] if c["state"] != "wait"), "total": len(e["checks"]), "since": int(e["since"] * 1000)}
@@ -2084,11 +2088,6 @@ class MainWatch:
 
     def state(self):
         return {"told": self.told[-50:], "items": [{k: e[k] for k in ("url", "number", "title", "since", "merged", "oid", "ok", "seen")} for e in self.items.values()]}
-
-
-def repo_slug(url):
-    parts = str(url or "").split("/")
-    return "%s/%s" % (parts[3], parts[4]) if len(parts) > 4 else ""
 
 
 def job_slug(job):
@@ -2290,49 +2289,37 @@ def sooner(next_at, last, now):
     return min(next_at, max(now, last + FRESH))
 
 
+def read_json(path):
+    """The object in a JSON file; {} when the file is missing or broken, or holds something else."""
+    try:
+        with open(path) as f:
+            d = json.load(f)
+        return d if isinstance(d, dict) else {}
+    except Exception:
+        return {}
+
+
+def load_state(part):
+    """One part of the saved state, or None when it is not there."""
+    v = read_json(STATE).get(part)
+    return v if isinstance(v, dict) else None
+
+
 def load():
     try:
-        with open(STATE) as f:
-            d = json.load(f)
+        d = read_json(STATE)
         return dict(d["limits"]), d["prs"] if isinstance(d["prs"], dict) else None
     except Exception:
         return {}, None
 
 
-def load_main():
-    try:
-        with open(STATE) as f:
-            d = json.load(f)["main"]
-        return d if isinstance(d, dict) else {}
-    except Exception:
-        return {}
-
-
-def load_karlo():
-    try:
-        with open(STATE) as f:
-            d = json.load(f)["karlo"]
-        return d if isinstance(d, dict) else None
-    except Exception:
-        return None
-
-
 def load_forecast():
-    try:
-        with open(STATE) as f:
-            d = json.load(f)["forecast"]
-        return d if isinstance(d, dict) else {}
-    except Exception:
-        return {}
+    return load_state("forecast") or {}
 
 
 def load_mode():
-    try:
-        with open(PREFS) as f:
-            m = json.load(f).get("limitsMode")
-        return m if m in ("left", "used") else "left"
-    except Exception:
-        return "left"
+    m = read_json(PREFS).get("limitsMode")
+    return m if m in ("left", "used") else "left"
 
 
 def write_json(path, data):
@@ -2347,33 +2334,9 @@ def write_json(path, data):
 
 def save_mode(mode):
     # 1.82.1: the shell keeps more in prefs.json (Ne ometaj, the views, Linear's list); only limitsMode is ours to change.
-    try:
-        with open(PREFS) as f:
-            d = json.load(f)
-    except Exception:
-        d = {}
-    if not isinstance(d, dict):
-        d = {}
+    d = read_json(PREFS)
     d["limitsMode"] = mode
     write_json(PREFS, d)
-
-
-def load_linear():
-    try:
-        with open(STATE) as f:
-            d = json.load(f)["linear"]
-        return d if isinstance(d, dict) else None
-    except Exception:
-        return None
-
-
-def load_linwatch():
-    try:
-        with open(STATE) as f:
-            d = json.load(f)["linwatch"]
-        return d if isinstance(d, dict) else None
-    except Exception:
-        return None
 
 
 def save(limits, prs, forecast=None, main=None, karlo=None, linear=None, linwatch=None):
@@ -2412,23 +2375,23 @@ def main():
     has_gh = shutil.which("gh") is not None
     checks, files, stamps = Checks(prs_told), {}, {}
     rows, opened, shown, saved, buf = [], [], None, None, b""
-    pool, asked, asked_at, next_at, offline = ThreadPoolExecutor(max_workers=1), None, 0, 0, 0  # asked: the future of fetch_news
+    pool, asked, asked_at, next_at, offline = ThreadPoolExecutor(max_workers=1), None, 0, 0, 0  # asked: the future of fetch_news_heads
     chase, fresh = (), None  # fresh: the reading of the pull requests that the checks on main have not seen yet
     pool_state = ThreadPoolExecutor(max_workers=2)  # the question about a pull request that left the list; not behind the list
     gone, listed_rows = Gone(lambda u: pool_state.submit(fetch_state, u)), []
     settle = Settle(lambda u: pool_state.submit(fetch_state, u))  # a conflict row whose pull request is on no list that was read
     pool_main = ThreadPoolExecutor(max_workers=2)  # the checks on main after a merge (1.78.0): its own, never behind the list
-    watch = MainWatch(lambda u: pool_main.submit(fetch_merge, u), load_main())
+    watch = MainWatch(lambda u: pool_main.submit(fetch_merge, u), load_state("main"))
     pool_lin = ThreadPoolExecutor(max_workers=1)  # Linear's tasks (1.80.0, straight from Linear since 1.81.0): its own thread, behind nothing
-    linear = Linear(lambda: pool_lin.submit(fetch_linear), load_linear(), lambda: pool_lin.submit(fetch_linear_states))
+    linear = Linear(lambda: pool_lin.submit(fetch_linear), load_state("linear"), lambda: pool_lin.submit(fetch_linear_states))
     pool_det = ThreadPoolExecutor(max_workers=LINEAR_DETAILS)  # the details of the tasks (comments, activity): a thread of their own, never behind the list
-    linwatch, lin_reads = LinearWatch(lambda i: pool_det.submit(fetch_linear_issue, i, linwatch.since), load_linwatch()), 0
+    linwatch, lin_reads = LinearWatch(lambda i: pool_det.submit(fetch_linear_issue, i, linwatch.since), load_state("linwatch")), 0
     pool_wr = ThreadPoolExecutor(max_workers=4)  # the writes to Linear (1.82.0): a thread of their own, never behind a reading
     writes = LinearWrites(lambda c, st: pool_wr.submit(linear_set, c, st), linear, lambda i, m: linwatch.own(i, m))
     pool_dv = ThreadPoolExecutor(max_workers=2)  # the details Damir opened (1.83.0): their own, never behind the list or the watch
     details = LinearDetails(lambda i: pool_dv.submit(fetch_linear_detail, i))
     pool_pic = ThreadPoolExecutor(max_workers=1)  # Karlo's picture (1.79.0): not behind the list either
-    karlo, trail, trail_rows, open_now, open_now_read, karlo_ended = KarloWatch(load_karlo()), Trail(), [], [], False, set()  # karlo_ended: Damir's pull requests there that GitHub says are merged or closed
+    karlo, trail, trail_rows, open_now, open_now_read, karlo_ended = KarloWatch(load_state("karlo")), Trail(), [], [], False, set()  # karlo_ended: Damir's pull requests there that GitHub says are merged or closed
     pic_ask, pic_at, pic_url = None, 0, ""  # the picture being fetched, when it was last asked (monotonic), the address of the picture
     asleep, again = False, False  # the screen is locked: systemd is not asked; a pull request was made while GitHub was asked
     gh_since, renew, renew_at = 0, None, 0  # when GitHub began not to answer (s); what the renewal said, and when it was asked (monotonic)
@@ -2534,7 +2497,7 @@ def main():
         if linear.reads != lin_reads:
             lin_reads = linear.reads
             linwatch.reading(linear.issues, now)
-        for e in linwatch.poll(time.monotonic(), now):
+        for e in linwatch.poll(time.monotonic()):
             trail.add(e["job"])  # written to the trail here, as it is found: whatever the island does with the card, it is not lost
             events.append(e)
         known = karlo_ended | set(gone.ended)
@@ -2550,7 +2513,7 @@ def main():
             renew, renew_at = renew_blind(now), time.monotonic()
         health = {k: v for k, v in (("prs", {"since": int(gh_since * 1000), "after": GH_BLIND} if gh_since else None),
                                     ("limits", limits_blind(files, now)), ("renew", renew)) if v}
-        main_rows = watch.rows(now)
+        main_rows = watch.rows()
         linear_view = dict(linear.view(), ops=writes.view(), details=details.view())
         view = json.dumps([limits, rows, opened, health, main_rows, trail_rows, linear_view])
         if events or view != shown:

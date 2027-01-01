@@ -1,7 +1,6 @@
 import QtQuick
 import Quickshell.Widgets
 import qs.Commons
-import qs.Commons as Commons
 import "theme"
 import "LinearInk.js" as LI
 

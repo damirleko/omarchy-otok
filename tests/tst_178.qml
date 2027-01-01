@@ -572,7 +572,7 @@ Item {
       compare(x.s.active.length, 0)
       verify(x.s.face.idle, "pilula je mirna")
       compare(x.s.lines.k, "idle")
-      verify(!x.s.hasList, "mala kartica ne postoji zbog njih")
+      verify(!x.s.listHeld(), "mala kartica ne postoji zbog njih")
       close(x)
     }
     function test_7_the_same_session_never_gives_two_cards() {
@@ -755,7 +755,7 @@ Item {
       compare(s.mains.map(function(m) { return m.key }), ["main:damir/otok", "main:damir/other"])
       verify(s.face.idle, "pilula je mirna")
       compare(s.lines.k, "idle")
-      verify(!s.hasList && !s.shown, "ispod sata ništa ne iskače")
+      verify(!s.listHeld() && !s.shown, "ispod sata ništa ne iskače")
       s.takeNews({ main: "nije popis", prs: [] })
       compare(s.mains.length, 0)
       s.takeNews({ prs: [] })

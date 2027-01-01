@@ -95,14 +95,9 @@ Item {
           objectName: "trailRow"
           readonly property string rowId: modelData.id
           width: col.width; height: card.rowHeight
-          Rectangle {
+          HoverGround {
             anchors { fill: parent; topMargin: Style.space(1); bottomMargin: Style.space(1) }
-            radius: Theme.radius(Style.space(12))
-            color: Theme.fill(Theme.fg(0.07))
-            border.width: Theme.edgeWidth(0, false)
-            border.color: Theme.edge("transparent", true, false)
-            opacity: open.containsMouse || gone.containsMouse ? 1 : 0
-            Behavior on opacity { NumberAnimation { duration: Style.duration(160); easing.type: Easing.OutCubic } }
+            on: open.containsMouse || gone.containsMouse
           }
           MouseArea { id: open; objectName: "trailOpen"; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: card.otok.trailOpen(line.modelData) }
           KindDot { id: dot; objectName: "trailKind"; x: Style.space(4); anchors.verticalCenter: parent.verticalCenter; otok: card.otok; kind: line.modelData.kind }

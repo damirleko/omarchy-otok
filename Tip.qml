@@ -1,6 +1,5 @@
 import QtQuick
 import qs.Commons
-import qs.Commons as Commons
 import "theme"
 
 // The words of a sign, said while the mouse is on it (Damir, 12.12.2026.: less text, more signs). It lies over

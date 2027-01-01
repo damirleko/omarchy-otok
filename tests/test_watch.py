@@ -968,7 +968,7 @@ class AmpThreads(unittest.TestCase):
             got = self.read(ex, info.get(TID))
             if got:
                 info[TID] = got
-            active, needs, idle = w.read_amp([{"id": TID, "title": "Nit"}], info, NOW)
+            active, needs, idle = w.read_amp([{"id": TID, "title": "Nit"}], info)
             changed, events = tracker.update(active, needs, {}, NOW, idle)
             out.append([(e["k"], e["job"].get("kind")) for e in events])
         return out
@@ -1084,7 +1084,7 @@ class AmpPace(unittest.TestCase):
     def test_exec_is_on_the_working_job_and_on_its_question(self):
         ex = export("tool_use", msgs=[{"role": "assistant", "content": [tool("ask_user_choice", "TU-1", question="Koju granu?", options=["A", "B"])]}], executor="sandbox")
         got = w.amp_thread(ex, NOW)
-        active, needs, _ = w.read_amp([{"id": TID, "title": "Nit"}], {TID: got}, NOW)
+        active, needs, _ = w.read_amp([{"id": TID, "title": "Nit"}], {TID: got})
         self.assertEqual([j["exec"] for j in active.values()], ["orb"])
         self.assertEqual([j["exec"] for j in needs.values()], ["orb"])
 
@@ -1674,7 +1674,7 @@ class Branches185(unittest.TestCase):
         with mock.patch.object(w, "git_branch", side_effect=AssertionError("git_branch must not be called for orb")):
             got = w.amp_thread(ex, NOW)
         self.assertEqual((got["exec"], got["branch"], got["cwd"]), ("orb", "damir/h-103-orb", "/tmp/nepostoji"))
-        active, _, _ = w.read_amp([{"id": TID, "title": "Orb nit"}], {TID: got}, NOW)
+        active, _, _ = w.read_amp([{"id": TID, "title": "Orb nit"}], {TID: got})
         self.assertEqual(active["amp:" + TID]["branch"], "damir/h-103-orb")
 
     def test_amp_runner_reads_live_git_branch_and_handles_missing_timeout_and_detached(self):
