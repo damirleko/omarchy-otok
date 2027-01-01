@@ -1,4 +1,5 @@
 import QtQuick
+import QtQuick.Window
 import QtQuick.Shapes
 import Quickshell
 import qs.Commons
@@ -495,7 +496,11 @@ Item {
     return min
   }
   readonly property int otherShown: otherMinRest >= 0 ? (view.otok.limitsUsed ? 100 - otherMinRest : otherMinRest) : -1
-  implicitHeight: bandH + Math.max(people.implicitHeight, facts.implicitHeight) + foot.height
+  // With the settings open the overview is at least as high as they are (1.125.0), but never past the bottom of the screen:
+  // the room is what Island.qml leaves a card under the bar.
+  property real roomHeight: (Window.window ? Window.height : Screen.height) - Style.bar.sizeHorizontal - Style.space(30)
+  readonly property real settingsHeight: settingsOn && settingsPage.item ? Math.min(settingsPage.item.wanted + foot.height, roomHeight) : 0
+  implicitHeight: Math.max(bandH + Math.max(people.implicitHeight, facts.implicitHeight) + foot.height, settingsHeight)
 
   function accountTip(g) {
     var parts = []
@@ -1566,6 +1571,7 @@ Item {
   Binding { target: facts; property: "enabled"; value: false; when: view.settingsOn }
   Binding { target: midRule; property: "opacity"; value: 0; when: view.settingsOn }
   Loader {
+    id: settingsPage
     active: view.settingsOn
     width: view.width
     height: view.height - foot.height

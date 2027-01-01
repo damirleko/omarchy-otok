@@ -249,7 +249,7 @@ Item {
       return v
     }
     function click(item) { verify(!!item, "nema gumba"); mouseClick(item, item.width / 2, item.height / 2); wait(30) }
-    function test_11_the_gear_opens_the_settings_in_the_same_size() {
+    function test_11_the_gear_opens_the_settings_and_closing_gives_the_size_back() {
       var s = root.service(), v = open(s)
       var gear = root.find(v, "gear"), moon = root.find(v, "hush")
       verify(gear.mapToItem(v, 0, 0).x < moon.mapToItem(v, 0, 0).x, "left of the moon")
@@ -258,7 +258,7 @@ Item {
       verify(s.settingsOpen)
       var page = root.find(v, "settings")
       verify(page && page.visible)
-      compare(v.implicitHeight, h, "the overview keeps its size")
+      verify(v.implicitHeight >= h, "never lower with the settings (1.125.0)")
       compare(root.find(v, "peopleColumn").opacity, 0)
       verify(!root.find(v, "peopleColumn").enabled)
       verify(root.find(v, "sectionLook") !== null, "the section Look")
@@ -267,8 +267,9 @@ Item {
       verify(root.find(v, "theme-omarchy") !== null)
       verify(root.find(v, "theme-mono") === null, "only the themes there are")
       verify(root.find(v, "theme-otok").current)
-      click(gear)
+      click(root.find(v, "gear"))
       verify(!s.settingsOpen)
+      compare(v.implicitHeight, h, "the size it had")
       compare(root.find(v, "peopleColumn").opacity, 1)
       verify(root.find(v, "peopleColumn").enabled)
       v.destroy(); s.destroy()

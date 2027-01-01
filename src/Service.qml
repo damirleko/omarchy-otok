@@ -239,6 +239,17 @@ Item {
     savePrefs()
     return themeName
   }
+  // 1.125.0: the look of the card the mouse on the small island opens, chosen in the settings; Lines unless said otherwise.
+  property string cardLook: "lines"
+  property bool cardLookTouched: false
+  function cardLookName(v) { return v === "orbits" || v === "climb" ? v : "lines" }
+  function setCardLook(name) {
+    cardLookTouched = true
+    cardLook = cardLookName(name)
+    if (typingKey === "settings") idle.restart()
+    savePrefs()
+    return cardLook
+  }
   function viewName(v, linear) { return v === "rows" ? "rows" : linear === true && v === "board" ? "board" : "cards" }
   function limitsViewName(v) { return v === "rows" || v === "rings" ? v : "cards" }
   function jotViewName(v) { return ["shots", "clips", "timer", "none"].indexOf(v) >= 0 ? v : "notes" }
@@ -271,7 +282,7 @@ Item {
   function savePrefs() {
     if (demo) return
     if (!prefsReady) { savePending = true; return }
-    prefsFile.setText(JSON.stringify(Object.assign({ limitsMode: limitsMode, quiet: hushed, prsView: prsView, linearView: linearView, todayView: todayView }, listKind === "linear" ? { listKind: listKind } : {}, limitsView !== "cards" ? { limitsView: limitsView } : {}, jotView !== "notes" ? { jotView: jotView } : {}, themeName !== "otok" ? { theme: themeName } : {})))
+    prefsFile.setText(JSON.stringify(Object.assign({ limitsMode: limitsMode, quiet: hushed, prsView: prsView, linearView: linearView, todayView: todayView }, listKind === "linear" ? { listKind: listKind } : {}, limitsView !== "cards" ? { limitsView: limitsView } : {}, jotView !== "notes" ? { jotView: jotView } : {}, themeName !== "otok" ? { theme: themeName } : {}, cardLook !== "lines" ? { cardLook: cardLook } : {})))
   }
   function sendLimitsMode() {
     if (news.running && (prefsReady || limitsModeTouched)) news.write("mode " + limitsMode + "\n")
@@ -300,6 +311,7 @@ Item {
         if (d && !root.limitsViewTouched) root.limitsView = root.limitsViewName(d.limitsView)
         if (d && !root.jotViewTouched) root.jotView = root.jotViewName(d.jotView)
         if (d && !root.themeTouched) root.themeName = Theme.known(d.theme)
+        if (d && !root.cardLookTouched) root.cardLook = root.cardLookName(d.cardLook)
         if (d && !root.listKindTouched) root.listKind = d.listKind === "linear" ? "linear" : "prs"
       } catch (e) {}
       root.flushPrefs()
