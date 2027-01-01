@@ -1139,6 +1139,26 @@ class Run(unittest.TestCase):
             self.assertEqual(w.file_said(f.name), "Drugo")
 
 
+class OrcaEnv(unittest.TestCase):
+    def env(self, **given):
+        with mock.patch.dict(os.environ, given):
+            for key in ("XDG_RUNTIME_DIR", "NODE_COMPILE_CACHE"):
+                if key not in given:
+                    os.environ.pop(key, None)
+            return load("watch").ENV
+
+    def test_compiled_code_is_kept_in_the_runtime_folder(self):
+        self.assertEqual(self.env(XDG_RUNTIME_DIR="/run/user/7")["NODE_COMPILE_CACHE"], "/run/user/7/otok-node-cache")
+
+    def test_without_a_runtime_folder_nothing_is_set(self):
+        self.assertNotIn("NODE_COMPILE_CACHE", self.env())
+        self.assertNotIn("NODE_COMPILE_CACHE", self.env(XDG_RUNTIME_DIR=""))
+
+    def test_a_value_already_given_stays(self):
+        for given in ({"XDG_RUNTIME_DIR": "/run/user/7"}, {}):
+            self.assertEqual(self.env(NODE_COMPILE_CACHE="/tmp/mine", **given)["NODE_COMPILE_CACHE"], "/tmp/mine")
+
+
 class Jobs(unittest.TestCase):
     """done_jobs: the steps of done.json are jobs, joined by a mark in the words or by the chat."""
     NOON = int(time.mktime((2026, 12, 16, 12, 0, 0, 0, 0, -1)) * 1000)

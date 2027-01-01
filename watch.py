@@ -19,6 +19,12 @@ from datetime import datetime
 
 HOME = os.path.expanduser("~")
 ENV = {"HOME": HOME, "PATH": "/usr/bin:/bin"}
+# Orca's CLI is Node: without this every call compiles the same code again. The cache grows with every version of Orca and
+# nothing cleans it, so it lives where it goes away at logout.
+if "NODE_COMPILE_CACHE" in os.environ:
+    ENV["NODE_COMPILE_CACHE"] = os.environ["NODE_COMPILE_CACHE"]
+elif os.environ.get("XDG_RUNTIME_DIR"):
+    ENV["NODE_COMPILE_CACHE"] = os.path.join(os.environ["XDG_RUNTIME_DIR"], "otok-node-cache")
 ORCA = HOME + "/.config/orca/"
 
 
