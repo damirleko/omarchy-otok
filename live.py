@@ -95,7 +95,7 @@ def yes(v):
 
 
 def pw_users(objects):
-    """(pid, name, "mic" or "cam") of the streams that run now, and whether there is such a stream at all, running or not."""
+    """(pid, name, "mic" or "cam") of the streams that run now, and whether there is a stream that may run without PipeWire telling."""
     nodes, feeds = {}, {}
     for o in objects:
         info = o.get("info") or {}
@@ -118,7 +118,9 @@ def pw_users(objects):
             kind = "cam"
         else:
             continue
-        any_stream = True
+        # A passive stream (a loopback) only waits for someone else; it would keep the asking on for good.
+        if state == "running" or not yes(p.get("node.passive")):
+            any_stream = True
         if state == "running":
             try:
                 pid = int(p.get("application.process.id") or 0)
