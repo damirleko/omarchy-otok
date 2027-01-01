@@ -240,24 +240,28 @@ function program(name) {
   return /(^|[.-])amp($|[.-])/.test(s) ? "amp" : s
 }
 
-// What needs Damir: a permission or a question of an agent. It comes even over its own window: a notification does not say which
-// conversation it is of, so the island cannot prove that it shows that question itself.
+var AGENTS = /^(claude|orca|t3|amp)$/
+
+// What needs Damir: a permission or a question of an agent. Over the agent's own window it stays without a card too (1.123.0);
+// a chat of another program that says "asked you" does not.
 function needsDamir(note) {
   var title = String(note.summary || "").trim(), body = String(note.body || "").trim()
   // An agent's words that end with a question mark ask him too; a person's in a chat do not.
-  var agent = [note.entry, note.app].some(function(n) { return /^(claude|orca|t3|amp)$/.test(program(n)) })
+  var agent = [note.entry, note.app].some(function(n) { return AGENTS.test(program(n)) })
   if (agent && (/\?$/.test(title) || /\?$/.test(body))) return true
   return /^(Claude is waiting for you|Approval needed$|Input needed$)/i.test(title) || / (asked you|needs input)$/i.test(title)
       || title.indexOf("\u2753") === 0 || body.indexOf("\u2753") === 0
 }
 
 // Does the notification stay without a card while `front` (the class of the window in front, "" for none or the lock) is looked at?
-// Only an ordinary one of that very program: never urgent, sticky, LHub's card, a question, a browser's or a terminal's.
+// Only an ordinary one of that very program: never urgent, sticky, LHub's card, a browser's or a terminal's, and a question
+// only of an agent's program.
 function focusSilent(note, front) {
-  if (!note || !front || note.urgency === CRITICAL || note.sticky || sign(note) || needsDamir(note)) return false
+  if (!note || !front || note.urgency === CRITICAL || note.sticky || sign(note)) return false
   var entry = String(note.entry || "")
   if (isBrowser(front) || isTerminal(front) || isBrowser(entry) || isTerminal(entry)) return false
   var shown = program(front)
+  if (needsDamir(note) && !AGENTS.test(shown)) return false
   return program(entry) === shown || program(note.app) === shown
 }
 

@@ -41,7 +41,8 @@ BarWidget {
 
   // Half of the free space after the capsule goes before it, so the capsule is in the very middle.
   readonly property real gap: withClock ? Style.space(6) : 0
-  Translate { id: shift; x: root.gap + root.side }
+  readonly property real shake: call.jx  // the whole capsule, the clock with it (PillCall.qml)
+  Translate { id: shift; x: root.gap + root.side + root.shake }
   property Item moved: null
   readonly property Item toMove: withClock ? clockSlot : null
   // Only this one's, whatever else moves the clock.
@@ -152,7 +153,7 @@ BarWidget {
     objectName: "barPill"
     parent: root.withClock ? root.clockSlot : root
     z: -1  // behind the clock's text
-    x: root.withClock ? -root.side : Style.space(6)
+    x: root.withClock ? -root.side : Style.space(6) + root.shake
     y: Math.round((root.barSize - height) / 2)
     width: root.side + root.clockWidth + root.room
     height: size.pill
@@ -168,12 +169,29 @@ BarWidget {
     anchors.fill: parent
     kind: root.face ? root.face.rhythm : ""
     asks: !!root.otok && root.otok.questionWaits
+    hushed: !!root.otok && root.otok.holding && !root.otok.loudAsk
     askTone: root.otok ? root.otok.attention : "transparent"
     questions: root.otok ? root.otok.questions : 0
     doneAt: root.otok ? root.otok.doneAt : 0
     live: root.filled && !root.otok.covered && !root.otok.shown
     hold: !!root.otok && root.otok.opening
     reach: Math.min(Style.space(4), (root.barSize - pill.height) / 2)
+    memory: root.otok ? root.otok.glowShown : ({})
+    place: root.screenName
+  }
+  // No card for an agent whose window is in front: the pill calls instead (1.123.0).
+  PillCall {
+    id: call
+    objectName: "pillCall"
+    parent: pill
+    anchors.fill: parent
+    holding: !!root.otok && root.otok.holding
+    tone: root.otok ? root.otok.heldTone : "transparent"
+    calls: root.otok ? root.otok.calls : 0
+    pings: root.otok ? root.otok.pings : 0
+    pingAt: root.otok ? root.otok.pingAt : 0
+    live: root.filled && !root.otok.covered && !root.otok.shown
+    cut: Qt.tint(Commons.Color.background, pill.color)
     memory: root.otok ? root.otok.glowShown : ({})
     place: root.screenName
   }
@@ -188,6 +206,7 @@ BarWidget {
     face: root.face
     music: root.musicOn
     jolt: root.jolt
+    heat: root.face && (root.face.rhythm === "ask" || root.face.rhythm === "error") ? call.heat : "transparent"
     art: root.sound ? root.sound.art : ""
     cut: Qt.tint(Commons.Color.background, pill.color)  // full, though the capsule is glass
     opacity: root.leadRoom === 0 ? 0 : 1  // an empty clip does not cut everything off
@@ -197,7 +216,7 @@ BarWidget {
     fit: size
     live: !!root.otok && !root.otok.covered
     width: root.room
-    x: (root.withClock ? root.gap : pill.x) + root.side
+    x: (root.withClock ? root.gap + root.shake : pill.x) + root.side
     y: pill.y
     face: root.face
     music: root.musicOn

@@ -145,7 +145,7 @@ Item {
       s.destroy()
     }
 
-    function test_16_the_first_card_of_a_question_still_comes_over_orca() {
+    function test_16_a_question_over_orca_has_no_card() {
       var front = ToplevelManager.activeToplevel
       ToplevelManager.activeToplevel = { appId: "orca-ide", activated: true }
       var s = root.service()
@@ -154,8 +154,9 @@ Item {
       s.rawWait = [ask]
       s.applyWait()
       s.queue([{ k: "alert", job: ask }])
-      tryVerify(function() { return !!s.shown && s.shown.k === "alert" }, 2000)
-      verify(!s.away(ask), "no banner or card once more while he looks at Orca")
+      wait(700)
+      compare(s.shown, null, "1.123.0: only the pill")
+      compare(s.heldJobs.length, 1)
       ToplevelManager.activeToplevel = front
       s.destroy()
     }

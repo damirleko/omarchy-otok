@@ -1585,6 +1585,15 @@ Item {
       }
       return
     }
+    // Who asks in the window in front has no card (1.123.0).
+    if (p.alert) {
+      var loud = p.alert.jobs.filter(away)
+      if (loud.length < p.alert.jobs.length) {
+        wait.filter(function(j) { return !root.away(j) && p.alert.jobs.some(function(a) { return a.key === j.key }) }).forEach(holdAsk)
+        if (loud.length) p.alert = { jobs: loud, at: p.alert.at }; else delete p.alert
+        pending = p
+      }
+    }
     if ((held || typingKey !== "" || keys) && shown) return
     // The ball of a shrunk card is on its way: only what cannot wait comes over it.
     if ((shrinking || shrinkHome.running) && !p.alert && !p.urgent) { pending = p; return }
@@ -1604,7 +1613,7 @@ Item {
     }
     // What waited for its turn while Damir went to that app: he sees it there.
     if (p.note) {
-      p.note.jobs.filter(groupSilent).forEach(function(g) { quietLet(g.notes) })
+      p.note.jobs.filter(groupSilent).forEach(function(g) { g.notes.forEach(noteCall); quietLet(g.notes) })
       var seen = p.note.jobs.filter(function(g) { return !groupSilent(g) })
       if (seen.length) p.note = { jobs: seen, at: p.note.at }; else delete p.note
     }
@@ -1692,6 +1701,7 @@ Item {
     // The answers that were open belong to the card before: only a card with that question keeps them.
     if (soft && !jobs.some(function(j) { return j.key === replyKey })) replyKey = ""
     setEnded(k, jobs)
+    if (k === "alert") carded(jobs)
     cardLeft = leftFrom = 1
     leftAt = 0
     cardIsWhole = false
@@ -1707,7 +1717,7 @@ Item {
   // (Damir, 7.12.2026.). Once for each; what he closes does not come back expanded.
   property string poppedKey: ""
   readonly property int popMs: 30000
-  onWaitChanged: { countQuestions(); popAnswers(); pruneDrafts() }
+  onWaitChanged: { countQuestions(); trackAsks(); popAnswers(); pruneDrafts() }
   // A question that was not waiting before: the light around the pill pulses for it.
   property int questions: 0
   property var questionIds: ({})
@@ -1721,16 +1731,145 @@ Item {
     var error = function(j) { return !!j && j.kind === "error" }
     if (events.some(function(e) { return e.k === "alert" && error(e.job) }) && !(shown && shown.k === "alert" && shown.jobs.some(error))) errorsCame++
   }
+  function askId(j) { return [j.key, j.perm ? j.perm.id : j.to || j.ask || ""].join(" ") }
   function countQuestions() {
     var now = {}, fresh = false
     wait.forEach(function(j) {
       if (j.kind === "error") return
-      var id = [j.key, j.perm ? j.perm.id : j.to || j.ask || ""].join(" ")
+      var id = askId(j)
       now[id] = true
       if (!questionIds[id]) fresh = true
     })
     questionIds = now
     if (fresh) questions++
+  }
+
+  // ---- 1.123.0: what an agent asks while Damir looks at its own window gets no card, only the pill (PillCall.qml). The card
+  // comes once, when he goes to another program and it still waits.
+
+  // askId -> { s: "seen" (its card may still come), "held" (kept off the card) or "card" (had one); at, again: the one repeat }
+  property var askState: ({})
+  function askOf(j) { return askState[askId(j)] || ({}) }
+  function setAsk(j, state) {
+    var next = Object.assign({}, askState)
+    next[askId(j)] = Object.assign({ until: askOf(j).until }, state)
+    askState = next
+  }
+  function heldNow() { return wait.filter(function(j) { return root.askOf(j).s === "held" }) }
+  readonly property var heldJobs: heldNow()
+  readonly property bool holding: heldJobs.length > 0
+  readonly property color heldTone: holding && heldJobs.every(function(j) { return j.kind === "error" }) ? Theme.urgent : attention
+  // A question that is not held keeps the light of the pill as it always was (PillGlow.qml).
+  readonly property bool loudAsk: wait.some(function(j) { return j.kind !== "error" && root.askOf(j).s !== "held" })
+  property int calls: 0  // grows each time the pill has to call: a new held one, and its one repeat
+  property int repeatMs: 30000
+  property int settleMs: 800  // a window the focus only passes over is not "another program"
+  // A question that only a notification tells of (watch.py has none waiting) calls once: no rim, dot or repeat, as nothing says
+  // when it is answered. Whichever of the two comes second does not call again.
+  property int pings: 0
+  property double pingAt: 0
+  // A notification and a question of one app this close are the same one. Their words do not tell, so it is short: a later
+  // question that watch.py tells of always calls.
+  property int nearMs: 5000
+  readonly property var pinged: ({})        // app -> when its notification called
+  readonly property var called: ({})        // app -> when its held question called
+  function callFor(j) {
+    var now = Date.now(), told = now - (pinged[j.app] || 0) < nearMs
+    delete pinged[j.app]
+    called[j.app] = now
+    if (!told) calls++
+  }
+  function noteCall(note) {
+    if (!N.needsDamir(note)) return
+    var app = N.program(frontId), now = Date.now()  // a silent one is of the program in front
+    if (heldNow().some(function(j) { return j.app === app }) || now - (called[app] || 0) < nearMs || now - (pinged[app] || 0) < nearMs) return
+    pinged[app] = now
+    pingAt = now
+    pings++
+  }
+  // What it was before its words came (watch.py sees "waiting" before ask.py's file): the same question. A permission
+  // changes its key too. Only a bare one that has just come and had no words before it (`until`) hands its state on:
+  // anything else is a new question, and in doubt it calls.
+  readonly property var worded: ({})  // bare id -> a question with words was seen for it
+  function bareId(j) { return (j.perm ? j.key.slice(0, j.key.length - j.perm.id.length - 1) : j.key) + " " }
+  function trackAsks() {
+    var next = {}
+    wait.forEach(function(j) {
+      var id = askId(j), bare = bareId(j), now = Date.now(), was = askState[id]
+      if (!was && id !== bare && askState[bare] && askState[bare].until > now) was = Object.assign({}, askState[bare], { until: 0 })
+      if (was) next[id] = was
+      else {
+        next[id] = away(j) ? { s: "seen" } : { s: "held", at: now }
+        if (id === bare && !worded[bare]) next[id].until = now + nearMs
+        if (next[id].s === "held") callFor(j)
+      }
+      if (id !== bare) worded[bare] = true
+    })
+    // While watch.py is away the list is empty: what was held is not forgotten.
+    askState = snapped ? next : Object.assign({}, askState, next)
+    armRepeat()
+  }
+  function holdAsk(j) {
+    var s = askOf(j).s
+    if (s === "held" || s === "card") return
+    setAsk(j, { s: "held", at: Date.now() })
+    callFor(j)
+    armRepeat()
+  }
+  function armRepeat() {
+    // Not heldJobs: this runs from the handlers of `wait`, maybe before its binding.
+    var due = heldNow().filter(function(j) { return !root.askOf(j).again }).map(function(j) { return root.askOf(j).at + root.repeatMs })
+    if (!due.length) { repeatAsk.stop(); return }
+    repeatAsk.interval = Math.max(20, Math.min.apply(null, due) - Date.now())
+    repeatAsk.restart()
+  }
+  Timer {
+    id: repeatAsk
+    onTriggered: {
+      var now = Date.now(), due = false
+      root.heldJobs.forEach(function(j) {
+        var a = root.askOf(j)
+        if (a.again || now < a.at + root.repeatMs - 10) return
+        root.setAsk(j, Object.assign({}, a, { again: true }))
+        due = true
+      })
+      if (due) root.calls++
+      root.armRepeat()
+    }
+  }
+  // The card of what was held, once the focus has settled elsewhere. It stays held until the card really opens (open()).
+  Timer { id: focusSettle; interval: root.settleMs; onTriggered: root.releaseAsks() }
+  onFrontAppChanged: if (holding) focusSettle.restart()
+  onFrontPidChanged: if (holding) focusSettle.restart()
+  function releaseAsks() {
+    if (locked) return
+    var queued = pending.alert ? pending.alert.jobs.map(function(a) { return a.key }) : []
+    var jobs = heldJobs.filter(function(j) { return root.away(j) && queued.indexOf(j.key) < 0 })
+    if (!jobs.length) return
+    var p = Object.assign({}, pending)
+    add(p, "alert", jobs, Date.now())
+    pending = p
+    pump()
+  }
+  // Held ones that stood on the card of another agent (Island.qml): seen, no card of their own.
+  function sawAsks(jobs) {
+    var held = heldNow().filter(function(w) { return jobs.some(function(a) { return a.key === w.key }) })
+    if (!held.length) return
+    carded(held)
+    if (!pending.alert) return
+    var p = Object.assign({}, pending), left = p.alert.jobs.filter(function(a) { return !held.some(function(h) { return h.key === a.key }) })
+    if (left.length) p.alert = { jobs: left, at: p.alert.at }; else delete p.alert
+    pending = p
+  }
+  // A card for them is open: each had it, and notify() does not bring it once more for one that was held.
+  function carded(jobs) {
+    var t = Object.assign({}, told)
+    // As they wait now: a queued one may be from an older reading, with another way to answer.
+    wait.filter(function(w) { return jobs.some(function(a) { return a.key === w.key }) }).forEach(function(j) {
+      if (root.askOf(j).s === "held") t[j.key] = true
+      root.setAsk(j, { s: "card" })
+    })
+    told = t
   }
   function popAnswers() {
     if (!shown || shown.k !== "alert" || typingKey !== "" || replyKey !== "") return
@@ -2269,7 +2408,7 @@ Item {
   property var unsent: []
   // While the screen is locked watch.py asks nobody; it goes on at once when the screen is open, and when the overview is.
   function tell(what) { if (!demo && watcher.running) watcher.write(what + "\n") }
-  onLockedChanged: { tell(locked ? "sleep" : "wake"); if (!demo && news.running) news.write(locked ? "sleep\n" : "wake\n") }
+  onLockedChanged: { if (!locked && holding) focusSettle.restart(); tell(locked ? "sleep" : "wake"); if (!demo && news.running) news.write(locked ? "sleep\n" : "wake\n") }
   function sendSeen() {
     if (!watcher.running) return
     unsent.forEach(function(k) { watcher.write("seen " + k + "\n") })
@@ -2490,12 +2629,14 @@ Item {
     var urgent = note.urgency === N.CRITICAL
     // A replaced one is counted once.
     var others = notesMissed.filter(function(n) { return n.id !== note.id })
+    var same = notesSilent.some(function(n) { return n.id === note.id && n.summary === note.summary && n.body === note.body })
     // Replaced, it is no longer the silent one it was, whichever way it goes now.
     notesSilent = notesSilent.filter(function(n) { return n.id !== note.id })
     // One of the window in front: no card and nothing to sum up later. A card of its conversation that stands takes it, as before.
     if (noteSilent(note) && !(isNote && shown.jobs[0].key === note.group)) {
       notesMissed = others
       notesSilent = notesSilent.concat([note]).slice(-N.MOST)
+      if (!same) noteCall(note)
       quietExpire()
       return
     }

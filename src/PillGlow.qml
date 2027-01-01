@@ -9,6 +9,7 @@ import "theme"
 Item {
   id: root
   property bool asks: false     // a question waits, whatever the pill shows at the moment (Service.questionWaits)
+  property bool hushed: false   // every question is held for its window in front: PillCall.qml calls for it (1.123.0)
   property string kind: ""      // the rhythm of the face: nothing is done while it shows that somebody failed
   property color askTone: Theme.attention
   property int questions: 0     // grows with each new question (Service.questions)
@@ -23,7 +24,7 @@ Item {
   property int beat: 700        // half of a pulse
   property int cycles: 7
 
-  readonly property bool asking: live && asks
+  readonly property bool asking: live && asks && !hushed
   readonly property bool pulsing: pulses.running
   readonly property color tint: asks ? askTone : Theme.green
   property real pulse: 1
