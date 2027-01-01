@@ -1,14 +1,12 @@
 import QtQuick
 import QtQuick.Shapes
 import Quickshell
-import Quickshell.Widgets
 import qs.Commons
 import qs.Commons as Commons
 import "theme"
 import "Notes.js" as N
 import "Timeline.js" as TL
 import "Activities.js" as AC
-import "LinearInk.js" as LI
 import "Buttons.js" as B
 
 // Overview card (1.70.0): on top, over both sides, a card for each thing that goes on (the recording, the music, the agents
@@ -499,7 +497,6 @@ Item {
   readonly property int otherShown: otherMinRest >= 0 ? (view.otok.limitsUsed ? 100 - otherMinRest : otherMinRest) : -1
   implicitHeight: bandH + Math.max(people.implicitHeight, facts.implicitHeight) + foot.height
 
-  function limitLabel(l) { return otok.limitLabel(l) }
   function accountTip(g) {
     var parts = []
     if (g.accountFull || g.account) parts.push(g.accountFull || g.account)
@@ -672,78 +669,6 @@ Item {
     Hair { objectName: "partRule"; visible: !parent.first; x: view.pad; y: Style.space(9); width: parent.width - 2 * x }
     Column { id: body; x: view.pad + Style.space(2); y: Style.space(10); width: parent.width - 2 * x; topPadding: Style.space(11); bottomPadding: Style.space(10) }
   }
-  // One quick note as a card like the cards of the limits (1.74.0). The newest is the big card (202 x 162, the yellow of the notes,
-  // bold words in up to four lines, the ring below); the others are small (36, gray, the ring where the ring of a limit is, one
-  // line). While the mouse is on a card, when it was written is in it (dim), and "Gotovo" in its place while the mouse is on the
-  // ring; a small card gives that room to the date only then, so its words are never short for nothing. A note that does not
-  // fit (measured at the whole width, so the date alone does not count) has a bubble with all its words.
-  component JotRow: Item {
-    id: jotRow
-    property var note: null
-    property bool big: false
-    objectName: "jotRow"
-    width: parent ? parent.width : 0
-    height: big ? view.areaH : Style.space(36)
-    z: jotAim.hovered ? 20 : 0  // its bubble over the cards under it
-    readonly property string said: jotRow.note ? view.jotWhen(jotRow.note.at) : ""
-    readonly property real dateRoom: Math.max(whenText.implicitWidth, doneText.implicitWidth) + Style.space(8)
-    readonly property real textX: big ? Style.space(12) : Style.space(47)
-    readonly property real textFull: width - textX - Style.space(big ? 12 : 11)  // the room of the words with no date
-    HoverHandler { id: jotAim }
-    Rectangle {
-      id: jotTile
-      objectName: "jotTile"
-      anchors.fill: parent
-      radius: Theme.radius(Style.space(jotRow.big ? 16 : 14))
-      color: Theme.fill(jotRow.big ? Util.alpha(Theme.warning, 0.11) : Theme.fg(0.07))
-      border.width: 1
-      border.color: Theme.edge(jotRow.big ? Util.alpha(Theme.warning, 0.36) : Theme.stroke(0.12), jotAim.hovered, false, jotRow.big ? Theme.warning : "")
-    }
-    Plain {
-      id: jotText
-      objectName: "jotText"
-      x: jotRow.textX
-      y: jotRow.big ? Style.space(11) : (parent.height - height) / 2
-      width: jotRow.big ? jotRow.textFull : jotRow.textFull - (jotAim.hovered ? jotRow.dateRoom : 0)
-      font.pixelSize: Style.font.body
-      font.bold: jotRow.big
-      wrapMode: jotRow.big ? Text.Wrap : Text.NoWrap
-      maximumLineCount: jotRow.big ? 4 : 1
-      text: jotRow.note ? jotRow.note.text : ""
-    }
-    CutMeasure { id: jotMeasure; of: jotText; width: jotRow.textFull }  // at the whole width: the date alone does not cut them
-    Small {
-      id: whenText
-      objectName: "jotWhen"
-      anchors { right: parent.right; rightMargin: Style.space(jotRow.big ? 12 : 11); verticalCenter: tickChip.verticalCenter }
-      elide: Text.ElideNone
-      color: view.soft
-      opacity: jotAim.hovered && !tickChip.hovered ? 1 : 0
-      Behavior on opacity { NumberAnimation { duration: Style.duration(120) } }
-      text: jotRow.said
-    }
-    Small {
-      id: doneText
-      objectName: "jotDone"
-      anchors { right: parent.right; rightMargin: Style.space(jotRow.big ? 12 : 11); verticalCenter: tickChip.verticalCenter }
-      elide: Text.ElideNone
-      color: view.signInk.done
-      opacity: tickChip.hovered ? 1 : 0
-      Behavior on opacity { NumberAnimation { duration: Style.duration(120) } }
-      text: "Gotovo"
-    }
-    // Its words are said by the bubble of the overview (jotTip), under the area of the notes, so no note is covered.
-    readonly property bool wide: jotAim.hovered && jotMeasure.truncated
-    onWideChanged: view.jotHot = wide ? jotRow : (view.jotHot === jotRow ? null : view.jotHot)
-    Component.onDestruction: if (view.jotHot === jotRow) view.jotHot = null
-    JotTick {
-      ink: view.signInk.jot
-      id: tickChip
-      x: jotRow.big ? Style.space(9) : Style.space(10)
-      y: jotRow.big ? parent.height - height - Style.space(8) : (parent.height - height) / 2
-      onClicked: if (jotRow.note) view.otok.tick(jotRow.note)
-    }
-  }
   // Karlo's picture: the trail's (news.py caches it) or, when the trail has none, the standing cache file; "" while neither loads, so that
   // his name stays. The two probes are never shown.
   property string avatarCache: Quickshell.env("HOME") + "/.cache/otok/avatar-karlocicko.png"
@@ -755,431 +680,6 @@ Item {
   // The strip of choices (1.82.0): a click on the state or the importance of a task opens it at the sign, the current choice marked, its name in the bubble on the mouse; the same click
   // or the mouse going away closes it without a change. One strip at a time (`pickKey`). While the answer of Linear is awaited the sign pulses.
   property string pickKey: ""
-  component Pulse: SequentialAnimation {
-    id: beats
-    property real low
-    loops: Animation.Infinite
-    NumberAnimation { to: beats.low; duration: Style.duration(450); easing.type: Easing.InOutSine }
-    NumberAnimation { to: 1; duration: Style.duration(450); easing.type: Easing.InOutSine }
-  }
-  component PickSign: Item {
-    id: ps
-    required property var task
-    required property var host  // the card or the row: the strip stays inside it
-    property string field: "state"
-    property var lv: ({})
-    property real size: Style.space(16)
-    property bool alignRight: false  // the strip grows to the left
-    property bool above: false  // the strip stands over the sign, not beside it (the big card: beside it, it would cover the round button)
-    property bool edge: false  // 1.92.0: no sign, a coloured line along the left edge of a small card says it (a click on it opens the same choices)
-    property alias mouseArea: signMouse
-    readonly property string key: String(task.id || "") + "|" + field
-    // A card has the sign of its state twice (big and small), only the shown one opens; while the details are open (1.83.0), only theirs (the list under them is faded, not gone).
-    readonly property bool opened: view.pickKey === key && visible && (!view.detailOn || host.detail === true)
-    readonly property bool pending: field === "state" ? !!lv.stateWait : !!lv.prioWait
-    readonly property string stateType: String(lv.state || "")
-    readonly property int level: Math.max(0, Math.min(4, Math.floor(Number(lv.priority) || 0)))
-    readonly property var choices: view.otok.linearChoices ? view.otok.linearChoices(task, field) : []
-    readonly property var current: field === "state" ? lv.stateId : level
-    property real pulse: 1
-    width: edge ? Style.space(9) : size; height: size
-    z: opened ? 20 : 0  // over the round button and the signs beside it
-    Pulse on pulse { low: 0.35; running: ps.pending && !Style.reduceMotion }
-    onPendingChanged: if (!pending) pulse = 1
-    Rectangle {
-      objectName: "linearEdge"
-      visible: ps.edge
-      width: Style.space(signMouse.containsMouse || ps.opened ? 5 : 3); height: parent.height; radius: Theme.radius(Style.space(2))
-      // urgent red, high orange, medium yellow, low grey; none: a faint line, so there is still something to click
-      color: ps.level === 1 ? Theme.urgent : ps.level === 2 ? view.linearInk.high : ps.level === 3 ? view.linearInk.medium : Theme.fg(ps.level === 4 ? 0.45 : 0.16)
-      opacity: ps.pending ? ps.pulse : 1
-    }
-    LinearSign {
-      visible: !ps.edge
-      kind: ps.field === "state" ? "state" : "prio"
-      level: ps.level
-      stateType: ps.stateType
-      size: ps.size
-      opacity: ps.pending ? ps.pulse : 1
-    }
-    MouseArea {
-      id: signMouse
-      anchors { fill: parent; margins: -Style.space(3) }
-      hoverEnabled: true
-      cursorShape: ps.choices.length > 0 && !!view.otok.linearSet ? Qt.PointingHandCursor : Qt.ArrowCursor
-      onClicked: if (ps.choices.length > 0 && !!view.otok.linearSet) view.pickKey = ps.opened ? "" : ps.key  // never the task under it: without choices nothing happens
-    }
-    Timer {
-      interval: 280
-      running: ps.opened && !signMouse.containsMouse && !stripHover.hovered
-      onTriggered: if (ps.opened) view.pickKey = ""
-    }
-    onOpenedChanged: if (opened) place()
-    function place() {
-      var at = ps.mapToItem(host, 0, 0)
-      var x = alignRight ? at.x - strip.width - Style.space(4) : at.x + ps.width + Style.space(4)  // beside the sign, which stays under the mouse to close it
-      var y = 0
-      if (above) { x = at.x; y = Math.min(at.y - strip.height - Style.space(4), host.height - Style.space(B.SIZE + 12) - strip.height) }  // over the round button too (the narrower card, 1.92.0)
-      else y = at.y + (ps.height - strip.height) / 2
-      strip.x = Math.max(Style.space(2), Math.min(host.width - strip.width - Style.space(2), x)) - at.x
-      strip.y = Math.max(Style.space(1), Math.min(host.height - strip.height - Style.space(1), y)) - at.y
-    }
-    Rectangle {
-      id: strip
-      objectName: "pickStrip"
-      visible: ps.opened
-      z: 50
-      readonly property real cell: Math.min(Style.space(26), host.height - Style.space(4))
-      width: row.width + Style.space(6); height: cell + Style.space(2)
-      onWidthChanged: if (ps.opened) ps.place()  // the choices come after it opens
-      radius: Theme.radius(height / 2)
-      color: Theme.solid
-      border { width: 1; color: Theme.rim }
-      HoverHandler { id: stripHover }
-      MouseArea { anchors.fill: parent }  // the room between the choices is not the task under it
-      Row {
-        id: row
-        anchors.centerIn: parent
-        Repeater {
-          model: ps.opened ? ps.choices : []
-          Item {
-            id: ch
-            required property var modelData
-            objectName: "pickChoice"
-            readonly property var value: modelData.value
-            readonly property bool current: modelData.value === ps.current
-            readonly property bool hovered: chMouse.containsMouse
-            width: strip.cell; height: strip.cell
-            onHoveredChanged: view.tipHover(ch, modelData.name)
-            Component.onDestruction: view.tipOff(ch)
-            Rectangle {
-              anchors.fill: parent
-              radius: Theme.radius(width / 2)
-              color: Theme.fill(Theme.fg(chMouse.containsMouse ? 0.16 : ch.current ? 0.10 : 0))
-              border.width: Theme.edgeWidth(ch.current ? 1 : 0, ch.current)
-              border.color: Theme.edge(Theme.stroke(0.55), chMouse.containsMouse, ch.current)
-            }
-            LinearSign {
-              anchors.centerIn: parent
-              kind: ps.field === "state" ? "state" : "prio"
-              level: ps.field === "priority" ? ch.modelData.value : 0
-              stateType: ch.modelData.type
-              size: strip.cell * 0.62
-            }
-            MouseArea {
-              id: chMouse
-              anchors.fill: parent
-              hoverEnabled: true
-              cursorShape: Qt.PointingHandCursor
-              onClicked: { view.otok.linearSet(ps.task, ps.field, ch.modelData.value); view.tipOff(ch); view.pickKey = "" }  // the strip goes with the last of it
-            }
-          }
-        }
-      }
-    }
-  }
-  // What a task of Linear's is, for its card and for its row (1.81.0): the readings of it, the words of its bubble, and what a click does. The title is somebody
-  // else's text: it is only ever shown as plain text.
-  component TaskBase: ListCard {
-    overview: view
-    id: tb
-    required property var modelData
-    // What Linear said with what was just chosen on top of it (1.82.0); a service without the choices (a test) shows what it was told.
-    readonly property var lv: view.linearLiveOf(modelData)
-    readonly property string ident: String(modelData.id || "")
-    readonly property string title: String(modelData.title || "")
-    readonly property int prio: Math.max(0, Math.min(4, Math.floor(Number(lv.priority) || 0)))
-    readonly property string stateType: String(lv.state || "")
-    readonly property var pr: modelData.pr && typeof modelData.pr === "object" ? modelData.pr : null
-    readonly property var prNow: pr ? view.prByUrl(pr.url) : null
-    readonly property string prMark: !pr ? "" : pr.kind === "merged" ? "merged" : prNow && prNow.conflict === true ? "conf" : "open"
-    readonly property string prSign: ({ merged: "\u{F062D}", conf: "\u{F0026}", open: "\u{F04C2}" })[prMark] || ""
-    readonly property color prInk: prMark === "conf" ? view.otok.ink(Theme.urgent) : view.signInk.prs
-    readonly property string prioWord: LI.prioWord(prio)
-    readonly property string prWord: ({ merged: "PR spojen", conf: "PR ima sukob", open: "PR otvoren" })[prMark] || ""
-    readonly property string branch: String(modelData.branchName || "").trim()
-    property bool cut: false  // the title is cut, so the bubble has it whole
-    property bool detail: false  // 1.83.0: the big card spread over the list, with the details of the task
-    property bool under: false  // 1.111.0: a small card under the PRs; its details open above, in Linear's list
-    ink: prio === 1 ? view.linearInk.urgent : view.linearInk.lilac
-    away: !detail && view.growFrom !== null && view.shownDetail === ident
-    tipWords: lv.note ? lv.note : detail ? "" : [cut ? title : "", [lv.stateName || "", prioWord, prWord].filter(function(t) { return t !== "" }).join(" \u00B7 ")].filter(function(t) { return t !== "" }).join("\n")
-    Accessible.name: ident + " " + title
-    // 1.83.0: a click shows the details on the island; Linear itself opens with the round button (a service without details opens Linear, as before).
-    onClicked: {
-      if (detail) return
-      if (under) { view.openTaskDetail(modelData); return }
-      if (!view.otok.linearDetailOpen) { view.otok.linearOpen(modelData); return }
-      var v = view  // the big card is gone by the time the call returns
-      v.clickedId = ident
-      v.otok.linearDetailOpen(modelData)
-      v.clickedId = ""
-    }
-    // Why a change did not go through: said in the overview's bubble while it stays, and gone with it.
-    property string noted: ""
-    onLvChanged: {
-      if (lv.note) { view.tipOn(tb, lv.note); noted = lv.note }
-      else if (noted !== "") { if (view.tipRow === tb && view.tipText === noted) view.tipOff(tb); noted = "" }
-    }
-  }
-  // One of Linear's tasks as a card (1.80.0; not LinearCard.qml, which is the card of its news), made like PrCard: small (1.92.0: the importance as a coloured edge, the state over the identifier
-  // of the task, the title in up to two lines; 1.96.0: the sign of the pull request beside the state) and big (the identifier, the importance, the title, the state and the round button with Linear's mark); the view of rows is TaskRow (1.81.0).
-  // No words on it: the signs of Linear and of the PRs say them, and the bubble has the whole title and the meanings.
-  component TaskCard: TaskBase {
-    id: lc
-    cut: titleMeasure.truncated
-    readonly property real titleX: big ? Style.space(12) : Math.max(Style.space(50), Style.space(10 + 4) + view.boldIdentRoom)  // one x for all the small cards
-    readonly property real titleW: big ? width - Style.space(24) : width - titleX - Style.space(8) - (lv.undo !== "" ? Style.space(24) : 0)
-    objectName: !detail ? (big ? "linearBig" : under ? "underTask" : "linearCard") : view.detailOn ? "linearDetail" : "linearClosing"
-    tipInside: big
-    lit: branchButton.hovered
-    readonly property real textPart: detail ? view.detailText : 1
-    readonly property var dv: detail && view.otok.linearDetails ? view.otok.linearDetails[ident] || null : null
-    readonly property var pics: dv ? dv.pics : []
-    property int picAt: -1  // the picture shown over the card; -1: none
-    onPicsChanged: if (picAt >= pics.length) picAt = -1  // fewer pictures after a new reading: back to the details
-    CutMeasure { id: titleMeasure; of: titleText }
-    PickSign {  // the importance: the left edge of a small card, the sign at the top right of the big one
-      objectName: "linearPrio"
-      task: lc.modelData; host: lc; field: "priority"; lv: lc.lv; alignRight: lc.big
-      edge: !lc.big
-      size: Style.space(lc.big ? 20 : 24)
-      x: lc.big ? lc.width - Style.space(12) - width : 0
-      y: lc.big ? Style.space(11) : (lc.height - height) / 2
-    }
-    Plain {
-      objectName: "linearId"
-      visible: lc.big
-      x: Style.space(lc.detail ? 44 : 12)
-      y: Style.space(21) - height / 2  // the middle of the importance sign (11 + 20 / 2)
-      width: lc.width - Style.space(24) - Style.space(30)
-      font.pixelSize: Style.space(15)
-      font.bold: true
-      color: view.soft
-      text: lc.ident
-    }
-    Plain {
-      id: titleText
-      objectName: "linearTitle"
-      x: lc.titleX
-      y: lc.big ? Style.space(39) : (lc.height - height) / 2
-      width: lc.titleW
-      font.pixelSize: Style.font.body
-      font.bold: lc.big
-      wrapMode: lc.detail ? Text.NoWrap : Text.Wrap
-      maximumLineCount: lc.detail ? 1 : lc.big ? Math.max(1, Math.min(4, Math.floor((lc.height - y - Style.space(44)) / Math.max(1, Math.ceil(boldBodyFont.height))))) : 2
-      text: lc.title
-    }
-    PickSign {  // a small card: the state and the pull request at the top of its left column, the identifier under them
-      id: smallState
-      objectName: "linearState"
-      visible: !lc.big
-      task: lc.modelData; host: lc; field: "state"; lv: lc.lv; size: Style.space(12)
-      x: Style.space(10)
-      y: Math.max(0, (lc.height - size - Style.space(2) - numText.height) / 2)
-    }
-    Plain {
-      id: numText
-      objectName: "linearNum"
-      visible: !lc.big
-      x: Style.space(10)
-      y: Math.max(0, (lc.height - Style.space(12) - Style.space(2) - height) / 2) + Style.space(14)
-      font.pixelSize: Style.font.caption
-      font.bold: true
-      color: view.soft
-      elide: Text.ElideNone
-      text: lc.ident
-    }
-    Plain {
-      objectName: "linearPr"
-      visible: !lc.big && lc.prSign !== ""
-      x: Style.space(28)
-      y: smallState.y + (smallState.height - height) / 2
-      text: lc.prSign
-      font.pixelSize: Style.space(12)
-      color: lc.prInk
-      elide: Text.ElideNone
-    }
-    PickSign {  // the big card: the state at the bottom left; it and the PR sign are level with the round button's middle
-      objectName: "linearState"
-      visible: lc.big
-      opacity: lc.textPart
-      task: lc.modelData; host: lc; field: "state"; lv: lc.lv; above: true
-      size: Style.space(19)
-      x: Style.space(12)
-      y: lc.height - Style.space(10) - (Style.space(B.SIZE) + height) / 2
-    }
-    Plain {
-      objectName: "linearPrBig"
-      visible: lc.big && lc.prSign !== ""
-      opacity: lc.textPart
-      x: Style.space(12) + Style.space(28)
-      y: lc.height - Style.space(10) - (Style.space(B.SIZE) + height) / 2
-      text: lc.prSign
-      font.pixelSize: Style.space(18)
-      color: lc.prInk
-      elide: Text.ElideNone
-    }
-    Loader {  // only an open card has these: a list of a hundred tasks would build them for nothing
-      anchors.fill: parent
-      active: lc.detail
-      sourceComponent: Item {
-        Row {  // how many comments, left of the importance
-          objectName: "linearComments"
-          visible: lc.detail && !!lc.dv && lc.dv.comments > 0
-          opacity: lc.textPart
-          x: lc.width - Style.space(12) - Style.space(20) - Style.space(12) - width
-          y: Style.space(21) - height / 2  // on one line with the identifier and the importance
-          spacing: Style.space(4)
-          Plain { text: "\u{F017A}"; font.pixelSize: Style.space(15); color: view.linearInk.card; elide: Text.ElideNone }
-          Plain { objectName: "linearCommentsN"; text: lc.dv ? lc.dv.comments + (lc.dv.more ? "+" : "") : ""; font.pixelSize: Style.font.bodySmall; font.bold: true; color: view.soft; elide: Text.ElideNone }
-        }
-        Flickable {  // the description, in plain words: as many lines as there is room for, the rest on the wheel
-          id: descFlick
-          objectName: "linearDesc"
-          visible: lc.detail
-          opacity: lc.textPart
-          x: Style.space(12)
-          y: titleText.y + titleText.height + Style.space(6)
-          width: lc.width - Style.space(30)
-          height: Math.max(0, lc.height - Style.space(10) - Style.space(30) - Style.space(6) - y)
-          clip: true
-          contentHeight: descText.height
-          boundsBehavior: Flickable.StopAtBounds
-          Plain {
-            id: descText
-            objectName: "linearDescText"
-            width: descFlick.width
-            wrapMode: Text.Wrap
-            maximumLineCount: 400
-            font.pixelSize: Style.font.bodySmall
-            color: view.soft
-            text: !lc.dv || (lc.dv.busy && lc.dv.desc === "") ? "\u2026" : lc.dv.desc !== "" ? lc.dv.desc
-              : lc.dv.why ? "Opis se ne da pročitati" : "Bez opisa"
-          }
-        }
-        Rectangle {  // where the wheel is in the description
-          objectName: "linearDescBar"
-          visible: lc.detail && descFlick.contentHeight > descFlick.height + 1
-          opacity: lc.textPart
-          x: lc.width - Style.space(8)
-          width: Style.space(3); radius: Theme.radius(width / 2)
-          height: Math.max(Style.space(8), descFlick.height * descFlick.height / Math.max(1, descFlick.contentHeight))
-          y: descFlick.y + (descFlick.height - height) * descFlick.contentY / Math.max(1, descFlick.contentHeight - descFlick.height)
-          color: Theme.fg(0.4)
-        }
-        Row {  // the pictures of the description: three, then "+N"
-          objectName: "linearPics"
-          visible: lc.detail && lc.pics.length > 0 && lc.picAt < 0
-          opacity: lc.textPart
-          x: Style.space(12) + Style.space(30) + (lc.prSign !== "" ? Style.space(26) : 0)
-          y: lc.height - Style.space(10) - Style.space(30)
-          spacing: Style.space(6)
-          Repeater {
-            model: lc.detail ? lc.pics.slice(0, 3) : []
-            ClippingRectangle {
-              id: thumb
-              required property string modelData
-              required property int index
-              objectName: "linearPic"
-              width: Style.space(54); height: Style.space(30)
-              radius: Theme.radius(Style.space(6))
-              color: Theme.fg(0.08)
-              border.width: Theme.edgeWidth(thumbMouse.containsMouse ? 2 : 1, false)
-              border.color: Theme.edge(thumbMouse.containsMouse ? view.linearInk.card : Theme.stroke(0.18), thumbMouse.containsMouse, false)
-              Image { anchors.fill: parent; source: "file://" + thumb.modelData; fillMode: Image.PreserveAspectCrop; asynchronous: true; sourceSize.width: Style.space(108) }
-              MouseArea { id: thumbMouse; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: lc.picAt = thumb.index }
-            }
-          }
-          Rectangle {
-            objectName: "linearPicsMore"
-            visible: lc.pics.length > 3
-            width: Style.space(30); height: Style.space(30); radius: Theme.radius(Style.space(6))
-            color: Theme.fill(Theme.fg(moreMouse.containsMouse ? 0.14 : 0.08))
-            border.width: 1; border.color: Theme.edge(Theme.stroke(0.14), moreMouse.containsMouse, false)
-            Plain { anchors.centerIn: parent; text: "+" + (lc.pics.length - 3); font.pixelSize: Style.font.caption; font.bold: true; color: view.soft; elide: Text.ElideNone }
-            MouseArea { id: moreMouse; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: lc.picAt = 3 }
-          }
-        }
-      }
-    }
-    Chip {  // 1.85.0: copies the task's Linear branch name (wl-copy; nothing in demo)
-      id: branchButton
-      objectName: "linearBranchButton"
-      visible: lc.big && lc.branch !== ""
-      opacity: lc.textPart
-      x: lc.width - Style.space(10) - Style.space(B.SIZE) - Style.space(8) - width
-      y: lc.height - Style.space(10) - height
-      glyph: "\u{F062C}"
-      tip: "Kopiraj granu"
-      bubble: false
-      readonly property bool tipLeftOf: true
-      Accessible.name: "Kopiraj granu " + lc.branch
-      onHoveredChanged: { if (hovered && view.branchToastOn) return; view.tipHover(branchButton, branchButton.tip) }
-      Component.onDestruction: view.tipOff(branchButton)
-      onClicked: view.copyTaskBranch(lc.branch, branchButton)
-    }
-    LinearButton { otok: view.otok;  // the round button of the big card: the task opens in Linear
-      objectName: "linearOpenButton"
-      visible: lc.big
-      opacity: lc.textPart
-      x: lc.width - Style.space(10) - width
-      y: lc.height - Style.space(10) - height
-      task: lc.modelData
-    }
-    UndoButton { otok: view.otok; tips: view;  // for 6 s after a change: the big card has it beside the round button, a small one at its right edge
-      visible: lc.lv.undo !== ""
-      opacity: lc.textPart
-      task: lc.modelData; field: lc.lv.undo
-      size: Style.space(lc.big ? 24 : 20)
-      x: lc.big ? lc.width - Style.space(10) - Style.space(B.SIZE) - Style.space(8) - (branchButton.visible ? branchButton.width + Style.space(8) : 0) - width : lc.width - Style.space(8) - width
-      y: lc.big ? lc.height - Style.space(10) - Style.space(B.SIZE) + (Style.space(B.SIZE) - height) / 2 : (lc.height - height) / 2
-    }
-    Loader {  // over everything else: back, the guard of the way there and the picture
-      anchors.fill: parent
-      active: lc.detail
-      sourceComponent: Item {
-        Chip {  // 1.83.0: back to the list
-          objectName: "linearBack"
-          visible: lc.detail
-          z: lc.textPart < 1 ? 1 : 0  // over the guard below: it works in the middle of the way too
-          x: Style.space(10); y: Style.space(7)
-          glyph: "\u{F0141}"; tip: "Natrag"; tipLeft: true; tipBelow: true
-          onClicked: view.otok.linearDetailClose()
-        }
-        MouseArea {  // 1.99.0: while the details grow, a second click of a double one must not land on a button that is not seen yet
-          objectName: "linearGuard"
-          anchors.fill: parent
-          visible: lc.detail && lc.textPart < 1
-        }
-        Rectangle {  // 1.83.0: one picture over the whole card; ‹ › go through them, the top ‹ back to the details
-          objectName: "linearPicView"
-          visible: lc.detail && lc.picAt >= 0 && lc.picAt < lc.pics.length
-          anchors.fill: parent
-          radius: lc.round
-          color: Qt.darker(Theme.ground, 1.4)
-          border.width: 1
-          border.color: Theme.stroke(0.12)
-          MouseArea { anchors.fill: parent; hoverEnabled: true }  // nothing under it takes a click
-          Image {
-            objectName: "linearPicImage"
-            x: Style.space(46); y: Style.space(10)
-            width: parent.width - Style.space(92); height: parent.height - Style.space(20)
-            source: parent.visible ? "file://" + lc.pics[lc.picAt] : ""
-            fillMode: Image.PreserveAspectFit
-            asynchronous: true
-          }
-          Chip { objectName: "linearPicBack"; x: Style.space(10); y: Style.space(7); glyph: "\u{F0141}"; tip: "Natrag"; tipLeft: true; tipBelow: true; onClicked: lc.picAt = -1 }
-          Chip { objectName: "linearPicPrev"; visible: lc.pics.length > 1; x: Style.space(10); y: (parent.height - height) / 2; glyph: "\u{F0141}"; tip: "Prethodna"; tipLeft: true
-            onClicked: lc.picAt = (lc.picAt + lc.pics.length - 1) % lc.pics.length }
-          Chip { objectName: "linearPicNext"; visible: lc.pics.length > 1; x: parent.width - Style.space(10) - width; y: (parent.height - height) / 2; glyph: "\u{F0142}"; tip: "Sljedeća"; tipRight: true
-            onClicked: lc.picAt = (lc.picAt + 1) % lc.pics.length }
-          Plain { objectName: "linearPicCount"; x: parent.width - Style.space(10) - width; y: parent.height - Style.space(12) - height; text: (lc.picAt + 1) + "/" + lc.pics.length
-            font.pixelSize: Style.font.caption; font.bold: true; color: view.soft; elide: Text.ElideNone }
-        }
-      }
-    }
-  }
   // The board (1.84.0, "Ploča", sketch 21): a column for each state, and a task taken by the mouse to another column is given that state, the same change as a click
   // on its sign (1.82.0: the pulse, "Vrati", the words of a failure). What a task is now: what Linear said with what was just chosen on top of it.
   function linearLiveOf(t) {
@@ -1207,641 +707,9 @@ Item {
     var s = ((otok.linearStates || {})[task.teamId] || []).find(function(x) { return x.name === col.name })
     return s ? s.id : ""
   }
-  component TaskBoard: Item {
-    id: boardRoot
-    objectName: "linearBoard"
-    readonly property var cols: view.boardCols
-    readonly property real gap: Style.space(6)
-    readonly property real colW: cols.length > 0 ? (width - gap * (cols.length - 1)) / cols.length : width
-    // The task in the hand: its card stays in its column as an empty dashed place, a copy of it follows the mouse. While it is held the overview stays.
-    property var hand: null
-    property int from: -1
-    property int over: -1
-    property real grabX: 0
-    property real grabY: 0
-    property real handX: 0
-    property real handY: 0
-    property real handW: 0
-    function colAt(p) {
-      if (p.x < 0 || p.y < 0 || p.x > width || p.y > height || cols.length === 0) return -1
-      return Math.max(0, Math.min(cols.length - 1, Math.floor((p.x + gap / 2) / (colW + gap))))
-    }
-    function target(i) { return hand && i >= 0 && i < cols.length && i !== from ? view.boardTarget(hand, cols[i]) : "" }
-    function lift(card, task, col, at) {
-      view.tipOff(card)
-      view.pickKey = ""
-      var p = card.mapToItem(boardRoot, 0, 0)
-      hand = task; from = col; over = col
-      grabX = at.x; grabY = at.y; handX = p.x; handY = p.y; handW = card.width
-      if (view.otok.linearDragging === false) view.otok.linearDragging = true
-    }
-    function move(p) { handX = p.x - grabX; handY = p.y - grabY; over = colAt(p) }
-    // Let go over another column that takes it: the change; anywhere else (its own column, outside the board): nothing.
-    function drop() {
-      var t = hand, to = target(over)
-      end()
-      if (t && to !== "") view.otok.linearSet(t, "state", to)
-    }
-    function end() {
-      hand = null; from = -1; over = -1
-      if (view.otok && view.otok.linearDragging === true) view.otok.linearDragging = false
-    }
-    Component.onDestruction: end()
-    Repeater {
-      model: boardRoot.cols
-      Item {
-        id: boardCol
-        objectName: "boardColumn"
-        required property var modelData
-        required property int index
-        readonly property string name: modelData.name
-        readonly property var tasks: view.linearAll.filter(function(t) { var l = view.linearLiveOf(t); return l.stateName === boardCol.name && l.state !== "completed" })
-        readonly property bool lit: boardRoot.hand !== null && boardRoot.over === index && boardRoot.target(index) !== ""
-        x: index * (boardRoot.colW + boardRoot.gap)
-        width: boardRoot.colW
-        height: boardRoot.height
-        Rectangle {
-          objectName: "boardGround"
-          anchors.fill: parent
-          radius: Theme.radius(Style.space(14))
-          color: Theme.fill(Theme.fg(boardCol.lit ? 0.07 : 0.035))
-          border.width: boardCol.lit ? Theme.edgeWidth(1.5, true) : Theme.hem
-          border.color: Theme.edge(boardCol.lit || !Theme.hem ? Util.alpha(boardCol.modelData.color || Commons.Color.popups.text, 0.85) : Theme.hemColor, false, boardCol.lit)
-          Behavior on color { ColorAnimation { duration: Style.duration(120) } }
-        }
-        Item {  // the head: the state's sign in Linear's color and how many are in it; the name is in the bubble
-          id: head
-          objectName: "boardHead"
-          readonly property bool hovered: headMouse.containsMouse
-          x: Style.space(4); y: Style.space(2)
-          width: boardCol.width - 2 * x; height: Style.space(26)
-          onHoveredChanged: view.tipHover(head, boardCol.name)
-          Component.onDestruction: view.tipOff(head)
-          LinearSign {
-            x: Style.space(6); anchors.verticalCenter: parent.verticalCenter
-            kind: "state"; stateType: boardCol.modelData.type; stateColor: boardCol.modelData.color; size: Style.space(14)
-          }
-          Plain {
-            objectName: "boardCount"
-            x: Style.space(27); anchors.verticalCenter: parent.verticalCenter
-            text: String(boardCol.tasks.length)
-            font.pixelSize: Style.font.body; font.bold: true; elide: Text.ElideNone
-            color: Commons.Color.popups.text
-            opacity: boardCol.tasks.length > 0 ? 0.9 : 0.5
-          }
-          MouseArea { id: headMouse; anchors.fill: parent; hoverEnabled: true }
-        }
-        KeyedModel { id: keyedColumn; source: boardCol.tasks }
-        Item {
-          x: Style.space(5); y: Style.space(30)
-          width: boardCol.width - 2 * x; height: boardCol.height - y - Style.space(5)
-          ScrollList {
-            objectName: "boardList"
-            fixed: Math.max(1, parent.height)
-            gap: Style.space(6)
-            fadeOnCut: true
-            model: keyedColumn
-            row: boardCard
-          }
-        }
-        Component {
-          id: boardCard
-          BoardCard {
-            required property string rid
-            modelData: keyedColumn.row(rid) || ({})
-            width: parent ? parent.width : 0
-            height: view.boardCardH
-            board: boardRoot
-            column: boardCol.index
-          }
-        }
-      }
-    }
-    Item {  // the card in the hand
-      objectName: "boardHand"
-      visible: boardRoot.hand !== null
-      z: 10
-      x: boardRoot.handX; y: boardRoot.handY
-      width: boardRoot.handW; height: view.boardCardH
-      rotation: Style.reduceMotion ? 0 : -2.5
-      Rectangle { x: Style.space(3); y: Style.space(6); width: parent.width; height: parent.height; radius: Theme.radius(Style.space(12)); color: Theme.fill(Qt.rgba(0, 0, 0, 0.45)) }
-      Rectangle {
-        anchors.fill: parent
-        radius: Theme.radius(Style.space(12))
-        color: Theme.solid
-        Rectangle {
-          anchors.fill: parent
-          radius: parent.radius
-          color: Theme.fill(Theme.fg(0.14))
-          border.width: Theme.edgeWidth(1, true)
-          border.color: Theme.edge(Theme.stroke(0.28), false, true)
-        }
-      }
-      LinearSign { x: Style.space(10); y: Style.space(9); kind: "prio"; level: boardRoot.hand ? Number(view.linearLiveOf(boardRoot.hand).priority) || 0 : 0; size: Style.space(13) }
-      Plain { x: Style.space(29); y: Style.space(7); text: boardRoot.hand ? String(boardRoot.hand.id || "") : ""; font.pixelSize: Style.font.caption; color: view.soft }
-      Plain {
-        x: Style.space(10); y: Style.space(25); width: parent.width - Style.space(20)
-        font.pixelSize: Style.font.body; font.bold: true
-        wrapMode: Text.Wrap; maximumLineCount: 2
-        text: boardRoot.hand ? String(boardRoot.hand.title || "") : ""
-      }
-    }
-  }
-  // A task on the board: the importance (a click opens its strip), the identifier, the title in two lines; the state is the column's. A click opens the details (1.83.0),
-  // a press moved 6 px takes it in the hand. While Linear has not answered a change it pulses and stays where it is.
-  component BoardCard: TaskBase {
-    id: bc
-    property TaskBoard board: null
-    property int column: -1
-    readonly property bool inHand: !!board && !!board.hand && board.hand.id === ident
-    objectName: "boardCard"
-    round: Theme.radius(Style.space(12))
-    bare: inHand
-    cut: titleMeasure.truncated
-    property real pulse: 1
-    Pulse on pulse { low: 0.45; running: bc.lv.stateWait && !Style.reduceMotion }
-    // A change that failed puts the card back in its column as a new one: the bubble says why there too, over it once the column has placed it.
-    Component.onCompleted: if (lv.note) { view.tipOn(bc, lv.note); noted = lv.note }
-    onYChanged: if (noted !== "" && view.tipRow === bc) view.tipOn(bc, noted)
-    // News that moves the card while it is in the hand makes it anew elsewhere: the hand is let go, so the overview may close again.
-    Component.onDestruction: if (inHand) board.end()
-    Shape {  // its place while it is in the hand
-      objectName: "boardHole"
-      id: hole
-      visible: bc.inHand
-      anchors.fill: parent
-      ShapePath {
-        fillColor: Theme.fg(0.03)
-        strokeColor: Theme.stroke(0.35)
-        strokeWidth: 1.5
-        strokeStyle: ShapePath.DashLine
-        dashPattern: [3, 2.5]
-        PathRectangle { x: 1; y: 1; width: hole.width - 2; height: hole.height - 2; radius: Theme.radius(Style.space(12)) }
-      }
-    }
-    Item {
-      anchors.fill: parent
-      opacity: bc.inHand ? 0 : bc.lv.stateWait ? bc.pulse : 1
-      MouseArea {  // under the signs, so they keep their clicks: a press that moves 6 px takes the card in the hand, one that does not is a click
-        objectName: "boardDrag"
-        anchors.fill: parent
-        enabled: !!bc.board
-        preventStealing: true
-        cursorShape: bc.inHand ? Qt.ClosedHandCursor : Qt.PointingHandCursor
-        property point at: Qt.point(0, 0)
-        property bool lifted: false
-        onPressed: function(m) { at = Qt.point(m.x, m.y); lifted = false }
-        onPositionChanged: function(m) {
-          if (!pressed) return
-          if (!lifted) {
-            if (bc.lv.stateWait || !view.otok.linearSet || Math.abs(m.x - at.x) + Math.abs(m.y - at.y) < Style.space(6)) return
-            lifted = true
-            bc.board.lift(bc, bc.modelData, bc.column, at)
-          }
-          bc.board.move(mapToItem(bc.board, m.x, m.y))
-        }
-        onReleased: if (lifted) { var b = bc.board; Qt.callLater(function() { b.drop() }) }  // the card may go to another column: not while its own handler still runs
-        onClicked: if (!lifted) bc.clicked()
-        onCanceled: if (lifted) { lifted = false; bc.board.end() }
-      }
-      PickSign {
-        objectName: "linearPrio"
-        task: bc.modelData; host: bc; field: "priority"; lv: bc.lv
-        size: Style.space(13)
-        x: Style.space(10); y: Style.space(9)
-      }
-      Plain {
-        objectName: "linearId"
-        x: Style.space(29); y: Style.space(7)
-        width: bc.width - x - Style.space(8) - (prMark.visible ? Style.space(18) : 0) - (undo.visible ? undo.width + Style.space(4) : 0)
-        font.pixelSize: Style.font.caption
-        color: view.soft
-        text: bc.ident
-      }
-      Plain {
-        id: prMark
-        objectName: "linearPr"
-        visible: bc.prSign !== ""
-        x: bc.width - Style.space(8) - (undo.visible ? undo.width + Style.space(4) : 0) - width; y: Style.space(6)
-        text: bc.prSign; font.pixelSize: Style.space(13); color: bc.prInk; elide: Text.ElideNone
-      }
-      UndoButton {
-        otok: view.otok; tips: view
-        id: undo
-        visible: bc.lv.undo !== ""
-        task: bc.modelData; field: bc.lv.undo
-        x: bc.width - Style.space(8) - width; y: Style.space(6)
-      }
-      Plain {
-        id: titleText
-        objectName: "linearTitle"
-        x: Style.space(10); y: Style.space(25)
-        width: bc.width - Style.space(20)
-        font.pixelSize: Style.font.body; font.bold: true
-        wrapMode: Text.Wrap; maximumLineCount: 2
-        text: bc.title
-      }
-      CutMeasure { id: titleMeasure; of: titleText }
-    }
-  }
-  // One of Linear's tasks as a row (1.81.0; the view "Redci"): the importance, the state, the identifier, the title; at the right the sign of its PR and, while the mouse is on
-  // the row, a small round button with Linear's mark (its room is kept, so nothing moves). What the card said in words is in the bubble.
-  component TaskRow: TaskBase {
-    id: tr
-    cut: titleMeasure.truncated
-    objectName: "linearRow"
-    round: Theme.radius(Style.space(6))
-    readonly property real button: Style.space(17)
-    readonly property real identX: Style.space(46)
-    readonly property real titleX: identX + view.identRoom + Style.space(8)
-    readonly property real prRoom: prSign !== "" ? Style.space(16) : 0
-    readonly property real titleW: Math.max(0, width - Style.space(9) - prRoom - button - Style.space(8) - titleX - Style.space(6))
-    CutMeasure { id: titleMeasure; of: titleText }
-    PickSign {
-      objectName: "linearPrio"
-      task: tr.modelData; host: tr; field: "priority"; lv: tr.lv
-      size: Style.space(13)
-      x: Style.space(8) + (Style.space(18) - width) / 2
-      y: (tr.height - height) / 2
-    }
-    PickSign {
-      objectName: "linearState"
-      task: tr.modelData; host: tr; field: "state"; lv: tr.lv
-      size: Style.space(12)
-      x: Style.space(29)
-      y: (tr.height - height) / 2
-    }
-    Plain {
-      objectName: "linearId"
-      x: tr.identX; y: (tr.height - height) / 2
-      font.pixelSize: Style.font.caption
-      color: view.soft
-      text: tr.ident
-    }
-    Plain {
-      id: titleText
-      objectName: "linearTitle"
-      x: tr.titleX; y: (tr.height - height) / 2
-      width: tr.titleW
-      font.pixelSize: Style.font.body
-      wrapMode: Text.NoWrap
-      maximumLineCount: 1
-      text: tr.title
-    }
-    Plain {  // the pull request of the task, at the right edge
-      objectName: "linearPr"
-      visible: tr.prSign !== ""
-      x: tr.width - Style.space(9) - width; y: (tr.height - height) / 2
-      width: Style.space(16)
-      horizontalAlignment: Text.AlignRight
-      text: tr.prSign
-      font.pixelSize: Style.space(13)
-      color: tr.prInk
-      elide: Text.ElideNone
-    }
-    LinearButton {
-      otok: view.otok
-      id: rowButton
-      objectName: "linearRowButton"
-      size: tr.button
-      x: tr.width - Style.space(9) - tr.prRoom - width
-      y: (tr.height - height) / 2
-      task: tr.modelData
-      opacity: tr.lv.undo === "" && (tr.hovered || rowButton.containsMouse) ? 1 : 0
-      enabled: opacity > 0
-      Behavior on opacity { NumberAnimation { duration: Style.duration(120) } }
-    }
-    UndoButton { otok: view.otok; tips: view;  // in the place of that button for 6 s after a change
-      visible: tr.lv.undo !== ""
-      task: tr.modelData; field: tr.lv.undo
-      size: tr.button
-      x: tr.width - Style.space(9) - tr.prRoom - width
-      y: (tr.height - height) / 2
-    }
-  }
-  // One step of a job under it (1.75.0): 21 high, the time in a field of 32, the words in one line; a click opens its chat.
-  component StepRow: Item {
-    id: step
-    required property var modelData
-    objectName: "doneStep"
-    readonly property bool hovered: stepMouse.containsMouse
-    width: parent ? parent.width : 0
-    height: Style.space(21)
-    Rectangle {
-      anchors { fill: parent; leftMargin: -Style.space(6); rightMargin: -Style.space(6) }
-      radius: Theme.radius(Style.space(9))
-      color: Theme.fill(Theme.fg(0.07))
-      border.width: Theme.edgeWidth(0, false)
-      border.color: Theme.edge("transparent", true, false)
-      opacity: step.hovered ? 1 : 0
-      Behavior on opacity { NumberAnimation { duration: Style.duration(160); easing.type: Easing.OutCubic } }
-    }
-    Plain { width: Style.space(32); anchors.verticalCenter: parent.verticalCenter; font.pixelSize: Style.font.caption; color: view.soft; text: Qt.formatTime(new Date(step.modelData.at), "HH:mm") }
-    Plain {
-      objectName: "entryText"
-      x: Style.space(40); width: parent.width - x
-      anchors.verticalCenter: parent.verticalCenter
-      font.pixelSize: Style.font.caption
-      text: step.modelData.text || step.modelData.name || ""
-    }
-    onHoveredChanged: view.tipHover(step, view.doneTipText(modelData))
-    Component.onDestruction: view.tipOff(step)
-    MouseArea {
-      id: stepMouse
-      anchors.fill: parent
-      hoverEnabled: true
-      cursorShape: Qt.PointingHandCursor
-      onPositionChanged: function(m) { if (view.mouseMoved(stepMouse, m)) view.tipMove(step, view.doneTipText(step.modelData)) }
-      onClicked: { view.tipOff(step); view.otok.openJob(step.modelData) }
-    }
-  }
-  // One thing of the day (1.75.0): an agent that works ("sada"), a job done (its steps open under it) or a group of notifications
-  // (one card, a cross takes the whole group away). The big one stands beside the column in the view of cards (the whole height of its
-  // area); the small ones are 36 high in the column, and as cards of the whole width in the view of small ones. A quiet of 3 h
-  // or more and "+N" are lines without a card (16 high). What it says is read live by its id: the line is built again only when its
-  // key changes.
-  component DayCard: ListCard {
-    overview: view
-    id: dc
-    required property var item  // what the line says of it: kind, id, the agent, the words of a pause
-    property bool wide: false  // the view of small ones: the whole width, in one line
-    property bool first: false  // the first of its list
-    readonly property var modelData: item
-    readonly property string kind: item.kind || "pause"
-    readonly property bool counted: kind !== "pause" && kind !== "more"
-    readonly property bool leads: kind === "more" || (kind === "pause" && first)  // it has its height also as the first row
-    readonly property var agent: kind === "agent" ? view.agentRow(item.agent) : null
-    readonly property var work: agent ? (view.fresh[agent.id] || agent).jobs[0] : null
-    readonly property var job: kind === "job" ? view.jobById(item.id) : null
-    readonly property var dayTask: kind === "agent" && work ? view.taskForJob(work) : kind === "job" && job ? view.taskForJob(job) : null
-    readonly property var group: kind === "note" ? view.groupById(item.id) : null
-    readonly property var newest: group ? group.notes[0] : null
-    readonly property bool asked: !!newest && N.askedTitle(newest.summary) !== ""  // "Claude is waiting for you": the title of the conversation says it, with a sign
-    readonly property var steps: job ? (job.steps || [job]) : []
-    readonly property bool many: steps.length > 1
-    readonly property bool open: many && view.jobOpen === item.id
-    readonly property bool shown: !counted || !!(work || job || newest)
-    readonly property real baseHeight: counted ? view.prCardH : Style.space(16)  // closed
-    readonly property real ran: work ? Math.max(0, view.otok.now - work.since) : 0
-    readonly property bool long: ran > view.otok.longMs
-    readonly property string timeText: kind === "agent" ? "sada" : job ? Qt.formatTime(new Date(job.at), "HH:mm") : newest ? Qt.formatTime(new Date(newest.at), "HH:mm") : ""
-    readonly property string words: view.tlWords(item)
-    // What the card does not write, in the bubble on the mouse: how long an agent works and what it said last; what a job took and said;
-    // what a notification says, and how many there are in its group. A title that is cut comes first, whole. A row (1.93.0) writes
-    // no time, so the bubble of a job or a notification begins with it.
-    readonly property string tipText: {
-      if (work) return [view.otok.duration(ran), work.said].filter(Boolean).join(" \u00B7 ")
-      var at = wide ? timeText : ""
-      if (job) return [at, view.doneTipText(job)].filter(Boolean).join(" \u00B7 ")
-      if (!newest) return ""
-      var body = String(newest.body || "").replace(/\s+/g, " ")
-      var said = [asked ? newest.summary : "", body, group.notes.length > 1 ? N.notices(group.notes.length) : ""].filter(Boolean).join(" \u00B7 ") || newest.app || ""
-      return [at, said].filter(Boolean).join(" \u00B7 ")
-    }
-    readonly property string picture: work ? (work.avatar ? Qt.resolvedUrl("assets/" + work.avatar + ".png") : view.doneIcon(work)) : job ? view.doneIcon(job) : group ? group.icon || "" : ""
-    readonly property string corner: work ? view.otok.appBadge(work) : job ? view.otok.appBadge(job) : ""
-    readonly property string glyph: work ? view.doneGlyph(work) : job ? view.doneGlyph(job) : "\u{F009A}"
-    readonly property bool cut: counted && titleMeasure.truncated
-    readonly property bool tall: big && !open  // the big card closed: the picture above, the title in up to three lines, the sign below
-    readonly property real headH: big ? Style.space(40) : baseHeight  // the line of a small card, and of the big one with its steps
-    readonly property bool onMouse: hovered || cross.hovered
-    readonly property var list: parent && parent.parent && parent.parent.parent && parent.parent.parent.contentY !== undefined ? parent.parent.parent : null
-    readonly property real signScale: tall || wide ? 1 : 0.8
-    readonly property real imgX: wide ? Style.space(11) : big ? Style.space(12) : Style.space(10)
-    readonly property real titleX: tall ? Style.space(12) : imgX + Style.space(31)
-    readonly property real countRoom: many ? countBox.width + Style.space(8) : 0
-    readonly property bool crossed: wide && kind === "note" && onMouse  // the cross takes the place of the sign
-    readonly property real taskRoom: wide && dayTask !== null ? dayTaskChip.width + Style.space(8) : 0
-    readonly property real endRoom: wide ? sign.width + Style.space(8) + taskRoom : 0  // a row, from its right edge: the sign and the task
-    // The room of the words with nothing else shown on the mouse (this decides whether the bubble needs the whole title) and with the
-    // cross of a group (a small card of the column gives it the room only while the mouse is on it).
-    readonly property real titleFull: tall ? width - Style.space(24) : wide ? width - titleX - Style.space(11) - endRoom - countRoom : width - titleX - Style.space(11) - countRoom
-    readonly property real titleW: Math.max(0, titleFull - (!tall && !wide && kind === "note" && onMouse ? Style.space(32) : 0))
-    readonly property real lineH: Math.max(1, Math.ceil(boldBodyFont.height))
-    objectName: big ? "dayBig" : kind === "job" ? "doneJob" : kind === "note" ? "noteEntry" : kind === "agent" ? "workRow" : kind === "pause" ? "tlPause" : "tlMore"
-    bare: !counted
-    visible: shown
-    hitHeight: tall ? -1 : headH
-    ink: kind === "agent" ? Theme.accent : kind === "job" ? view.signInk.done : view.signInk.notes
-    lit: open || cross.hovered || dayTaskChip.hovered  // the card stays lit while the mouse is on its cross or task badge
-    z: cross.hovered ? 20 : 0  // the bubble of the cross over the card under it
-    tipWords: counted ? (cut ? words + (tipText ? "\n" : "") : "") + tipText : ""
-    Accessible.name: counted ? (wide ? words + ", " + timeText : words) : ""
-    // Where it stands with every row closed, which is how the rows lie once it is the one open.
-    function closedY() {
-      var y = 0, kids = parent.children
-      for (var i = 0; i < kids.length && kids[i] !== dc; i++) if (kids[i].baseHeight !== undefined && kids[i].visible && kids[i].height > 0) y += kids[i].baseHeight + (list ? list.gap : 0)
-      return y
-    }
-    onClicked: {
-      if (!counted) return
-      view.tipOff(dc)
-      if (kind === "agent") { view.otok.openJob(work); return }
-      if (kind === "note") { view.otok.noteOpen(group); return }
-      if (!many) { view.otok.openJob(job); return }
-      view.jobOpen = open ? "" : item.id
-      // The open job goes to the top of the list, where there is something to scroll.
-      if (open) Qt.callLater(function() { if (dc.list && dc.list.most > 0) dc.list.contentY = Math.min(dc.list.most, dc.closedY()) })
-    }
-    CutMeasure { id: titleMeasure; of: titleText; width: dc.titleFull }  // without the room of the cross
-    DayPic {
-      soft: view.soft
-      visible: dc.counted
-      x: dc.tall ? Style.space(12) : dc.imgX
-      y: dc.tall ? Style.space(11) : (dc.headH - height) / 2
-      width: dc.tall ? Style.space(36) : Style.space(22)
-      height: width
-      radius: Theme.radius(dc.tall ? Style.space(8) : Style.space(5))
-      cornerSize: dc.tall ? Style.space(16) : Style.space(10)
-      glyphSize: dc.tall ? Style.space(20) : Style.space(13)
-      source: dc.picture; glyph: dc.glyph; corner: dc.corner
-    }
-    Plain {
-      id: titleText
-      objectName: "entryText"
-      visible: dc.counted
-      x: dc.titleX
-      y: dc.tall ? Style.space(57) : dc.wide ? (dc.headH - height) / 2 : (dc.headH - height - clockText.implicitHeight) / 2
-      width: dc.titleW
-      font.pixelSize: Style.font.body
-      font.bold: dc.big
-      wrapMode: dc.tall ? Text.Wrap : Text.NoWrap
-      maximumLineCount: dc.tall ? Math.max(1, Math.min(3, Math.floor((dc.height - y - Style.space(36)) / dc.lineH))) : 1
-      text: dc.words
-    }
-    // The sign of what it is: a ring (an agent that works), a ring that is full (a job done) or a dot (a notification). In a row
-    // (1.93.0) it stands at the end: the turning ring, a check or a bell; a question that waits has its own sign there (askMark).
-    Item {
-      id: sign
-      objectName: "daySign"
-      visible: dc.counted
-      width: dc.wide ? Style.space(14) : (dc.kind === "agent" ? Style.space(16) : Style.space(11)) * dc.signScale
-      height: width
-      opacity: dc.crossed ? 0 : 1
-      x: dc.wide ? dc.width - Style.space(11) - width : dc.titleX
-      y: dc.tall ? clockText.y + (clockText.implicitHeight - height) / 2 : dc.wide ? (dc.headH - height) / 2 : titleText.y + titleText.height + (clockText.implicitHeight - height) / 2
-      Rectangle {
-        visible: dc.kind === "job" && !dc.wide
-        anchors.fill: parent
-        radius: Theme.dot(width)
-        color: Qt.rgba(0, 0, 0, 0)
-        border.width: Style.space(2) * dc.signScale
-        border.color: dc.ink
-      }
-      Rectangle {
-        objectName: "tlDot"
-        visible: dc.kind === "note" && !dc.wide
-        anchors.centerIn: parent
-        width: Style.space(7) * dc.signScale; height: width; radius: Theme.dot(width)
-        color: dc.ink
-      }
-      Ring {
-        objectName: "tlCheck"
-        visible: dc.kind === "job" && dc.wide
-        anchors.fill: parent
-        kind: "done"
-        tint: dc.ink
-      }
-      Plain {
-        objectName: "tlBell"
-        visible: dc.kind === "note" && dc.wide && !dc.asked
-        anchors.centerIn: parent
-        elide: Text.ElideNone
-        font.pixelSize: Style.space(14)
-        color: dc.ink
-        text: "\u{F009A}"
-      }
-      Ring {
-        objectName: "tlRing"
-        visible: dc.kind === "agent"
-        anchors.fill: parent
-        kind: "start"
-        tint: dc.long ? Theme.warning : view.otok.ink(Theme.accent)
-        live: view.live
-      }
-    }
-    Plain {
-      id: clockText
-      objectName: "dayClock"
-      visible: dc.counted && !dc.wide
-      elide: Text.ElideNone
-      font.pixelSize: dc.tall ? Style.font.body : Style.font.caption
-      font.bold: dc.kind === "agent"
-      color: dc.kind === "agent" ? view.otok.ink(Theme.accent) : view.soft
-      text: dc.timeText
-      x: sign.x + sign.width + Style.space(dc.tall ? 7 : 6)
-      y: dc.tall ? dc.height - Style.space(12) - implicitHeight : titleText.y + titleText.height
-    }
-    LinearChip {
-      id: dayTaskChip
-      objectName: "dayTaskChip"
-      otok: view.otok
-      task: dc.counted && !(dc.big && dc.open) ? dc.dayTask : null
-      compact: !dc.tall
-      x: dc.tall ? clockText.x + clockText.implicitWidth + Style.space(10)
-        : dc.wide ? sign.x - Style.space(8) - width
-        : clockText.x + clockText.implicitWidth + Style.space(6)
-      y: dc.wide ? (dc.headH - height) / 2 : clockText.y + (clockText.implicitHeight - height) / 2
-      onHoveredChanged: view.tipHover(dayTaskChip, dayTaskChip.tip)
-      Component.onDestruction: view.tipOff(dayTaskChip)
-      onClicked: { view.tipOff(dayTaskChip); view.openTaskDetail(dc.dayTask) }
-    }
-    // A question that waits (1.80.1): an orange sign of it after the time (in a row in the place of the sign), in place of the words
-    // "Claude is waiting for you".
-    Rectangle {
-      id: askMark
-      objectName: "askMark"
-      visible: dc.asked
-      width: Style.space(12); height: width; radius: Theme.dot(width)
-      opacity: dc.crossed ? 0 : 1
-      x: dc.wide ? sign.x + (sign.width - width) / 2 : clockText.x + clockText.implicitWidth + Style.space(6)
-      y: dc.wide ? (dc.headH - height) / 2 : clockText.y + (clockText.implicitHeight - height) / 2
-      color: dc.ink  // the same as the dot beside the time
-      Plain { anchors.centerIn: parent; elide: Text.ElideNone; font.pixelSize: Style.space(9); font.bold: true; color: view.otok.filledInk; text: "?" }
-    }
-    // The count of the steps of a job.
-    Rectangle {
-      id: countBox
-      objectName: "dayCount"
-      visible: dc.many
-      width: Math.max(Style.space(20), countLabel.implicitWidth + Style.space(10))
-      height: Style.space(16)
-      radius: Theme.radius(height / 2)
-      color: Theme.fill(Theme.fg(0.1))
-      border.width: Theme.edgeWidth(0, false)
-      border.color: Theme.edge("transparent", false, false)
-      x: dc.tall ? dc.width - Style.space(12) - width : dc.wide ? (dayTaskChip.visible ? dayTaskChip.x : sign.x) - Style.space(8) - width : dc.width - Style.space(11) - width
-      y: dc.tall ? Style.space(11) + (Style.space(36) - height) / 2 : (dc.headH - height) / 2
-      Plain { id: countLabel; anchors.centerIn: parent; font.pixelSize: Style.font.caption; color: view.soft; text: dc.steps.length }
-    }
-    // The cross takes the whole group of a notification away; it is seen only on the mouse, in room kept for it (in a row the place of
-    // the sign), so nothing moves.
-    Chip {
-      id: cross
-      objectName: "noteForget"
-      visible: dc.kind === "note"
-      x: dc.tall ? dc.width - Style.space(12) - width : dc.wide ? sign.x + (sign.width - width) / 2 : dc.width - Style.space(8) - width
-      y: dc.tall ? dc.height - Style.space(12) - height : (dc.headH - height) / 2
-      enabled: dc.onMouse  // not a click where it cannot be seen
-      opacity: dc.onMouse ? 1 : 0
-      glyph: "\u{F0156}"
-      tip: "Obriši"
-      tipRight: true
-      tipBelow: dc.list !== null && dc.y - dc.list.contentY < dc.list.height / 2
-      onClicked: view.otok.notes.forget(dc.group ? dc.group.notes.map(function(n) { return n.id }) : [])
-    }
-    // The steps of an open job: in the small card under its line, in the big one in a list of their own (the big card does not grow).
-    Item {
-      id: stepsBox
-      objectName: "doneSteps"
-      visible: dc.open && !dc.big
-      x: dc.wide ? dc.titleX : Style.space(11)
-      y: dc.baseHeight
-      width: dc.width - x - Style.space(11)
-      height: dc.steps.length * Style.space(21)
-      Column {
-        width: parent.width
-        Repeater { model: stepsBox.visible ? dc.steps : []; StepRow {} }
-      }
-    }
-    Loader {
-      active: dc.big
-      x: Style.space(11); y: Style.space(44)
-      width: dc.width - Style.space(20)
-      height: Math.max(0, Math.floor((dc.height - Style.space(52)) / Style.space(21)) * Style.space(21))  // whole steps, so the fifth does not fade
-      sourceComponent: Item {
-        id: bigSteps
-        objectName: "doneSteps"
-        visible: dc.open
-        ScrollList {
-          objectName: "bigSteps"
-          fixed: Math.max(1, parent.height)
-          fadeOnCut: true
-          model: bigSteps.visible ? dc.steps : []
-          row: StepRow {}
-        }
-      }
-    }
-    // A quiet of 3 h or more: its words in the middle and a thin line each side. "+N": the agents that are not shown.
-    Item {
-      visible: dc.kind === "pause"
-      width: parent.width; height: dc.baseHeight
-      Rectangle { x: 0; width: Math.max(0, pauseText.x - Style.space(8)); height: 1; anchors.verticalCenter: parent.verticalCenter; color: Theme.fg(0.12) }
-      Rectangle { x: pauseText.x + pauseText.width + Style.space(8); width: Math.max(0, parent.width - x); height: 1; anchors.verticalCenter: parent.verticalCenter; color: Theme.fg(0.12) }
-      Plain { id: pauseText; objectName: "pauseText"; anchors.verticalCenter: parent.verticalCenter; x: (parent.width - implicitWidth) / 2; elide: Text.ElideNone; font.pixelSize: Style.font.caption; color: view.soft; text: dc.item.text ? "\u{F0594} " + dc.item.text : "" }
-    }
-    Plain {
-      objectName: "moreText"
-      visible: dc.kind === "more"
-      width: dc.width; height: dc.baseHeight
-      horizontalAlignment: Text.AlignHCenter; verticalAlignment: Text.AlignVCenter
-      font.pixelSize: Style.font.caption
-      color: view.soft
-      text: "+" + (dc.item.n || 0)
-    }
-  }
   // A row of the list of the day: the card of its place, as high as it is (closed, or with its steps under its line).
   component TodayRow: DayCard {
+    overview: view
     required property string rid
     required property int index
     item: keyedTl.row(rid) || ({ kind: "pause", id: rid })
@@ -1944,8 +812,8 @@ Item {
           extra: listHead.extra
         }
         Head {
-          soft: view.soft
           id: prsHead
+          soft: view.soft
           width: Style.space(28)
           sign: "\u{F04C2}"; tint: view.linearOn ? view.soft : view.signInk.prs; text: "Otvoreni PR-ovi"
           hue: view.linearOn ? "" : view.signInk.prs
@@ -2089,6 +957,7 @@ Item {
       Component {
         id: linearRow
         TaskCard {
+          overview: view
           required property string rid  // the role of KeyedModel (the list of Linear's)
           modelData: keyedLinear.row(rid) || ({})
           width: parent ? parent.width : 0
@@ -2098,6 +967,7 @@ Item {
       Component {
         id: linearLine
         TaskRow {
+          overview: view
           required property string rid
           modelData: keyedLinear.row(rid) || ({})
           width: parent ? parent.width : 0
@@ -2157,6 +1027,7 @@ Item {
             opacity: view.restOpacity
             enabled: !view.detailOn
             TaskCard {
+              overview: view
               big: true
               anchors.fill: parent
               modelData: lslot.found || lslot.kept
@@ -2184,6 +1055,7 @@ Item {
               opacity: Math.min(1, (1 - view.growT) / 0.3)
             }
             TaskCard {
+              overview: view
               enabled: view.detailOn
               big: true
               detail: true
@@ -2205,6 +1077,7 @@ Item {
         Repeater {  // 1.84.0: the board over the list; under the details it is only faded, so its columns keep where they were scrolled
           model: view.linearBoard && view.linearAll.length > 0 ? [1] : []
           TaskBoard {
+            overview: view
             width: prsArea.width
             height: prsArea.height
             opacity: view.restOpacity
@@ -2247,6 +1120,7 @@ Item {
         Repeater {
           model: underTasks
           TaskCard {
+            overview: view
             required property string rid
             required property int index
             under: true
@@ -2298,8 +1172,8 @@ Item {
         readonly property real fieldX: Style.space(B.SIZE + B.GAP) + view.jotExtra * reveal
         JotMenu { x: jotSign.x; reveal: view.jotGone ? (view.jotPick && !prsPart.visible ? 1 : 0) : jotHead.reveal }
         Head {
-          soft: view.soft
           id: jotSign
+          soft: view.soft
           width: Style.space(28)
           sign: view.jotNow.glyph; signSize: Style.space(15); tint: view.signInk.jot; hue: view.signInk.jot; text: view.jotView === "notes" ? "Zapiši" : view.jotNow.words
           tipWords: (view.jotView === "notes" ? "Zapiši" : view.jotNow.words) + " \u00B7 klik bira prikaz"
@@ -2384,6 +1258,7 @@ Item {
         Repeater {
           model: view.jotView === "notes" && view.jotCount > 0 ? 1 : 0
           JotRow {
+            overview: view
             big: true
             note: view.jotsFiltered[0] || null
             width: view.jotCount > 1 ? Style.space(202) : jotArea.width
@@ -2401,15 +1276,15 @@ Item {
             gap: Style.space(6)  // four of 36 and three gaps make the 162 of the big card
             fades: false
             model: view.jotsFiltered.slice(1, view.notesMost)
-            row: JotRow { required property var modelData; note: modelData }
+            row: JotRow { overview: view; required property var modelData; note: modelData }
           }
         }
         // The screenshots (1.87.0): the newest big, as the newest note, the next four small in two columns beside it.
         Repeater {
           model: view.jotShots
           ShotCard {
-            otok: view.otok
             id: shotIn
+            otok: view.otok
             property real enterRow: -1
             opacity: view.come(enterRow)
             transform: Translate { y: (1 - view.come(shotIn.enterRow)) * Style.space(16) }
@@ -2785,6 +1660,7 @@ Item {
         Repeater {
           model: view.tlBig ? 1 : 0
           DayCard {
+            overview: view
             big: true
             item: view.tlBig || ({ kind: "pause", id: "" })
             width: view.tlModel.length > 0 ? Style.space(202) : todayArea.width
@@ -2831,8 +1707,8 @@ Item {
           extra: Style.space(93)
         }
         Head {
-          soft: view.soft
           id: gauge
+          soft: view.soft
           width: Style.space(28)
           sign: "\u{F04C5}"; tint: view.signInk.limits; hue: view.signInk.limits; text: "Limiti"
           tipWords: "Limiti \u00B7 klik bira prikaz"
