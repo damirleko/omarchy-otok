@@ -1,5 +1,5 @@
 """watch.py: what it reads from Orca and Claude Code, and the events it makes of it."""
-import datetime, json, os, subprocess, tempfile, time, unittest
+import datetime, io, json, os, subprocess, tempfile, time, unittest
 from unittest import mock
 from otok import DIR, load
 
@@ -74,6 +74,39 @@ class AskOf(unittest.TestCase):
     def test_at_most_five_buttons(self):
         q = {"ask": {"questions": [{"prompt": "?", "options": [{"label": str(i)} for i in range(9)]}]}}
         self.assertEqual(len(w.ask_of(q)[1]), 5)
+
+
+class OneUuid(unittest.TestCase):
+    """The id of a chat is one thing: a path after it is not one, capital letters are."""
+    BAD = U1 + "/../x"
+    UP = U2.upper()
+
+    def test_said_id(self):
+        self.assertEqual(w.said_id({"key": "own:" + self.BAD + ":1"}), "")
+        self.assertEqual(w.said_id({"chat": self.BAD, "key": "k"}), "")
+        self.assertEqual(w.said_id({"chat": self.UP, "key": "k"}), self.UP)
+
+    def test_an_item_of_orca(self):
+        def to(chat):
+            item = {"status": "needs_you", "uid": "u", "owner": {"name": "Bot"}, "chat": {"id": chat}, "title": "t",
+                    "question": {"ask": {"questions": [{"prompt": "?", "options": ["Da", "Ne"]}]}}}
+            return next(iter(w.read_items([item]).values()))["to"]
+        self.assertEqual(to(self.BAD), "")
+        self.assertEqual(to(self.UP), self.UP)
+
+    def test_the_hook_of_claude_code(self):
+        ask = load("ask")
+        seen = []
+        def reached(sid):
+            with mock.patch.object(ask.sys, "stdin", io.StringIO(json.dumps({"session_id": sid, "tool_name": "x", "tool_input": {}}))), \
+                    mock.patch.dict(ask.os.environ, {}, clear=True), mock.patch.object(ask, "in_orca", return_value=False), \
+                    mock.patch.object(ask, "perm_view", side_effect=lambda *a: seen.append(sid)), \
+                    mock.patch.object(ask, "watching", return_value=False):
+                ask.main()
+        reached(self.BAD)
+        self.assertEqual(seen, [])
+        reached(self.UP)
+        self.assertEqual(seen, [self.UP])
 
 
 class SaidId(unittest.TestCase):
@@ -269,7 +302,15 @@ class Watching(unittest.TestCase):
     def test_true_only_for_a_running_watch_py(self):
         with open(self.dir + "/watch.py", "w") as f:
             f.write("import time\ntime.sleep(30)\n")
-        self.pidfile(self.spawn("python3", self.dir + "/watch.py").pid)
+        p = self.spawn("python3", self.dir + "/watch.py")
+        self.pidfile(p.pid)
+        # Right after Popen the command line of the child can still be empty.
+        end = time.monotonic() + 10
+        while time.monotonic() < end:
+            with open("/proc/%d/cmdline" % p.pid, "rb") as f:
+                if b"watch.py" in f.read():
+                    break
+            time.sleep(0.01)
         self.assertTrue(w.watching())
 
     def test_another_process_is_not_watching(self):
