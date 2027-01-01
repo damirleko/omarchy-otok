@@ -1,10 +1,8 @@
 pragma ComponentBehavior: Bound
 import QtQuick
-import Quickshell.Widgets
 import qs.Commons
 import qs.Commons as Commons
 import "theme"
-import "Doing.js" as D
 import "Lines.js" as L
 import "Running.js" as R
 
@@ -12,27 +10,12 @@ import "Running.js" as R
 // tests of known length climbs its own mountain (camps are the steps, the sign of its tool stands where it is, helpers are dots
 // beside it), one without walks the valley and shows no progress, a pull request is a flag on the summit and the song is the
 // northern light. The mountains, the sky and the stars are painted once; only small things move, while `live`.
-Item {
+CardLook {
   id: box
-  objectName: "runLines"
-  required property var otok
-  required property var model
-  property bool live: false  // on screen
-  property string picked: ""
-  signal open(string key)
-  signal hold(string key)  // hold it by the clock, or let it go
-  signal shifted()  // a thing is not where it was: a click meant for what was there is not for it
+  tick: 66  // 15 steps a second: what moves is small, and every step draws the whole card anew
 
-  readonly property bool moving: live && !Style.reduceMotion && model.items.length > 0
-  property real phase: 0
-  // 15 steps a second: what moves is small, and every step draws the whole card anew.
-  Timer { interval: 66; repeat: true; running: box.moving; onTriggered: box.phase = (box.phase + interval / 3600) % 1 }
-
-  readonly property real side: Style.space(16)
   readonly property real pad: Style.space(10)
   readonly property real edge: Style.space(8)  // what the mountains stay clear of, for the round corners of the card
-  readonly property var song: model.music
-  width: parent ? parent.width : 0
 
   function mountOf(it) { return !it.job || !!it.steps || !!(it.testing && it.testing.expect) }
   // The mountains side by side, the walkers under them. The room of the song is always kept, so that a song that begins or ends
@@ -50,20 +33,9 @@ Item {
   // As high as its things. The bubble stands beside them; where it has no room, the card grows at the bottom.
   height: Math.max(plan.bottom, tip.visible ? tip.y + tip.height + pad : 0)
 
-  property var slots: ({})
-  function repaint() { slots = L.paint(slots, model.items) }
-  onModelChanged: repaint()
   property bool ready: false
-  Component.onCompleted: { repaint(); ready = true }
-  readonly property var colors: [Theme.accent, Theme.done, Theme.violet, Theme.write].map(function(c) { return otok.ink(c) })
-  function checkColor(check) { return otok.ink(check === "fail" ? Theme.urgent : check === "ok" ? Theme.green : Theme.write) }
-  function colorOf(it) { return it.job ? colors[slots[it.id] || 0] : checkColor(it.pr.check) }
-  function alpha(color, part) { return Util.alpha(color, part) }
+  Component.onCompleted: ready = true
   function mix(color, part) { return Qt.tint(Theme.solid, Util.alpha(color, part)) }
-  function checks(pr) { return pr.check === "fail" ? "palo" : pr.total > 0 ? pr.done + "/" + pr.total : "" }
-  function find(key) {
-    return model.items.find(function(i) { return i.id === key || !!i.pr && i.pr.key === key }) || null
-  }
 
   // The path up a mountain: parts of the way across (x) and of the height (y).
   readonly property var way: [[0, 0], [0.15, 0.12], [0.33, 0.3], [0.45, 0.4], [0.62, 0.63], [0.75, 0.74], [0.88, 0.9], [1, 1]]
@@ -74,22 +46,6 @@ Item {
     }
     return 1
   }
-
-  // The thing under the mouse is picked at once; its bubble opens when the mouse rests there, and once open follows it to the
-  // next one. Leaving counts a moment later, so the gap between two does not close the bubble.
-  property var pickedSpot: null  // the item that set `picked`; one that leaves later takes nothing from the next
-  property real pointer: 0  // where across the card the mouse is
-  property point last: Qt.point(0, 0)  // where the mouse was: Qt tells of it again while the drawing moves under a still one
-  property bool told: false  // the mouse has rested: the bubble is open
-  onPickedChanged: if (picked === "") { rest.stop(); told = false } else stirred()
-  function stirred() { if (!told && picked !== "") rest.restart() }
-  Timer { id: rest; interval: 300; onTriggered: box.told = true }
-  function holds(spot, key) {
-    if (key !== "") { letGo.stop(); pickedSpot = spot; picked = key }
-    else if (pickedSpot === spot) letGo.restart()
-  }
-  function drop(spot) { if (pickedSpot === spot) { pickedSpot = null; picked = "" } }
-  Timer { id: letGo; interval: 150; onTriggered: { box.pickedSpot = null; box.picked = "" } }
 
   // The night: sky, stars, far ridges, the valley floor and, while a song plays, the northern light. Painted inside the round
   // corners of the card, once, and again only when one of these changes.
@@ -148,19 +104,9 @@ Item {
     width: box.width - 2 * box.side
     height: Style.space(30)
     opacity: box.picked === "" ? 1 : 0.3
-    ClippingRectangle {
-      id: cover
-      width: Style.space(28); height: width
-      radius: Theme.radius(Style.space(7))
-      color: Theme.fg(0.12)
-      Image { anchors.fill: parent; source: box.song ? box.song.art : ""; fillMode: Image.PreserveAspectCrop; asynchronous: true; mipmap: true }
-      Plain { anchors.centerIn: parent; visible: !box.song || !box.song.art; text: "\u{F075A}"; color: Theme.fg(0.7) }
-    }
-    Column {
-      anchors { left: cover.right; leftMargin: Style.space(10); verticalCenter: cover.verticalCenter }
-      width: parent.width * 0.6 - x
-      Plain { objectName: "runSong"; width: parent.width; font.pixelSize: Style.font.bodySmall; font.bold: true; text: box.song ? box.song.title : "" }
-      Plain { width: parent.width; visible: text !== ""; font.pixelSize: Style.font.caption; color: box.otok.dim(0.6); text: box.song ? box.song.artist : "" }
+    CardParts.Song {
+      card: box
+      words: parent.width * 0.6 - width - gap
     }
   }
 
@@ -175,7 +121,7 @@ Item {
       objectName: "runLine"
       required property string rid
       readonly property string itemId: rid
-      readonly property var it: keyed.row(rid) || ({ id: rid, job: null, pr: { key: rid, job: { since: 0 }, check: "wait", number: "", title: "", done: 0, total: 0 }, title: "", since: 0, steps: null, agents: null, testing: null, doing: "" })
+      readonly property var it: keyed.row(rid) || R.blank(rid)
       readonly property color tone: box.colorOf(it)
       readonly property var pr: it.pr
       readonly property color prTone: pr ? box.checkColor(pr.check) : tone
@@ -198,10 +144,10 @@ Item {
       readonly property real textY: mount ? (alone ? summit + Style.space(22) : base + Style.space(6)) : height / 2 - Style.space(11)
       readonly property real textW: mount ? (alone ? width * 0.3 : width - Style.space(8)) : 0
       readonly property string words: {
-        if (it.testing) return "testovi" + (percent === null ? "" : " " + percent + " %")
+        if (it.testing) return box.testWords(percent)
         return it.steps ? String(it.steps.text || "") : ""
       }
-      readonly property string mark: it.testing ? D.MARKS.test.glyph : it.doing !== "" ? D.MARKS[it.doing].glyph : ""
+      readonly property string mark: box.markOf(it)
 
       x: mount ? box.edge + column * width : 0
       y: mount ? 0 : box.plan.valley + Math.max(0, box.plan.walks.indexOf(rid)) * height
@@ -221,13 +167,7 @@ Item {
 
       HoverHandler {
         id: hover
-        onPointChanged: {
-          var p = point.scenePosition
-          if (!hovered || (p.x === box.last.x && p.y === box.last.y)) return
-          box.last = p
-          box.pointer = spot.x + point.position.x
-          box.stirred()
-        }
+        onPointChanged: box.mouseOn(hover, spot.x)
       }
       MouseArea {
         anchors.fill: parent
@@ -337,7 +277,7 @@ Item {
           anchors.centerIn: parent
           compact: true
           cut: Theme.solid
-          d: spot.it.job ? { avatar: spot.it.job.avatar, worker: spot.it.job.worker === true, sign: box.otok.tool(spot.it.job) === "amp" ? "amp" : box.otok.tool(spot.it.job) === "claude" ? "claude" : "", appIcon: box.otok.appIcon(spot.it.job) } : null
+          d: box.face(spot.it.job)
         }
       }
       // Helper agents beside it: those at work circle, those done stand still.
@@ -402,46 +342,19 @@ Item {
           text: {
             var s = spot.it.steps
             return [spot.mount ? (s ? s.n + "/" + s.of : "") : spot.words && spot.it.testing ? "testovi" : "",
-              spot.it.since > 0 ? box.otok.duration(Math.max(60000, box.otok.now - spot.it.since)) : ""].filter(Boolean).join(" · ")
+              box.lasted(spot.it.since)].filter(Boolean).join(" · ")
           }
         }
-        // How full its conversation is, yellow from 80 % (1.72.0).
-        Plain {
-          id: load
-          objectName: "runLoad"
-          readonly property int full: D.isClaude(spot.it.job) ? D.loadOf(spot.it.job) : 0
+        CardParts.Load { id: load; card: box; job: spot.it.job; anchors.verticalCenter: parent.verticalCenter }
+        CardParts.Pin {
+          card: box
+          job: spot.it.job
+          here: spot.here
+          over: true
           anchors.verticalCenter: parent.verticalCenter
-          visible: full > 0
-          elide: Text.ElideNone
-          font.pixelSize: Style.font.caption
-          font.bold: true
-          color: box.otok.ink(Theme.warning)
-          text: full + " %"
+          onClicked: box.hold(spot.rid)
         }
-        // Under the mouse the job can be held by the clock; a held one keeps its pin.
-        Item {
-          id: pin
-          objectName: "runPin"
-          readonly property bool on: !!spot.it.job && box.otok.pinKey === spot.it.job.key
-          visible: !!spot.it.job
-          anchors.verticalCenter: parent.verticalCenter
-          width: Style.space(22); height: width
-          opacity: on || spot.here ? 1 : 0
-          Plain { anchors.centerIn: parent; elide: Text.ElideNone; font.pixelSize: Style.font.body; color: pin.on ? Theme.accent : Commons.Color.popups.text; text: pin.on ? "\u{F0403}" : "\u{F0931}" }
-          MouseArea {
-            id: pinArea
-            anchors.fill: parent
-            hoverEnabled: true
-            cursorShape: Qt.PointingHandCursor
-            onClicked: box.hold(spot.rid)
-          }
-          Tip {
-            open: pinArea.containsMouse
-            anchors { right: parent.right; bottom: parent.top }
-            text: pin.on ? "Otkvači" : "Prikvači uz sat"
-          }
-        }
-        Arrow {
+        CardParts.Arrow {
           objectName: "runOpen"
           visible: !!spot.it.job
           anchors.verticalCenter: parent.verticalCenter
@@ -512,7 +425,7 @@ Item {
         cursorShape: Qt.PointingHandCursor
         onClicked: box.open(spot.pr.key)
       }
-      Arrow {
+      CardParts.Arrow {
         id: prArrow
         objectName: "runPrOpen"
         visible: !!spot.pr
@@ -537,30 +450,10 @@ Item {
     text: "+" + box.model.hidden
   }
 
-  component Arrow: Item {
-    id: arrow
-    required property color tone
-    readonly property alias hovered: press.containsMouse
-    signal clicked()
-    width: Style.space(22); height: width
-    Plain { anchors.centerIn: parent; elide: Text.ElideNone; font.pixelSize: Style.font.body; color: arrow.tone; text: "\u{F0054}" }
-    MouseArea {
-      id: press
-      anchors.fill: parent
-      hoverEnabled: true
-      cursorShape: Qt.PointingHandCursor
-      onClicked: arrow.clicked()
-    }
-  }
-
-  // The bubble of the thing under the mouse: all of its name, what goes on and what the job said last. It only shows: it takes
-  // no mouse, so what it covers is picked and clicked as if it were not there. It stands across the card from a mountain and
-  // over a row of the valley, under it where there is no room over.
-  Rectangle {
+  // The bubble stands across the card from a mountain and over a row of the valley, under it where there is no room over.
+  CardParts.Bubble {
     id: tip
-    objectName: "runTip"
-    readonly property var it: box.picked === "" ? null : box.find(box.picked)
-    readonly property bool ofPr: !!it && !!it.pr && it.pr.key === box.picked
+    card: box
     readonly property var at: {
       void box.plan; void list.count
       for (var i = 0; it && i < list.count; i++) {
@@ -570,67 +463,10 @@ Item {
       return null
     }
     visible: box.told && !!it && !!at
-    z: 2
     width: Math.min(Style.space(270), box.width - 2 * box.side)
-    height: bubble.implicitHeight + Style.space(20)
     x: !at ? 0 : at.mount ? (at.x < box.width / 2 ? box.width - box.side - width : box.side)
       : Math.max(box.side, Math.min(box.pointer - width / 2, box.width - box.side - width))
     y: !at ? 0 : at.mount ? Math.max(box.pad, Math.min(at.y - height / 2, box.plan.bottom - height - box.pad))
       : at.top - height - Style.space(4) >= box.pad ? at.top - height - Style.space(4) : at.bottom
-    radius: Theme.radius(Style.space(12))
-    color: Theme.solid
-    border { width: 1; color: it ? box.alpha(box.colorOf(it), 0.6) : "transparent" }
-    Column {
-      id: bubble
-      x: Style.space(14); y: Style.space(10)
-      width: tip.width - 2 * x
-      spacing: Style.space(3)
-      Plain {
-        objectName: "runTipTitle"
-        width: parent.width
-        wrapMode: Text.Wrap
-        maximumLineCount: 3
-        font.pixelSize: Style.font.bodySmall
-        font.bold: true
-        text: !tip.it ? "" : tip.ofPr ? "PR #" + tip.it.pr.number : tip.it.title
-      }
-      Plain {
-        width: parent.width
-        visible: text !== ""
-        wrapMode: Text.Wrap
-        maximumLineCount: 2
-        font.pixelSize: Style.font.body
-        font.bold: true
-        color: tip.it ? box.colorOf(tip.it) : Commons.Color.popups.text
-        text: !tip.it ? "" : tip.ofPr ? tip.it.pr.title : tip.it.steps ? String(tip.it.steps.text || "") : ""
-      }
-      Plain {
-        objectName: "runTipSaid"
-        width: parent.width
-        visible: text !== ""
-        wrapMode: Text.Wrap
-        maximumLineCount: 2
-        font.pixelSize: Style.font.caption
-        color: box.otok.dim(0.6)
-        text: !tip.it || tip.ofPr ? "" : tip.it.said
-      }
-      Plain {
-        objectName: "runTipMeta"
-        width: parent.width
-        visible: text !== ""
-        wrapMode: Text.Wrap
-        maximumLineCount: 2
-        font.pixelSize: Style.font.caption
-        color: box.otok.dim(0.75)
-        text: {
-          var it = tip.it
-          if (!it) return ""
-          if (tip.ofPr || !it.job) return it.pr.check === "fail" ? "provjere pale" : it.pr.total > 0 ? "provjere " + it.pr.done + "/" + it.pr.total : "provjere traju"
-          var does = it.testing ? "testira" : ({ write: "piše", read: "čita", run: "pokreće naredbu", test: "testira" })[it.doing] || ""
-          return [it.steps ? it.steps.n + "/" + it.steps.of : "", does, box.otok.duration(Math.max(60000, box.otok.now - it.since)),
-            it.agents ? "podagenti " + it.agents.done + "/" + it.agents.n : ""].filter(Boolean).join(" · ")
-        }
-      }
-    }
   }
 }

@@ -29,6 +29,10 @@ function item(job, pr, first) {
     steps: D.stepsOf(claude), agents: D.agentsOf(claude), testing: D.testingOf(claude), doing: D.signOf(claude),
     said: job ? String(job.said || "") : "" }
 }
+// What stands for a row that just went, until its item is gone
+function blank(id) {
+  return { id: id, job: null, pr: { key: id, job: { since: 0 }, check: "wait", number: "", title: "", done: 0, total: 0 }, title: "", since: 0, steps: null, agents: null, testing: null, doing: "", said: "" }
+}
 // How far tests are, in percent, by the past runs (never 100); null where that is not known
 function testPercent(testing, now) {
   return testing && testing.expect ? Math.floor(100 * D.testFill((now - testing.since) / 1000, testing.expect)) : null

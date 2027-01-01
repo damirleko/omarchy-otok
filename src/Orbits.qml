@@ -1,10 +1,8 @@
 pragma ComponentBehavior: Bound
 import QtQuick
-import Quickshell.Widgets
 import qs.Commons
 import qs.Commons as Commons
 import "theme"
-import "Doing.js" as D
 import "Lines.js" as L
 import "Running.js" as R
 
@@ -13,27 +11,13 @@ import "Running.js" as R
 // song is a ring of ticks. `picked` is the id of the job or the key of the pull request the mouse is on, `open` the one clicked.
 // Nothing that can be clicked ever goes round: the planets stand, only sparks, helpers and glows move, while `live`. Canvases
 // are painted once and again only when what they show changes.
-Item {
+CardLook {
   id: box
-  objectName: "runLines"
-  required property var otok
-  required property var model
-  property bool live: false  // on screen
-  property string picked: ""
-  signal open(string key)
-  signal hold(string key)  // hold it by the clock, or let it go
-  signal shifted()  // something is not where it was: a click meant for what was there is not for it
 
-  readonly property bool moving: live && !Style.reduceMotion && model.items.length > 0
-  property real phase: 0
-  // 30 steps a second, as Lines.qml.
-  Timer { interval: 33; repeat: true; running: box.moving; onTriggered: box.phase = (box.phase + interval / 3600) % 1 }
   function wave(turns, at) { return Math.sin((phase * turns + at) * 2 * Math.PI) }
 
-  width: parent ? parent.width : 0
   height: Style.space(300)  // always: whatever comes or goes, nothing under the drawing moves
 
-  readonly property real side: Style.space(16)
   readonly property real u: width / Style.space(540)  // the drawing is made for 540 and pressed together under a question
   readonly property real cx: width / 2
   readonly property real cy: Style.space(124)
@@ -45,10 +29,9 @@ Item {
   readonly property real blockWidth: Math.max(0, Math.min(Style.space(220), 2 * (seats[2].x - labelWidth / 2) - Style.space(8)))
   readonly property real blockY: cy + Style.space(62)
 
-  // Who is the sun and who sits where; a planet keeps its seat and its color while it lives.
+  // Who is the sun and who sits where; a planet keeps its seat while it lives.
   property string sunId: ""
   property var seatOf: ({})
-  property var slots: ({})
   function arrange(before, items) {
     var out = {}, taken = []
     var rest = items.slice(1)
@@ -65,42 +48,13 @@ Item {
   function place() {
     var items = model.items
     seatOf = arrange(seatOf, items)
-    slots = L.paint(slots, items)
     sunId = items.length ? items[0].id : ""
     keyed.source = items  // last: a new item is made knowing its place
   }
   onModelChanged: place()
   Component.onCompleted: place()
-  readonly property var colors: [Theme.accent, Theme.done, Theme.violet, Theme.write].map(function(c) { return otok.ink(c) })
-  function checkColor(check) { return otok.ink(check === "fail" ? Theme.urgent : check === "ok" ? Theme.green : Theme.write) }
-  function colorOf(it) { return it.job ? colors[slots[it.id] || 0] : checkColor(it.pr.check) }
-  function checks(pr) { return pr.check === "fail" ? "palo" : pr.total > 0 ? pr.done + "/" + pr.total : "" }
-  function checkWords(pr) { return pr.check === "fail" ? "provjere pale" : pr.total > 0 ? "provjere " + pr.done + "/" + pr.total : "provjere traju" }
   function prWords(pr) { return ["PR #" + pr.number, checks(pr)].filter(Boolean).join(" · ") }
-  function lasted(since) { return since > 0 ? otok.duration(Math.max(60000, otok.now - since)) : "" }
-  function testWords(it) {
-    if (!it.testing) return ""
-    var percent = R.testPercent(it.testing, otok.now)
-    return "testovi" + (percent === null ? "" : " " + percent + " %")
-  }
-
-  function find(key) {
-    return model.items.find(function(i) { return i.id === key || !!i.pr && i.pr.key === key }) || null
-  }
-  // As in Lines.qml: what is under the mouse is picked at once, its details open when the mouse rests there, and once open
-  // follow it to the next one. Leaving counts a moment later.
-  property var pickedNode: null  // the item that set `picked`
-  property point last: Qt.point(0, 0)  // where the mouse was
-  property bool told: false  // the mouse has rested: the details are open
-  onPickedChanged: if (picked === "") { rest.stop(); told = false } else stirred()
-  function stirred() { if (!told && picked !== "") rest.restart() }
-  Timer { id: rest; interval: 300; onTriggered: box.told = true }
-  function holds(node, key) {
-    if (key !== "") { letGo.stop(); pickedNode = node; picked = key }
-    else if (pickedNode === node) letGo.restart()
-  }
-  function drop(node) { if (pickedNode === node) { pickedNode = null; picked = "" } }
-  Timer { id: letGo; interval: 150; onTriggered: { box.pickedNode = null; box.picked = "" } }
+  function testsOf(it) { return it.testing ? testWords(R.testPercent(it.testing, otok.now)) : "" }
   readonly property var shown: told && picked !== "" ? find(picked) : null
 
   // The sky: a few stars, and the orbits with the trail behind each planet.
@@ -156,7 +110,6 @@ Item {
   }
 
   // The song: ticks on the outermost ellipse, its cover and words down on the left.
-  readonly property var song: model.music
   Canvas {
     id: ticks
     objectName: "runTicks"
@@ -193,19 +146,10 @@ Item {
     y: box.height - height - Style.space(10)
     width: Math.max(0, box.cx - box.blockWidth / 2 - Style.space(8) - x)
     height: Style.space(28)
-    ClippingRectangle {
-      id: cover
-      width: Style.space(28); height: width
-      radius: Theme.radius(Style.space(7))
-      color: Theme.fg(0.12)
-      Image { anchors.fill: parent; source: box.song ? box.song.art : ""; fillMode: Image.PreserveAspectCrop; asynchronous: true; mipmap: true }
-      Plain { anchors.centerIn: parent; visible: !box.song || !box.song.art; text: "\u{F075A}"; color: Theme.fg(0.7) }
-    }
-    Column {
-      anchors { left: cover.right; leftMargin: Style.space(8); verticalCenter: cover.verticalCenter }
-      width: Math.max(0, parent.width - x)
-      Plain { objectName: "runSong"; width: parent.width; font.pixelSize: Style.font.bodySmall; font.bold: true; text: box.song ? box.song.title : "" }
-      Plain { width: parent.width; visible: text !== ""; font.pixelSize: Style.font.caption; color: box.otok.dim(0.6); text: box.song ? box.song.artist : "" }
+    CardParts.Song {
+      card: box
+      gap: Style.space(8)
+      words: Math.max(0, parent.width - width - gap)
     }
   }
 
@@ -218,7 +162,7 @@ Item {
       objectName: "runLine"
       required property string rid
       readonly property string itemId: rid
-      readonly property var it: keyed.row(rid) || ({ id: rid, job: null, pr: { key: rid, job: { since: 0 }, check: "wait", number: "", title: "", done: 0, total: 0 }, title: "", since: 0, steps: null, agents: null, testing: null, doing: "", said: "" })
+      readonly property var it: keyed.row(rid) || R.blank(rid)
       readonly property bool sun: box.sunId === rid
       readonly property var seat: box.seats[box.seatOf[rid] || 0]
       readonly property color tone: box.colorOf(it)
@@ -262,12 +206,7 @@ Item {
 
       HoverHandler {
         id: hover
-        onPointChanged: {
-          var p = point.scenePosition
-          if (!hovered || (p.x === box.last.x && p.y === box.last.y)) return
-          box.last = p
-          box.stirred()
-        }
+        onPointChanged: box.mouseOn(hover, 0)
       }
       MouseArea {
         anchors.fill: parent
@@ -368,7 +307,7 @@ Item {
       // In the middle of the sun the sign of what it does now; in a planet the tool, or the sign of a pull request.
       Plain {
         objectName: "runSign"
-        readonly property string glyph: !node.it.job ? "\u{F04C2}" : node.it.testing ? D.MARKS.test.glyph : node.it.doing !== "" ? D.MARKS[node.it.doing].glyph : ""
+        readonly property string glyph: !node.it.job ? "\u{F04C2}" : box.markOf(node.it)
         visible: glyph !== "" && (node.sun || !node.it.job)
         x: node.ox - width / 2; y: node.oy - height / 2
         elide: Text.ElideNone
@@ -384,7 +323,7 @@ Item {
         y: node.oy - height / 2 - (aside ? node.r - Style.space(6) : 0)
         compact: true
         cut: Theme.ground
-        d: node.it.job ? { avatar: node.it.job.avatar, worker: node.it.job.worker === true, sign: box.otok.tool(node.it.job) === "amp" ? "amp" : box.otok.tool(node.it.job) === "claude" ? "claude" : "", appIcon: box.otok.appIcon(node.it.job) } : null
+        d: box.face(node.it.job)
       }
 
       // The words of a planet: a short name and one line.
@@ -408,10 +347,10 @@ Item {
             width: Math.min(implicitWidth, node.width - (full.visible ? full.width + parent.spacing : 0))
             font.pixelSize: Style.font.caption
             color: node.tone
-            text: !node.it.job ? box.checkWords(node.pr) : box.testWords(node.it) || box.lasted(node.it.since)
+            text: !node.it.job ? box.checkWords(node.pr) : box.testsOf(node.it) || box.lasted(node.it.since)
           }
           // How full its conversation is, yellow from 80 % (1.72.0).
-          Load { id: full; job: node.it.job }
+          CardParts.Load { id: full; card: box; job: node.it.job }
         }
       }
       // The words of the sun: what it does, and under it whose it is, how far and how long.
@@ -422,7 +361,7 @@ Item {
         spacing: Style.space(2)
         Plain {
           objectName: "runLabel"
-          readonly property string step: node.it.steps ? String(node.it.steps.text || "") : box.testWords(node.it)
+          readonly property string step: node.it.steps ? String(node.it.steps.text || "") : box.testsOf(node.it)
           width: parent.width
           horizontalAlignment: Text.AlignHCenter
           font.pixelSize: Style.font.subtitle
@@ -451,9 +390,9 @@ Item {
             font.pixelSize: Style.font.caption
             color: box.otok.dim(0.75)
             text: (meta.named ? "· " : "") + (!node.it.job ? box.checkWords(node.pr)
-              : [node.it.steps ? box.testWords(node.it) : "", node.it.steps ? node.it.steps.n + "/" + node.it.steps.of : "", box.lasted(node.it.since)].filter(Boolean).join(" · "))
+              : [node.it.steps ? box.testsOf(node.it) : "", node.it.steps ? node.it.steps.n + "/" + node.it.steps.of : "", box.lasted(node.it.since)].filter(Boolean).join(" · "))
           }
-          Load { id: sunLoad; job: node.it.job }
+          CardParts.Load { id: sunLoad; card: box; job: node.it.job }
         }
       }
 
@@ -487,28 +426,12 @@ Item {
           onClicked: box.open(node.pr.key)
         }
       }
-      // Under the mouse the job can be held by the clock; a held one keeps its pin.
-      Item {
-        id: pin
-        objectName: "runPin"
-        readonly property bool on: !!node.it.job && box.otok.pinKey === node.it.job.key
-        visible: !!node.it.job
+      CardParts.Pin {
+        card: box
+        job: node.it.job
+        here: node.here
         x: node.ox + node.r - Style.space(node.sun ? 10 : 6); y: node.oy - node.r - Style.space(node.sun ? 2 : 4)
-        width: Style.space(22); height: width
-        opacity: on || node.here ? 1 : 0
-        Plain { anchors.centerIn: parent; elide: Text.ElideNone; font.pixelSize: Style.font.body; color: pin.on ? Theme.accent : Commons.Color.popups.text; text: pin.on ? "\u{F0403}" : "\u{F0931}" }
-        MouseArea {
-          id: pinArea
-          anchors.fill: parent
-          hoverEnabled: true
-          cursorShape: Qt.PointingHandCursor
-          onClicked: box.hold(node.rid)
-        }
-        Tip {
-          open: pinArea.containsMouse
-          anchors { left: parent.right; leftMargin: Style.space(4); verticalCenter: parent.verticalCenter }
-          text: pin.on ? "Otkvači" : "Prikvači uz sat"
-        }
+        onClicked: box.hold(node.rid)
       }
       // The round way there.
       Rectangle {
@@ -574,7 +497,7 @@ Item {
         font.pixelSize: Style.font.subtitle
         font.bold: true
         color: tip.it ? box.colorOf(tip.it) : Commons.Color.popups.text
-        text: !tip.it ? "" : tip.prOnly ? tip.it.pr.title : tip.it.steps ? String(tip.it.steps.text || "") : box.testWords(tip.it)
+        text: !tip.it ? "" : tip.prOnly ? tip.it.pr.title : tip.it.steps ? String(tip.it.steps.text || "") : box.testsOf(tip.it)
       }
       Plain {
         objectName: "runTipMeta"
@@ -590,7 +513,7 @@ Item {
           if (!it) return ""
           if (tip.prOnly) return box.checkWords(it.pr)
           // Tests without steps stand as the step above. A count stays with its word.
-          var does = it.testing ? (it.steps ? box.testWords(it) : "") : ({ write: "piše", read: "čita", run: "pokreće naredbu", test: "testira" })[it.doing] || ""
+          var does = it.testing ? (it.steps ? box.testsOf(it) : "") : box.verb(it.doing)
           return [it.steps ? it.steps.n + "/" + it.steps.of : "", does, box.lasted(it.since),
             it.agents ? "podagenti\u00a0" + it.agents.done + "/" + it.agents.n : "", it.pr ? box.prWords(it.pr) : ""].filter(Boolean).join(" · ")
         }
@@ -607,17 +530,5 @@ Item {
         text: !tip.it || tip.prOnly ? "" : tip.it.said
       }
     }
-  }
-
-  component Load: Plain {
-    objectName: "runLoad"
-    property var job: null
-    readonly property int load: D.isClaude(job) ? D.loadOf(job) : 0
-    visible: load > 0
-    elide: Text.ElideNone
-    font.pixelSize: Style.font.caption
-    font.bold: true
-    color: box.otok.ink(Theme.warning)
-    text: load + " %"
   }
 }
