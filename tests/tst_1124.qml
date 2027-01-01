@@ -529,6 +529,24 @@ Item {
       compare(findByName(o.island, "runTipSaid"), null, "samo kad postoji")
       done(o)
     }
+    // The bubble of the last line makes the card longer; with the mouse on it it closes, and what stands under the lines comes
+    // up under the mouse.
+    function test_30_what_stands_under_the_lines_takes_no_click_as_it_comes_up_under_the_mouse() {
+      var q = function(n) { return { key: "cc:q" + n, kind: "need", app: "terminal", name: "Claude", avatar: "", text: "P", ask: "Nastavljam " + n + "?", said: "", since: Date.now() - n, pids: [], tx: "" } }
+      var o = open([job(1, { said: "Gotovo, sve prolazi, pogledaj ispis i javi se kad stigneš pa idemo dalje." })], [], function(s) { s.rawWait = [q(1), q(2)]; s.applyWait() })
+      var chip = function() { return findByName(o.island, "allRead") }
+      var at = centre(chip()), p = lines(o)[0].mapToItem(root, 200, 30)
+      mouseMove(root, p.x, p.y); mouseMove(root, p.x + 1, p.y)
+      tryVerify(function() { return !!findByName(o.island, "runTip") && centre(chip()).y > at.y + 20 }, 1500, "oblačić je produljio karticu")
+      mouseMove(root, at.x, at.y)
+      tryVerify(function() { return Math.abs(centre(chip()).y - at.y) < 1 }, 1000, "čip je došao pod miš")
+      mouseClick(root, at.x, at.y)
+      compare(o.svc.wait.length, 2)
+      wait(500)
+      mouseClick(root, at.x, at.y)
+      tryVerify(function() { return o.svc.wait.length === 0 }, 1000, "poslije klik radi")
+      done(o)
+    }
     function test_14_the_left_click_is_as_before() {
       var o = open([job(1)])
       o.svc.toggleList("T", false)

@@ -670,10 +670,14 @@ PanelWindow {
       }
       // In the list of all: clear every question and error at once.
       Item {
+        // The lines over it grow and shrink with their bubble: as long as a line that moved, it takes no click. A stamp of its
+        // own, or the lines would take none as their bubble opens.
+        property double movedAt: 0
+        onYChanged: movedAt = Date.now()
         visible: win.listed && win.otok.wait.length > 1 && (!win.otok.looking || !!win.otok.lookJob)
         width: parent.width
         height: Style.space(34)
-        Chip { anchors.centerIn: parent; glyph: "\u{F012D}"; tip: "Sve pročitano"; onClicked: win.otok.settleAll() }
+        Chip { objectName: "allRead"; anchors.centerIn: parent; glyph: "\u{F012D}"; tip: "Sve pročitano"; onClicked: if (Date.now() - parent.movedAt > 400) win.otok.settleAll() }
       }
       // What the job under the mouse said last. Always as high, so nothing jumps from row to row.
       Item {
