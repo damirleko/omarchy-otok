@@ -382,6 +382,7 @@ Item {
       setWait(s, [j]); j = s.wait[0]; s.at = "DP-1"; s.queue([{ k: "alert", job: j }]); wait(700)
       testScreen = { name: "DP-1", width: 1920, height: 420 }  // a low screen: the question is longer than the card may be
       var isl = island(s); wait(1500)
+      isl.pointed = true; wait(700)  // 1.123.0: the whole question only under the mouse
       s.choose(j, "X"); wait(300)
       var b = find(isl.contentItem || isl, "stuckForward")[0]
       verify(b, "gumb je u Island.qml")

@@ -763,9 +763,11 @@ Item {
       setup(svc, [], olds(2).concat([ask("n", "amp", 1, { where: "x".repeat(200) })]))
       island = openCard(svc)
       var lines = findAllByName(island, "rowLine")
-      var plain = lines.filter(function(t) { return t.text.indexOf("xxxx") === 0 })[0]
+      // 1.123.0: on the card of a question the name of its job is the title.
+      var plain = findAllByName(island, "rowTitle").filter(function(t) { return t.text.indexOf("xxxx") === 0 })[0]
       verify(plain, "običan redak s dugim tekstom")
       compare(plain.elide, Text.ElideRight)
+      compare(plain.lineCount, 1)
       var grp = lines.filter(function(t) { return t.text.indexOf("najstarije") >= 0 })[0]
       compare(grp.lineCount, 1)
       island.destroy(); svc.destroy()

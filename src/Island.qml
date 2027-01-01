@@ -105,6 +105,14 @@ PanelWindow {
   // Not under Damir's hands: new rows would empty the field he types in.
   function refill() { if (wanted && otok.typingKey === "" && (otok.shown.k === "alert" || otok.browsing)) fill() }
   property var filled: null  // what the rows are of
+  // The card of a question that comes by itself is brief (1.123.0): the mouse on it, or a field he types in, shows all.
+  readonly property bool alerting: !!filled && filled.k === "alert"
+  property bool pointed: false  // the mouse is on the card
+  readonly property bool reading: alerting && (pointed || otok.typingKey !== "")
+  // How high it was when the mouse came: the wider card of a long question is never lower, or the mouse could fall off
+  // its edge, and it would close and open without end.
+  property real calmHeight: 0
+  onRowsChanged: calmHeight = 0
   function take() { if (!wanted || filled === otok.shown) return false; fill(); return true }
   function identify(r) { r.id = r.kind.indexOf("linear") === 0 ? "linear" : r.group ? "older" + (r.big ? "!" : "") : r.kind + (r.big ? "!" : "") + r.jobs.map(function(j) { return j.key }).join() }
   // The one place that cuts a list of rows. What is new comes under the question with its answers open, never between the
@@ -460,12 +468,12 @@ PanelWindow {
     readonly property string sign: win.noting && !!win.noteGroup && !win.noteGroup.sum && !!win.noteGroup.notes[0] ? N.sign(win.noteGroup.notes[0]) : ""
     // A card is always 400 wide (600 for a long question), whatever its words: a long title takes a second line and
     // never widens it (Damir, 15.12.2026.; this replaces the card that grew to its rows, 9.12.).
-    readonly property real rowsWidth: Style.space(sign ? 250 : wordy ? 600 : 400)
+    readonly property real rowsWidth: Style.space(sign ? 250 : wordy && (!win.alerting || win.reading) ? 600 : 400)
     readonly property real openWidth: win.all ? (overview.item ? overview.item.wanted : Style.space(720)) : rowsWidth
     readonly property real openY: Style.bar.sizeHorizontal + Style.space(6)
     // Never past the bottom of the screen: what does not fit is scrolled.
     readonly property real mostHeight: Math.min(win.height, win.modelData.height) - openY - Style.space(24)
-    readonly property real openHeight: Math.max(Style.space(48), Math.min(win.all ? overview.height : rowsColumn.implicitHeight, mostHeight))
+    readonly property real openHeight: Math.max(Style.space(48), win.reading ? win.calmHeight : 0, Math.min(win.all ? overview.height : rowsColumn.implicitHeight, mostHeight))
     readonly property int fade: Style.duration(win.out ? 180 : 120)
 
     x: Math.round((win.width - width) / 2)
@@ -588,6 +596,8 @@ PanelWindow {
           otok: win.otok; live: win.up; come: win.come
           kind: modelData.kind; big: modelData.big === true; older: modelData.group === true
           jobs: (win.fresh[modelData.id] || modelData).jobs
+          brief: win.alerting && kind === "need" && !older
+          reading: win.reading
           onAskHintChanged: win.hint(rid, askHint)
           Component.onDestruction: win.hint(rid, "")
         }
@@ -675,7 +685,11 @@ PanelWindow {
     HoverHandler {
       // The mouse may be there since before the island closed and opened again: then only its move tells.
       function tell() { if (win.wanted) win.otok.hovered = hovered && win.out }
-      onHoveredChanged: tell()
+      onHoveredChanged: {
+        if (hovered) win.calmHeight = pill.openHeight  // before it grows
+        win.pointed = hovered
+        tell()
+      }
       onPointChanged: if (hovered) tell()
     }
   }

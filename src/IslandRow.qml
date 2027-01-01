@@ -29,6 +29,10 @@ Item {
   readonly property bool group: older && kind === "need" && many
   function toggleOlder() { otok.olderOpen = !otok.olderOpen }
   property bool alone: false  // the only row of the card
+  // A question on the card that comes by itself (1.123.0): headed by its job, no subtitle, two lines of the question;
+  // all of it while the mouse is on the card (`reading`, Island.qml).
+  property bool brief: false
+  property bool reading: false
   // Karlo's events (1.79.0): karloopen, karlomerged, karloapproved, karlochanges, karloclosed are one card each, `karlolist` is one card
   // with a line for each of several (Island.prRows). The picture and the sign are his; the line along the edge is the color of the kind.
   readonly property bool karlo: kind.indexOf("karlo") === 0 && kind !== "karlolist"
@@ -253,12 +257,13 @@ Item {
         font.pixelSize: Style.font.body
         font.bold: true
         wrapMode: Text.Wrap
-        maximumLineCount: 2
+        maximumLineCount: row.brief ? 1 : 2
         color: row.overview ? row.otok.ink(row.tint) : Commons.Color.popups.text
         text: {
           var o = row.otok
           if (row.kind === "sum") return o.sumTitle(row.jobs)
           if (row.group) return o.olderTitle(row.jobs)
+          if (row.brief && !row.perm && row.job.where) return row.job.where  // a permission still says that it is one
           if (row.job.title) return row.job.title
           if (row.alert) return o.alertTitle(row.job)
           // One alone is only its name: that it works or is done says the ring or the check at the end (Damir, 12.12.2026.).
@@ -270,7 +275,8 @@ Item {
         id: line
         objectName: "rowLine"
         // Not twice: a question of Claude is all it says.
-        visible: !row.runs && (!row.askShown || !!row.job.where || row.ask.replace(/\s+/g, " ").indexOf(String(row.job.text || "").replace(/…$/, "")) !== 0)
+        // A brief question has no subtitle; only one with nothing under the title still says what it is about.
+        visible: row.brief ? !row.askShown && !row.perm : !row.runs && (!row.askShown || !!row.job.where || row.ask.replace(/\s+/g, " ").indexOf(String(row.job.text || "").replace(/…$/, "")) !== 0)
         width: parent.width
         opacity: row.step(1)
         transform: Enter { n: 1 }
@@ -278,7 +284,7 @@ Item {
         color: row.otok.dim(0.8)
         wrapMode: Text.Wrap
         maximumLineCount: row.group || row.permTop ? 1 : row.big && !row.overview ? 3 : 2
-        text: row.ownCard ? "" : row.group ? row.otok.olderLine(row.jobs) : row.many || row.kind === "sum" ? row.otok.names(row.jobs) : row.kind === "done" && row.big ? row.otok.doneAbout(row.job) : row.big || row.askShown ? row.job.where || row.job.text
+        text: row.brief ? row.job.text || "" : row.ownCard ? "" : row.group ? row.otok.olderLine(row.jobs) : row.many || row.kind === "sum" ? row.otok.names(row.jobs) : row.kind === "done" && row.big ? row.otok.doneAbout(row.job) : row.big || row.askShown ? row.job.where || row.job.text
             : row.kind === "start" ? row.otok.startText(row.job, 40) : row.job.text
       }
     }
@@ -566,9 +572,12 @@ Item {
       width: parent.width
       font.pixelSize: Style.font.subtitle
       wrapMode: Text.Wrap
-      maximumLineCount: row.overview && !row.replying ? 3 : 40
+      maximumLineCount: row.brief && !row.reading ? 2 : row.overview && !row.replying ? 3 : 40
       bottomPadding: Style.space(more.visible || row.replying ? 0 : 4)
-      text: row.ask
+      // Brief: an empty line between paragraphs is not one of the two.
+      text: row.brief && !row.reading ? row.ask.replace(/\n\s*\n/g, "\n") : row.ask
+      // The answers under it moved: no click on them at once.
+      onLineCountChanged: if (row.brief && row.reading && !row.permTop && row.options.length) row.otok.moved()
       HoverHandler { id: askHover }
     }
     // What Claude wants to run or write, verbatim: not through plain() or Markdown, so what is read is what is allowed.
