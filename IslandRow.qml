@@ -758,36 +758,11 @@ Item {
       Chip { visible: row.overview; glyph: "\u{F04B2}"; tip: "Za 10 min"; onClicked: row.otok.snooze(row.job) }
       Chip { visible: row.overview; glyph: "\u{F012C}"; tip: "Pročitano"; ink: row.otok.dim(0.7); onClicked: row.otok.settle(row.job, false) }
     }
-    Field {
+    AnswerField {
       visible: row.typing
-      lit: true
       tint: row.tint
-      TextInput {
-        id: field
-        anchors { fill: parent; leftMargin: Style.space(12); rightMargin: Style.space(12) }
-        verticalAlignment: TextInput.AlignVCenter
-        font.family: Style.font.family
-        font.pixelSize: Style.font.bodySmall
-        color: Commons.Color.popups.text
-        selectionColor: Util.alpha(row.tint, 0.4)
-        clip: true
-        maximumLength: 2000
-        readOnly: row.sending
-        // Focus comes with the keyboard the island takes for typing.
-        onVisibleChanged: { if (visible) { text = ""; forceActiveFocus() } }
-        onActiveFocusChanged: row.otok.keyed = activeFocus
-        onTextChanged: if (row.typing) row.otok.typed = text
-        Keys.onReturnPressed: if (row.v) row.otok.ownWords(row.job, text); else row.otok.answer(row.to, text)
-        Keys.onEnterPressed: if (row.v) row.otok.ownWords(row.job, text); else row.otok.answer(row.to, text)
-        Keys.onEscapePressed: row.otok.leaveField(text)
-        Plain {
-          anchors.verticalCenter: parent.verticalCenter
-          visible: field.text === ""
-          font.pixelSize: Style.font.bodySmall
-          color: Theme.sheer ? Theme.fg(0.55) : row.otok.dim(0.65)
-          text: row.v ? "Odgovor, Enter potvrđuje, Esc odustaje" : "Odgovor, Enter šalje, Esc odustaje"
-        }
-      }
+      otok: row.otok; job: row.job; to: row.to; v: row.v
+      sending: row.sending; typing: row.typing
     }
     // The one thing to do here. For a question it turns into the answers.
     Row {

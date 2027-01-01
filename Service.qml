@@ -371,9 +371,11 @@ Item {
   property double timerLeft: 0
   readonly property bool timerOn: timerTotal > 0
   readonly property bool timerPaused: timerOn && timerEnd === 0
+  property bool demoTimer: false  // the running timer is a made-up one (IPC demo)
   function startTimer(minutes) {
     var m = Number(minutes)
     if (!(m > 0) || m > 999) return false
+    demoTimer = false
     timerTotal = Math.round(m * 60000)
     timerLeft = 0
     timerEnd = Date.now() + timerTotal
@@ -384,7 +386,7 @@ Item {
     if (timerEnd > 0) { timerLeft = Math.max(0, timerEnd - Date.now()); timerEnd = 0 }
     else { timerEnd = Date.now() + timerLeft; timerLeft = 0 }
   }
-  function closeTimer() { timerTotal = 0; timerEnd = 0; timerLeft = 0 }
+  function closeTimer() { timerTotal = 0; timerEnd = 0; timerLeft = 0; demoTimer = false }
   function timerWords(ms) { var m = ms / 60000; return (m === Math.round(m) ? String(m) : m.toFixed(1).replace(".", ",")) + " min" }
   function timerRang() {
     if (!timerOn) return
@@ -429,6 +431,10 @@ Item {
   // Whether the open list has the song, kept while it is open: from its opening (musicListed) and from a song that starts under it.
   // The close, the click and what the island draws all go by this, so an old pause that was no part of the list cannot hold it open.
   property bool musicHeld: false
+  // So does the timer, once it counted while the list is up: a pause from its drop does not take it away.
+  property bool timerHeld: false
+  onTimerEndChanged: if (timerEnd > 0 && shown) timerHeld = true
+  onTimerOnChanged: closeEmpty()
   function musicListed() { return !!music && !AC.pausedOld(musicPausedAt, Date.now()) }
   function notePause(anew) {
     var plays = !!music && music.isPlaying === true
@@ -912,7 +918,7 @@ Item {
   function limitTint(left) { return left <= 5 ? Theme.urgent : left <= 20 ? Theme.warning : Theme.accent }
   // Something to list: who asks, who works, pull requests and music. The limits are not a list (1.72.0): they are the rings of the overview.
   // What the open list has to show. closeEmpty asks the function, not the property: a handler of `music` runs before the property is made anew.
-  function listHeld() { return wait.length + busy.length + prs.length > 0 || (!!music && musicHeld) }
+  function listHeld() { return wait.length + busy.length > 0 || filming || (timerOn && timerHeld) || (!!music && musicHeld) }
   readonly property bool hasList: listHeld()
   // ---- the trail by the clock (1.79.0): the news that nobody looked at
   //
@@ -1354,6 +1360,7 @@ Item {
     leftAt = 0  // the line of a card that goes stays as it is
     pausedAt = 0
     musicHeld = false
+    timerHeld = false
     olderOpen = false  // a closed card or overview opens again with the group shut
     if (ended) rest.restart()
     looking = onMini = opening = hovered = false
@@ -2284,7 +2291,7 @@ Item {
     openFor("all", screenName, there)
   }
   // A click on the small island: everything there is, and closed with the next one (Damir, 6.12.2026.).
-  function listable() { return wait.length + busy.length + prs.length > 0 || musicListed() }
+  function listable() { return wait.length + busy.length > 0 || filming || timerEnd > 0 || musicListed() }
   function toggleList(screenName, there) {
     if (browsing && !looking && (shown.k !== "live" || !listable())) { close(); return }
     if (covered || calendar || typingKey !== "") return
@@ -2293,7 +2300,7 @@ Item {
   }
   function openFor(k, screenName, there) {
     if (!onScreen(screenName)) shown = null  // it opens anew, on this screen
-    if (k === "list") musicHeld = musicListed()
+    if (k === "list") { musicHeld = musicListed(); timerHeld = timerEnd > 0 }
     looking = false
     lookJob = null
     onMini = there === true  // not when another panel lies over the bar: the bar passes that click on, and nobody would leave
@@ -2807,6 +2814,9 @@ Item {
       if (snapshot !== "") try { s = JSON.parse(snapshot) } catch (e) { return "nije JSON" }
       root.demo = snapshot !== ""
       root.demoMusic = s && s.music || null
+      // A made-up timer goes without a word; a real one stays as it is, and then there is no made-up one.
+      if (root.demoTimer) root.closeTimer()
+      if (root.demo && s.timer && !root.timerOn && root.startTimer(s.timer.minutes)) { root.timerEnd -= s.timer.ran || 0; root.demoTimer = true }
       if (root.demo) { film.take(Object.assign({}, film.none, s.live)); root.takeNews({ limits: s.limits, prs: s.prs, open: s.open, trail: s.trail }); root.take(s); return "ok" }
       root.live = false; root.ended = null; calm.stop(); dropAnim.stop(); root.dropping = false; root.demoTools = null
       root.shown = null; root.pending = ({}); root.buffer = []; root.active = []; root.rawWait = []; root.applyWait()

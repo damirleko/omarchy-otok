@@ -105,7 +105,7 @@ Rectangle {
         border.width: Theme.wire ? 1 : 0
         border.color: Theme.edge("transparent", false, false, answer.tint)
         // A star in the color of the question says it is the advised one (Damir, 12.12.2026.: less text).
-        Plain { id: advised; anchors.centerIn: parent; elide: Text.ElideNone; font.pixelSize: Style.font.caption; color: answer.lit ? words.ink : answer.tint; text: "\u{F04CE}"; Accessible.name: "Preporučeno" }
+        Plain { id: advised; anchors.centerIn: parent; elide: Text.ElideNone; font.pixelSize: Style.font.caption; color: answer.lit ? words.ink : Theme.ink(answer.tint); text: "\u{F04CE}"; Accessible.name: "Preporučeno" }
       }
     }
     Plain {

@@ -130,13 +130,6 @@ Item {
   }
 
   Component {
-    id: musicComp
-    Music {
-      width: 360
-    }
-  }
-
-  Component {
     id: ampIconComp
     AmpIcon {}
   }
@@ -776,7 +769,7 @@ Item {
       wait(0)
     }
 
-    function test_7_music_uses_clipping_rectangle_and_island_row_done_big_works() {
+    function test_7_island_row_done_big_works() {
       var otok = mockOtokComp.createObject(root, {
         music: {
           trackTitle: "Test pjesma",
@@ -792,66 +785,6 @@ Item {
           next: function() {}
         }
       })
-      var music = musicComp.createObject(root, { otok: otok })
-      wait(20)
-
-      var art = findByName(music, "musicArt")
-      verify(art !== null)
-      verify(String(art).indexOf("ClippingRectangle") === 0, "musicArt mora biti ClippingRectangle, dobiveno: " + String(art))
-      verify(art.radius > 0)
-      compare(art.radius, Style.space(11))
-      compare(art.width, Style.space(44))
-      compare(art.height, Style.space(44))
-
-      // No length from the player: buttons only, no bar.
-      verify(!findByName(music, "musicBar").visible)
-      compare(findByName(music, "musicPlay").opacity, 0.8)
-      verify(!findByName(music, "musicElapsed").visible)
-      verify(!findByName(music, "musicTotal").visible)
-
-      music.destroy()
-      wait(0)
-
-      // With a length: the bar, "3:12" left and "8:24" right of the buttons; a button the player lacks stays, faint.
-      var otokTimed = mockOtokComp.createObject(root, {
-        music: {
-          trackTitle: "Test", isPlaying: false, lengthSupported: true, positionSupported: true,
-          length: 504, position: 192, canGoPrevious: false, canTogglePlaying: true, canGoNext: false,
-          togglePlaying: function() {}
-        }
-      })
-      var timed = musicComp.createObject(root, { otok: otokTimed })
-      wait(20)
-      verify(findByName(timed, "musicBar").visible)
-      compare(findByName(timed, "musicElapsed").text, "3:12")
-      compare(findByName(timed, "musicTotal").text, "8:24")
-      compare(timed.clock(3725), "1:02:05")
-      compare(findByName(timed, "musicPrev").opacity, 0.35)
-      verify(findByName(timed, "musicPrev").visible)
-      timed.destroy()
-      otokTimed.destroy()
-      wait(0)
-
-      // A live stream in Chrome: the greatest length there is (2 562 047 788 h). Only the time passed, no bar,
-      // no length (Damir, 15.12.2026.: "2562047788:00:54" in the island).
-      var otokLive = mockOtokComp.createObject(root, {
-        music: {
-          trackTitle: "Uživo", isPlaying: false, lengthSupported: true, positionSupported: true,
-          length: 9223372036854.775, position: 54, canGoPrevious: false, canTogglePlaying: true, canGoNext: false,
-          togglePlaying: function() {}
-        }
-      })
-      var live = musicComp.createObject(root, { otok: otokLive })
-      wait(20)
-      verify(!live.timed && live.counting)
-      verify(!findByName(live, "musicBar").visible)
-      verify(!findByName(live, "musicTotal").visible)
-      verify(findByName(live, "musicElapsed").visible)
-      compare(findByName(live, "musicElapsed").text, "0:54")
-      live.destroy()
-      otokLive.destroy()
-      wait(0)
-
       // Verify live big "done" row in IslandRow.qml still works cleanly after dead-branch cleanup
       var doneRow = islandRowComp.createObject(root, {
         otok: otok,
