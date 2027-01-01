@@ -334,6 +334,7 @@ Item {
           }
         }
         Item {
+          id: tunnel
           objectName: "runTunnel"
           visible: !!line.way.tunnel
           x: line.way.tunnel ? line.way.tunnel[0] : 0
@@ -347,7 +348,7 @@ Item {
               required property int index
               x: Style.space(20) * (index + 1)
               y: Style.space(1)
-              width: Style.space(9); height: parent.height - 2 * y
+              width: Style.space(9); height: tunnel.height - 2 * y
               radius: width / 2
               color: "transparent"
               border { width: 1; color: box.alpha(line.tone, 0.3) }

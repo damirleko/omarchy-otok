@@ -5,7 +5,7 @@ import qs.Commons
 import "../src"
 import "izvor.js" as Izvor
 
-// 1.125.0: Uspon, izgled kartice na prelazak mišem. Pravi Service i Island, u kojem Loader umjesto Lines.qml uzme Climb.qml.
+// 1.125.0: Uspon, izgled kartice na prelazak mišem. Pravi Service i Island, s izgledom Uspon odabranim u postavkama.
 Item {
   id: root
   width: 1920
@@ -37,8 +37,7 @@ Item {
   property var testScreen: ({ name: "T", width: 1920, height: 1080 })
   function loadIsland(svc) {
     testOtok = svc
-    var src = Izvor.strict(read("Island.qml"), "Island.qml").replace("sourceComponent: Lines {", "sourceComponent: Climb {").text
-    src = src.replace(/^.*(WlrLayershell|BackgroundEffect)\..*$/mg, "")
+    var src = read("Island.qml").replace(/^.*(WlrLayershell|BackgroundEffect)\..*$/mg, "")
     src = Izvor.strict(src, "Island.qml").replace("anchors { top: true; left: true; right: true }", "width: 1920")
       .replace("required property var otok", "property var otok: root.testOtok")
       .replace("required property var modelData", "property var modelData: root.testScreen").text
@@ -68,6 +67,7 @@ Item {
 
     function open(jobs, prs, over) {
       var svc = loadRealService()
+      svc.setCardLook("climb")
       svc.active = jobs
       svc.prs = prs || []
       if (over) over(svc)

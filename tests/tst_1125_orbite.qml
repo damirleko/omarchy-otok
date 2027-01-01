@@ -5,8 +5,8 @@ import qs.Commons
 import "../src"
 import "izvor.js" as Izvor
 
-// 1.125.0: Orbite, drugi izgled kartice na prelazak mišem. Pravi Service i Island, u kojem Loader umjesto Lines.qml učitava
-// Orbits.qml (isto sučelje).
+// 1.125.0: Orbite, drugi izgled kartice na prelazak mišem. Pravi Service i Island, s izgledom Orbite
+// odabranim u postavkama.
 Item {
   id: root
   width: 1920
@@ -42,8 +42,7 @@ Item {
       .replace("anchors { top: true; left: true; right: true }", "width: 1920")
       .replace("required property var otok", "property var otok: root.testOtok")
       .replace("required property var modelData", "property var modelData: root.testScreen").text
-    // The choice of the look (another part of 1.125.0) may have replaced the Loader's Lines already.
-    return Qt.createQmlObject(text.replace("sourceComponent: Lines {", "sourceComponent: Orbits {"), root, Qt.resolvedUrl("../src/Island.qml"))
+    return Qt.createQmlObject(text, root, Qt.resolvedUrl("../src/Island.qml"))
   }
 
   function job(n, over) {
@@ -64,6 +63,7 @@ Item {
     // `looked`: what the mouse on the small island is on, when not the first job.
     function open(list, prs, over, looked) {
       var svc = loadRealService()
+      svc.setCardLook("orbits")
       svc.active = list
       svc.prs = prs || []
       if (over) over(svc)
