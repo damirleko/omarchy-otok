@@ -12,11 +12,9 @@ import "LinearInk.js" as LI
 import "Buttons.js" as B
 
 // Overview card (1.70.0): on top, over both sides, a card for each thing that goes on (the recording, the music, the agents
-// that work, the reminders); under them, on the left, who asks, the open pull requests and the quick notes; on the right
-// Amp's places (only while Amp works), the day (1.75.0: cards of the jobs done and the notifications, newest first, with the agents
-// that have no card; the big card and a list beside it, or small cards only) and the limits as widgets (1.73.0: a big card for the active Claude, small ones for the rest; the notes are
-// cards too, in an area as high). Both sides are as wide. The quick icons are in the foot. A part with nothing
-// in it is not shown.
+// that work, the reminders) and under them the questions of the agents (1.107.0). Below, on the left, the open pull requests
+// (or Linear's tasks) and the quick notes; on the right Amp's places (only while Amp works), the day and the limits. Both
+// sides are as wide. The quick icons are in the foot. A part with nothing in it is not shown.
 Item {
   id: view
   required property var otok
@@ -101,24 +99,18 @@ Item {
   // The room of the number of a PR and of the identifier of a task: the longest of those in the list, so a long one (#12345, DESIGN-123) never reaches the title and a short one leaves no gap.
   FontMetrics { id: numberFont; font.family: Style.font.family; font.pixelSize: Style.font.bodySmall }
   FontMetrics { id: identFont; font.family: Style.font.family; font.pixelSize: Style.font.caption }
-  readonly property real numberRoom: {
-    var most = 0, f = numberFont.font.pixelSize
-    prsRaw.forEach(function(p) { most = Math.max(most, numberFont.advanceWidth("#" + String(p.url || "").split("/").pop())) })
-    return f > 0 ? Math.ceil(most) : 0
-  }
-  FontMetrics { id: boldIdentFont; font.family: Style.font.family; font.pixelSize: Style.font.caption; font.bold: true }  // a small card of a task writes it bold
-  function longestIdent(metrics) {
+  function widest(metrics, list, word) {
     var most = 0, f = metrics.font.pixelSize
-    linearRaw.forEach(function(t) { most = Math.max(most, metrics.advanceWidth(String(t.id || ""))) })
+    list.forEach(function(x) { most = Math.max(most, metrics.advanceWidth(word(x))) })
     return f > 0 ? Math.ceil(most) : 0
   }
-  readonly property real identRoom: longestIdent(identFont)
-  readonly property real boldIdentRoom: longestIdent(boldIdentFont)
-  readonly property real boldNumberRoom: {  // a tall small card of a PR writes the number as a task's identifier is written
-    var most = 0, f = boldIdentFont.font.pixelSize
-    prsRaw.forEach(function(p) { most = Math.max(most, boldIdentFont.advanceWidth("#" + String(p.url || "").split("/").pop())) })
-    return f > 0 ? Math.ceil(most) : 0
-  }
+  function hashNumber(p) { return "#" + String(p.url || "").split("/").pop() }
+  function identOf(t) { return String(t.id || "") }
+  readonly property real numberRoom: widest(numberFont, prsRaw, hashNumber)
+  FontMetrics { id: boldIdentFont; font.family: Style.font.family; font.pixelSize: Style.font.caption; font.bold: true }  // a small card of a task writes it bold
+  readonly property real identRoom: widest(identFont, linearRaw, identOf)
+  readonly property real boldIdentRoom: widest(boldIdentFont, linearRaw, identOf)
+  readonly property real boldNumberRoom: widest(boldIdentFont, prsRaw, hashNumber)  // a tall small card of a PR writes the number as a task's identifier is written
   function prDraft(p) { return p.draft === true && p.kind !== "prfail" && p.kind !== "prwait" }
   // Which PR is the big one: Damir's first with failing checks; else (1.76.0) Damir's first whose checks run; else Damir's first
   // finished one that is no draft; else the first of the list, whose ever it is. Karlo's PR is never red, but it can be the big one.
@@ -359,10 +351,10 @@ Item {
   function listChanged() { prsList.contentY = 0; tipOff(null); prsFade.restart(); settled = false; settleLater() }
   onListFlatChanged: listChanged()
   // Which kind of rows the list holds, and whether they are cards or lines. On a switch the rows go first, then the kind of row changes, then the new rows come: a row of one kind never meets the model of the other.
-  // The choice of the view is open (the icon is a capsule with the views) until the icon is clicked again, the list changes or the overview closes.
   property bool listLinear: linearOn
   property bool listLines: rowsMode
   property bool listGate: true
+  // The choice of the view is open (the icon is a capsule with the views) until the icon is clicked again, the list changes or the overview closes.
   property bool listPick: false
   function retarget() { listGate = false; listLinear = linearOn; listLines = rowsMode; listGate = true; listChanged() }
   property bool made: false  // the first reading of the list's choice is no switch
@@ -374,11 +366,9 @@ Item {
     settleLater()
   }
   function linearAtText() {
-    var at = Number(otok.linearAt) || 0
-    return linearRaw.length + (at > 0 ? " \u00B7 od " + Qt.formatTime(new Date(at), "HH:mm") : "")
+    return linearRaw.length + (linearAt0 > 0 ? " \u00B7 od " + Qt.formatTime(new Date(linearAt0), "HH:mm") : "")
   }
   onTodayRowsChanged: { tlList.contentY = 0; tipOff(null); todayFade.restart(); settled = false; settleLater() }
-  onPrMostChanged: { settled = false; settleLater() }
   function changeTodayView() { otok.toggleTodayView(); jobOpen = ""; tlList.contentY = 0 }
   readonly property int notesMost: 5  // quick notes in their area: the big card and four small ones
   // A note that was not there before (new, or one given back) comes first in the list; one that comes at the end (the file gives the fifth back after a tick) is not new: the list goes to its top so it is seen. The
@@ -557,12 +547,17 @@ Item {
     }
   }
   component Small: Plain { font.pixelSize: Style.font.bodySmall }
-  function limitLabel(l) { return otok.limitLabel(l) }
-  function limitRowLabel(l) {
-    if (l.rowLabel) return l.rowLabel
-    if (l.group === "Claude Fable") return "Fable"
-    return l.short === "5h" ? "5 h" : "Tj."
+  // The words of `of` at the width they have with nothing else shown, not drawn: whether they are cut says whether the bubble has them whole.
+  component CutMeasure: Plain {
+    required property Text of
+    visible: false
+    width: of.width
+    font: of.font
+    wrapMode: of.wrapMode
+    maximumLineCount: of.maximumLineCount
+    text: of.text
   }
+  function limitLabel(l) { return otok.limitLabel(l) }
   function accountTip(g) {
     var parts = []
     if (g.accountFull || g.account) parts.push(g.accountFull || g.account)
@@ -596,8 +591,6 @@ Item {
     blank()
     offerJot()
   }
-  // A note that could not be saved is offered in the field of the overview that is open, and only when the field is empty and
-  // the keyboard is free. It stays in the queue of the service until it is sent again or Damir empties the field (`offered`).
   property bool open: true
   // The way in (1.98.0): as the overview comes onto the screen its cards appear from the top and the bars of the limits fill.
   // Only what stands there then moves (it gets its `enterRow`); a card made later is simply there.
@@ -619,6 +612,8 @@ Item {
   // How far (0 to 1, slower at the end) a step of the way in is that begins at `from` ms and takes `ms`.
   function enterPart(from, ms) { return 1 - Math.pow(1 - Math.max(0, Math.min(1, (enterMs - from) / ms)), 3) }
   function come(row) { return row < 0 ? 1 : enterPart(row * 40, 280) }
+  // A note that could not be saved is offered in the field of the overview that is open, and only when the field is empty and
+  // the keyboard is free. It stays in the queue of the service until it is sent again or Damir empties the field (`offered`).
   property bool offered: false
   property bool blanking: false
   property int lostSeen: 0
@@ -670,7 +665,7 @@ Item {
   // pair for each theme, the yellow and the blue from the theme itself; only the PR purple is new.
   readonly property bool lightTheme: Theme.light
   readonly property var signInk: ({
-    work: lightTheme ? "#C4552F" : "#D97757", done: Theme.done, jot: otok.ink(Theme.warning),
+    done: Theme.done, jot: otok.ink(Theme.warning),
     prs: Theme.pr, notes: Theme.mic, limits: otok.ink(Theme.accent)
   })
   // Linear's own colors (1.80.0), as the sketch has them: the lilac of its logo, the orange of an urgent task, the ground of the round button.
@@ -1064,6 +1059,29 @@ Item {
   }
   // What an empty area of the quick notes' place says (1.87.0).
   component Hint: Small { anchors.centerIn: parent; color: view.soft }
+  // The input inside a Field of the overview.
+  component FieldInput: TextInput {
+    verticalAlignment: TextInput.AlignVCenter
+    font.family: Style.font.family
+    font.pixelSize: Style.font.bodySmall
+    color: Commons.Color.popups.text
+    selectionColor: Util.alpha(Theme.accent, 0.4)
+    clip: true
+  }
+  component EnterSign: Plain {  // Enter sends what is typed
+    anchors { right: parent.right; rightMargin: Style.space(12); verticalCenter: parent.verticalCenter }
+    elide: Text.ElideNone
+    font.pixelSize: Style.font.body
+    color: view.soft
+    text: "\u21B5"
+  }
+  // The place of a big card: it keeps what it last found, so the card does not empty while it goes.
+  component Slot: Item {
+    property var found
+    property var kept: ({})
+    onFoundChanged: if (found) kept = found
+    Component.onCompleted: if (found) kept = found
+  }
   // A part of the right column, with a line over it unless it is the first.
   component Part: Item {
     property bool first: false
@@ -1145,16 +1163,7 @@ Item {
       maximumLineCount: jotRow.big ? 4 : 1
       text: jotRow.note ? jotRow.note.text : ""
     }
-    // The same words at the whole width, not drawn: they say whether the card needs its bubble.
-    Plain {
-      id: jotMeasure
-      visible: false
-      width: jotRow.textFull
-      font: jotText.font
-      wrapMode: jotText.wrapMode
-      maximumLineCount: jotText.maximumLineCount
-      text: jotText.text
-    }
+    CutMeasure { id: jotMeasure; of: jotText; width: jotRow.textFull }  // at the whole width: the date alone does not cut them
     Small {
       id: whenText
       objectName: "jotWhen"
@@ -1187,8 +1196,8 @@ Item {
     }
   }
   // The card of the upper lists (1.75.0), small (gray) or big (the color of its kind): its ground, its mouse and its bubble; what stands
-  // in it is the card's own (a PR below, the day in 1.75.0 B). The colors are the theme's, a ground and an edge that grow while the
-  // mouse is on it or its steps are open. Nothing moves and nothing grows (1.76.0: but the ground of the big PR card, `heat`).
+  // in it is the card's own (a PR below, the day). The colors are the theme's, a ground and an edge that grow while the
+  // mouse is on it or its steps are open. The ground of the big PR card grows stronger on news of it (1.76.0, `heat`).
   component ListCard: Item {
     id: card
     property real enterRow: -1
@@ -1266,10 +1275,25 @@ Item {
   Image { id: trailProbe; visible: false; cache: false; width: 1; height: 1; sourceSize: Qt.size(1, 1); source: view.trailAvatar.charAt(0) === "/" ? "file://" + view.trailAvatar : "" }
   Image { id: cacheProbe; visible: false; cache: false; width: 1; height: 1; sourceSize: Qt.size(1, 1); source: view.avatarCache.charAt(0) === "/" ? "file://" + view.avatarCache : "" }
   Timer { interval: 30000; repeat: true; running: view.live && cacheProbe.status === Image.Error; onTriggered: { var u = cacheProbe.source; cacheProbe.source = ""; cacheProbe.source = u } }  // the file may come after the island opened
-  function plural(n, one, few, many) { return n % 10 === 1 && n % 100 !== 11 ? one : n % 10 >= 2 && n % 10 <= 4 && (n % 100 < 12 || n % 100 > 14) ? few : many }
+  // A small tag with the author or the repository.
+  component Tag: Rectangle {
+    property alias text: tagLabel.text
+    readonly property real natural: Math.min(tagLabel.implicitWidth + Style.space(8), Style.space(96))
+    objectName: "prTagBox"
+    width: natural
+    radius: Theme.radius(Style.space(4))
+    color: Theme.fill(Theme.fg(0.07))
+    border.width: Theme.edgeWidth(0, false)
+    border.color: Theme.edge("transparent", false, false)
+    Plain {
+      id: tagLabel
+      anchors { left: parent.left; right: parent.right; leftMargin: Style.space(4); rightMargin: Style.space(4); verticalCenter: parent.verticalCenter }
+      font.pixelSize: Style.font.caption
+      color: view.soft
+    }
+  }
   // What a PR is, for its card and for its row (1.81.0): the readings of it, the words of its bubble, and what a click does.
   component PrBase: ListCard {
-    id: pb
     required property var modelData
     readonly property string author: modelData.author || ""  // empty for Damir's own
     readonly property string kind: modelData.kind || ""
@@ -1288,7 +1312,7 @@ Item {
     readonly property string sign: ({ merged: "\u{F062D}", draft: "\u{F4DD}", fail: "\u{F015A}", wait: "\u{F0150}", conf: "\u{F0026}", comm: "\u{F0188}", ok: "\u{F05E1}" })[mark] || "\u{F09DE}"
     // The conflict has no word (1.80.1): its sign says it, and the bubble has "sukob s mainom".
     readonly property string word: mark === "merged" ? "spojeno" : author ? ""
-      : mark === "comm" ? comments + " " + view.plural(comments, "komentar", "komentara", "komentara") : mark === "wait" && total > 1 ? done + " / " + total : ""
+      : mark === "comm" ? comments + " " + N.plural(comments, "komentar", "komentara", "komentara") : mark === "wait" && total > 1 ? done + " / " + total : ""
     readonly property color signInk: mark === "merged" ? view.signInk.prs : red ? view.otok.ink(Theme.urgent)
       : mark === "conf" && !author ? view.otok.ink(Theme.urgent) : mark === "comm" ? view.otok.ink(Theme.warning)
       : ring || mark === "ok" ? view.otok.ink(Theme.accent) : view.soft
@@ -1301,7 +1325,7 @@ Item {
     // What the bubble adds to it: the conflict, the comments not settled (Damir's own), how far the checks are.
     readonly property string moreText: [
       conflict ? "sukob s mainom" : "",
-      comments > 0 && !author ? comments + " " + view.plural(comments, "neriješen komentar", "neriješena komentara", "neriješenih komentara") : "",
+      comments > 0 && !author ? comments + " " + N.plural(comments, "neriješen komentar", "neriješena komentara", "neriješenih komentara") : "",
       kind === "prwait" && total > 1 ? done + " od " + total + " provjera gotovo" : ""
     ].filter(function(t) { return t !== "" }).join("\n")
     property bool cut: false  // the title is cut, so the bubble has it whole
@@ -1316,7 +1340,7 @@ Item {
   // One open PR as a card (1.75.0). Small (the number and the repository or author under the title) and the big one (the number, the tag,
   // the title in up to four lines, the sign of the checks below) stand beside each other; the view of rows is PrRow (1.81.0).
   // 1.76.0: the sign is the heaviest of what is the matter (checks failed, checks run, a conflict, comments not settled, checks passed),
-  // with its word ("sukob", "2 komentara", "5 / 7", "spojeno") beside it, in the line under the title of a small card.
+  // with its word ("2 komentara", "5 / 7", "spojeno") beside it, in the line under the title of a small card.
   // Karlo's PR shows no comments, and its conflict is a gray sign without a word.
   component PrCard: PrBase {
     id: pc
@@ -1355,16 +1379,7 @@ Item {
       if (mark === "merged") leaveAnim.restart()
     }
     Component.onCompleted: if (big && view.warm && !Style.reduceMotion) enterAnim.start()
-    // The same words at the width they have, not drawn: whether the title is cut says whether the bubble has it whole.
-    Plain {
-      id: titleMeasure
-      visible: false
-      width: pc.titleW
-      font: titleText.font
-      wrapMode: titleText.wrapMode
-      maximumLineCount: titleText.maximumLineCount
-      text: pc.modelData.text || ""
-    }
+    CutMeasure { id: titleMeasure; of: titleText }
     Plain {  // the sign of the checks: small ones at the left in a field of 22, the big one below, from the left edge of the title
       objectName: "prSign"
       visible: !pc.ring
@@ -1433,25 +1448,13 @@ Item {
       color: pc.tall ? view.soft : Commons.Color.popups.text
       text: pc.number
     }
-    Rectangle {  // the author or the repository, as a small tag
-      id: tagBox
-      objectName: "prTagBox"
+    Tag {  // the author or the repository
       visible: pc.big
-      width: pc.face !== "" ? Style.space(22) : Math.min(tagLabel.implicitWidth + Style.space(8), Style.space(96))
+      width: pc.face !== "" ? Style.space(22) : natural
       height: Style.space(16)
       x: pc.width - Style.space(12) - width
       y: Style.space(11) + (Style.space(19) * 1.3 - height) / 2
-      radius: Theme.radius(Style.space(4))
-      color: Theme.fill(Theme.fg(0.07))
-      border.width: Theme.edgeWidth(0, false)
-      border.color: Theme.edge("transparent", false, false)
-      Plain {
-        id: tagLabel
-        anchors { left: parent.left; right: parent.right; leftMargin: Style.space(4); rightMargin: Style.space(4); verticalCenter: parent.verticalCenter }
-        font.pixelSize: Style.font.caption
-        color: view.soft
-        text: pc.face !== "" ? "" : pc.tag
-      }
+      text: pc.face !== "" ? "" : pc.tag
       KarloFace {
         objectName: "prTagFace"
         visible: pc.face !== ""
@@ -1525,14 +1528,7 @@ Item {
     readonly property real titleW: Math.max(0, width - Style.space(9) - tail.width - (tail.width > 0 ? Style.space(8) : 0) - titleX)
     readonly property color stateInk: draft ? view.soft : view.signInk.prs
     readonly property bool plainChecks: !ring && (kind === "prfail" || kind === "prwait" || kind === "prdone")
-    Plain {
-      id: titleMeasure
-      visible: false
-      width: pr.titleW
-      font: titleText.font
-      maximumLineCount: 1
-      text: pr.modelData.text || ""
-    }
+    CutMeasure { id: titleMeasure; of: titleText }
     Plain {  // what the PR is
       objectName: "prSign"
       x: Style.space(8); width: Style.space(18)
@@ -1565,21 +1561,11 @@ Item {
       objectName: "prTail"
       anchors { right: parent.right; rightMargin: Style.space(9); verticalCenter: parent.verticalCenter }
       spacing: Style.space(8)
-      Rectangle {  // Karlo's name while his picture is not there (it is the author, not the repository)
-        objectName: "prTagBox"
+      Tag {  // Karlo's name while his picture is not there (it is the author, not the repository)
         visible: pr.author !== "" && pr.face === ""
-        width: Math.min(tagLabel.implicitWidth + Style.space(8), Style.space(96)); height: Style.space(14); radius: Theme.radius(Style.space(4))
+        height: Style.space(14)
         anchors.verticalCenter: parent.verticalCenter
-        color: Theme.fill(Theme.fg(0.07))
-        border.width: Theme.edgeWidth(0, false)
-        border.color: Theme.edge("transparent", false, false)
-        Plain {
-          id: tagLabel
-          anchors { left: parent.left; right: parent.right; leftMargin: Style.space(4); rightMargin: Style.space(4); verticalCenter: parent.verticalCenter }
-          font.pixelSize: Style.font.caption
-          color: view.soft
-          text: pr.author
-        }
+        text: pr.author
       }
       KarloFace {
         objectName: "prTagFace"
@@ -1648,6 +1634,13 @@ Item {
   // The strip of choices (1.82.0): a click on the state or the importance of a task opens it at the sign, the current choice marked, its name in the bubble on the mouse; the same click
   // or the mouse going away closes it without a change. One strip at a time (`pickKey`). While the answer of Linear is awaited the sign pulses.
   property string pickKey: ""
+  component Pulse: SequentialAnimation {
+    id: beats
+    property real low
+    loops: Animation.Infinite
+    NumberAnimation { to: beats.low; duration: Style.duration(450); easing.type: Easing.InOutSine }
+    NumberAnimation { to: 1; duration: Style.duration(450); easing.type: Easing.InOutSine }
+  }
   component PickSign: Item {
     id: ps
     required property var task
@@ -1670,12 +1663,7 @@ Item {
     property real pulse: 1
     width: edge ? Style.space(9) : size; height: size
     z: opened ? 20 : 0  // over the round button and the signs beside it
-    SequentialAnimation on pulse {
-      running: ps.pending && !Style.reduceMotion
-      loops: Animation.Infinite
-      NumberAnimation { to: 0.35; duration: Style.duration(450); easing.type: Easing.InOutSine }
-      NumberAnimation { to: 1; duration: Style.duration(450); easing.type: Easing.InOutSine }
-    }
+    Pulse on pulse { low: 0.35; running: ps.pending && !Style.reduceMotion }
     onPendingChanged: if (!pending) pulse = 1
     Rectangle {
       objectName: "linearEdge"
@@ -1802,8 +1790,7 @@ Item {
     id: tb
     required property var modelData
     // What Linear said with what was just chosen on top of it (1.82.0); a service without the choices (a test) shows what it was told.
-    readonly property var lv: view.otok.linearLive ? view.otok.linearLive(modelData) : ({ state: String(modelData.state || ""), stateName: String(modelData.stateName || ""),
-      priority: Number(modelData.priority) || 0, stateWait: false, prioWait: false, undo: "", note: "" })
+    readonly property var lv: view.linearLiveOf(modelData)
     readonly property string ident: String(modelData.id || "")
     readonly property string title: String(modelData.title || "")
     readonly property int prio: Math.max(0, Math.min(4, Math.floor(Number(lv.priority) || 0)))
@@ -1856,15 +1843,7 @@ Item {
     readonly property var pics: dv ? dv.pics : []
     property int picAt: -1  // the picture shown over the card; -1: none
     onPicsChanged: if (picAt >= pics.length) picAt = -1  // fewer pictures after a new reading: back to the details
-    Plain {
-      id: titleMeasure
-      visible: false
-      width: lc.titleW
-      font: titleText.font
-      wrapMode: titleText.wrapMode
-      maximumLineCount: titleText.maximumLineCount
-      text: lc.title
-    }
+    CutMeasure { id: titleMeasure; of: titleText }
     PickSign {  // the importance: the left edge of a small card, the sign at the top right of the big one
       objectName: "linearPrio"
       task: lc.modelData; host: lc; field: "priority"; lv: lc.lv; alignRight: lc.big
@@ -1874,7 +1853,6 @@ Item {
       y: lc.big ? Style.space(11) : (lc.height - height) / 2
     }
     Plain {
-      id: idText
       objectName: "linearId"
       visible: lc.big
       x: Style.space(lc.detail ? 44 : 12)
@@ -2317,12 +2295,7 @@ Item {
     bare: inHand
     cut: titleMeasure.truncated
     property real pulse: 1
-    SequentialAnimation on pulse {
-      running: bc.lv.stateWait && !Style.reduceMotion
-      loops: Animation.Infinite
-      NumberAnimation { to: 0.45; duration: Style.duration(450); easing.type: Easing.InOutSine }
-      NumberAnimation { to: 1; duration: Style.duration(450); easing.type: Easing.InOutSine }
-    }
+    Pulse on pulse { low: 0.45; running: bc.lv.stateWait && !Style.reduceMotion }
     // A change that failed puts the card back in its column as a new one: the bubble says why there too, over it once the column has placed it.
     Component.onCompleted: if (lv.note) { view.tipOn(bc, lv.note); noted = lv.note }
     onYChanged: if (noted !== "" && view.tipRow === bc) view.tipOn(bc, noted)
@@ -2346,7 +2319,6 @@ Item {
       anchors.fill: parent
       opacity: bc.inHand ? 0 : bc.lv.stateWait ? bc.pulse : 1
       MouseArea {  // under the signs, so they keep their clicks: a press that moves 6 px takes the card in the hand, one that does not is a click
-        id: dragMouse
         objectName: "boardDrag"
         anchors.fill: parent
         enabled: !!bc.board
@@ -2404,7 +2376,7 @@ Item {
         wrapMode: Text.Wrap; maximumLineCount: 2
         text: bc.title
       }
-      Plain { id: titleMeasure; visible: false; width: titleText.width; font: titleText.font; wrapMode: Text.Wrap; maximumLineCount: 2; text: bc.title }
+      CutMeasure { id: titleMeasure; of: titleText }
     }
   }
   // One of Linear's tasks as a row (1.81.0; the view "Redci"): the importance, the state, the identifier, the title; at the right the sign of its PR and, while the mouse is on
@@ -2419,14 +2391,7 @@ Item {
     readonly property real titleX: identX + view.identRoom + Style.space(8)
     readonly property real prRoom: prSign !== "" ? Style.space(16) : 0
     readonly property real titleW: Math.max(0, width - Style.space(9) - prRoom - button - Style.space(8) - titleX - Style.space(6))
-    Plain {
-      id: titleMeasure
-      visible: false
-      width: tr.titleW
-      font: titleText.font
-      maximumLineCount: 1
-      text: tr.title
-    }
+    CutMeasure { id: titleMeasure; of: titleText }
     PickSign {
       objectName: "linearPrio"
       task: tr.modelData; host: tr; field: "priority"; lv: tr.lv
@@ -2575,7 +2540,7 @@ Item {
   }
   // One thing of the day (1.75.0): an agent that works ("sada"), a job done (its steps open under it) or a group of notifications
   // (one card, a cross takes the whole group away). The big one stands beside the column in the view of cards (the whole height of its
-  // area); the small ones are 36 (38) high in the column, and as cards of the whole width in the view of small ones. A quiet of 3 h
+  // area); the small ones are 36 high in the column, and as cards of the whole width in the view of small ones. A quiet of 3 h
   // or more and "+N" are lines without a card (16 high). What it says is read live by its id: the line is built again only when its
   // key changes.
   component DayCard: ListCard {
@@ -2660,16 +2625,7 @@ Item {
       // The open job goes to the top of the list, where there is something to scroll.
       if (open) Qt.callLater(function() { if (dc.list && dc.list.most > 0) dc.list.contentY = Math.min(dc.list.most, dc.closedY()) })
     }
-    // The same words at the width they have with nothing else shown, not drawn: whether the title is cut says whether the bubble has it whole.
-    Plain {
-      id: titleMeasure
-      visible: false
-      width: dc.titleFull
-      font: titleText.font
-      wrapMode: titleText.wrapMode
-      maximumLineCount: titleText.maximumLineCount
-      text: dc.words
-    }
+    CutMeasure { id: titleMeasure; of: titleText; width: dc.titleFull }  // without the room of the cross
     DayPic {
       visible: dc.counted
       x: dc.tall ? Style.space(12) : dc.imgX
@@ -3003,13 +2959,12 @@ Item {
     layer.effect: BottomFade { fade: Style.space(18) }
   }
 
-  // Minimal Option A limit bar: short label on left, percent (or red locked capsule) on right, thin 5 px bar below.
+  // Limit bar: short label on left, percent (or red locked capsule) on right, thin 5 px bar below.
   // Renew / blocked / paused details show only in hover Tip. Color always follows actual remaining (limitLeft).
   component LimitBar: Column {
     id: limit
     objectName: "limitBar"
     required property var modelData
-    property bool compact: false
     readonly property bool stale: modelData.stale === true
     readonly property bool blocked: modelData.blocked === true
     readonly property bool muted: stale || blocked
@@ -3042,7 +2997,7 @@ Item {
         elide: Text.ElideRight
         width: Math.max(0, parent.width - (lockedPill.visible ? lockedPill.width : pctText.implicitWidth) - (runsText.visible ? runsText.implicitWidth + Style.space(8) : 0) - Style.space(6))
         color: limit.muted ? view.soft : Commons.Color.popups.text
-        text: limit.compact ? view.limitRowLabel(limit.modelData) : view.limitLabel(limit.modelData)
+        text: view.limitLabel(limit.modelData)
       }
       Rectangle {
         id: lockedPill
@@ -3094,13 +3049,11 @@ Item {
       }
     }
     Rectangle {
-      id: track
       width: parent.width
       height: Style.space(5)
       radius: Theme.radius(height / 2)
       color: Theme.fg(0.12)
       Rectangle {
-        id: fillBar
         objectName: "limitFill"
         height: parent.height
         radius: parent.radius
@@ -3122,7 +3075,6 @@ Item {
 
   // While the top slides down the row is cut where the columns under it are, so its cards are not drawn over them.
   Item {
-    id: stripBox
     width: parent.width
     height: view.stripH
     clip: stripSlide.running
@@ -3144,7 +3096,6 @@ Item {
       add: Transition { enabled: !Style.reduceMotion; NumberAnimation { property: "opacity"; from: 0; to: 1; duration: Style.duration(220); easing.type: Easing.OutCubic } }
       KeyedModel { id: keyedAsks; source: view.asks }
       Repeater {
-        id: askRows
         model: keyedAsks
         Column {
           id: ask
@@ -3188,7 +3139,7 @@ Item {
       trim: Style.space(5)
       // The icons of the two lists (1.81.0). A click on the one that is not shown shows its list; a click on the shown one opens a capsule beside it with the
       // views, Kartice and Redci, and for Linear also Ploča between them (1.84.0; the one that is on is lit, the name is in the bubble); a click on a view changes it at once, one more on the icon
-      // closes the capsule. It closes too when the list changes or the overview closes. A third view is one more entry of `views` and one more shape below.
+      // closes the capsule. It closes too when the list changes or the overview closes. A third view is one more entry of `views` and one more shape in ViewPick.
       Item {
         id: listHead
         objectName: "listHead"
@@ -3285,16 +3236,10 @@ Item {
             font.pixelSize: Style.font.bodySmall; color: Theme.sheer ? Theme.fg(0.55) : view.otok.dim(0.4); text: "Traži\u2026"
             Accessible.ignored: true
           }
-          TextInput {
+          FieldInput {
             id: searchInput
             objectName: "searchInput"
             anchors { top: parent.top; bottom: parent.bottom; left: parent.left; leftMargin: Style.space(28); right: searchTail.left; rightMargin: Style.space(6) }
-            verticalAlignment: TextInput.AlignVCenter
-            font.family: Style.font.family
-            font.pixelSize: Style.font.bodySmall
-            color: Commons.Color.popups.text
-            selectionColor: Util.alpha(Theme.accent, 0.4)
-            clip: true
             maximumLength: 100
             readonly property bool mine: view.otok.typingKey === "search"
             onMineChanged: {
@@ -3403,13 +3348,10 @@ Item {
         // Kept by its address: the card stays while its readings change, and goes only when another PR becomes the big one.
         Repeater {
           model: view.linearOn || view.prsRows || !view.bigUrl ? [] : [view.bigUrl]
-          Item {
+          Slot {
             id: slot
             required property string modelData
-            readonly property var found: view.prByUrl(modelData)
-            property var kept: ({})
-            onFoundChanged: if (found) kept = found
-            Component.onCompleted: if (found) kept = found
+            found: view.prByUrl(modelData)
             width: view.prListN > 0 ? Style.space(202) : prsArea.width
             height: prsArea.height
             PrCard {
@@ -3421,13 +3363,10 @@ Item {
         }
         Repeater {  // the big card of Linear's list: kept by the identifier of its task
           model: view.linearBigId && !view.restGone && !view.linearBoard ? [view.linearBigId] : []
-          Item {
+          Slot {
             id: lslot
             required property string modelData
-            readonly property var found: view.linearById(modelData)
-            property var kept: ({})
-            onFoundChanged: if (found) kept = found
-            Component.onCompleted: if (found) kept = found
+            found: view.linearById(modelData)
             width: view.prListN > 0 ? Style.space(view.linearBigW) : prsArea.width
             height: prsArea.height
             opacity: view.restOpacity
@@ -3441,13 +3380,11 @@ Item {
         }
         Repeater {  // 1.83.0: the details of a task, the big card spread over the list (the height stays the list's)
           model: view.shownDetail ? [view.shownDetail] : []
-          Item {
+          Slot {
             id: dslot
             required property string modelData
-            readonly property var found: view.linearById(modelData)
-            property var kept: ({ id: modelData, title: "" })
-            onFoundChanged: if (found) kept = found
-            Component.onCompleted: if (found) kept = found
+            found: view.linearById(modelData)
+            kept: ({ id: modelData, title: "" })
             readonly property var box: view.detailRect()
             width: prsArea.width
             height: prsArea.height
@@ -3590,16 +3527,10 @@ Item {
           width: parent.width - x
           height: Style.space(26)
           lit: view.otok.typingKey === "jot"
-          TextInput {
+          FieldInput {
             id: jotInput
             objectName: "jotInput"
             anchors { fill: parent; leftMargin: Style.space(12); rightMargin: Style.space(32) }
-            verticalAlignment: TextInput.AlignVCenter
-            font.family: Style.font.family
-            font.pixelSize: Style.font.bodySmall
-            color: Commons.Color.popups.text
-            selectionColor: Util.alpha(Theme.accent, 0.4)
-            clip: true
             maximumLength: 500
             readonly property bool mine: view.otok.typingKey === "jot"
             // Focus comes with the keyboard the island takes for typing.
@@ -3615,14 +3546,7 @@ Item {
             Keys.onEscapePressed: view.otok.leaveField(text)
           }
           // No instruction (1.80.1): the sign of Enter on the right; "Ideja ili zadatak, Enter sprema" is in the bubble on the mouse.
-          Plain {
-            objectName: "jotEnter"
-            anchors { right: parent.right; rightMargin: Style.space(12); verticalCenter: parent.verticalCenter }
-            elide: Text.ElideNone
-            font.pixelSize: Style.font.body
-            color: view.soft
-            text: "\u21B5"
-          }
+          EnterSign { objectName: "jotEnter" }
           HoverHandler { id: jotAim }
           readonly property bool hovered: jotAim.hovered && !jotInput.mine
           onHoveredChanged: view.tipHover(jotField, "Ideja ili zadatak, Enter sprema")
@@ -3637,16 +3561,10 @@ Item {
           width: parent.width - x
           height: Style.space(26)
           lit: view.otok.typingKey === "timer"
-          TextInput {
+          FieldInput {
             id: timerInput
             objectName: "timerInput"
             anchors { fill: parent; leftMargin: Style.space(12); rightMargin: Style.space(32) }
-            verticalAlignment: TextInput.AlignVCenter
-            font.family: Style.font.family
-            font.pixelSize: Style.font.bodySmall
-            color: Commons.Color.popups.text
-            selectionColor: Util.alpha(Theme.accent, 0.4)
-            clip: true
             maximumLength: 6
             readonly property bool mine: view.otok.typingKey === "timer"
             onMineChanged: if (mine) forceActiveFocus(); else { focus = false; text = "" }
@@ -3662,13 +3580,7 @@ Item {
             font.pixelSize: Style.font.bodySmall; color: Theme.sheer ? Theme.fg(0.55) : view.otok.dim(0.4); text: "Minute"
             Accessible.ignored: true
           }
-          Plain {
-            anchors { right: parent.right; rightMargin: Style.space(12); verticalCenter: parent.verticalCenter }
-            elide: Text.ElideNone
-            font.pixelSize: Style.font.body
-            color: view.soft
-            text: "\u21B5"
-          }
+          EnterSign {}
           MouseArea { anchors.fill: parent; visible: !timerInput.mine; cursorShape: Qt.IBeamCursor; onClicked: view.otok.startTimerField() }
         }
       }
@@ -4278,15 +4190,13 @@ Item {
         }
       }
       Column {
-        id: limitRows
-        width: parent.width
+          width: parent.width
         spacing: Style.space(8)
         topPadding: Style.space(8)
         visible: view.restLimits.length > 0
         Item {
           id: moreLimitsRow
           objectName: "moreLimitsRow"
-          visible: view.restLimits.length > 0
           width: parent.width
           height: moreLabel.implicitHeight + Style.space(8)
           Rectangle {
@@ -4337,7 +4247,7 @@ Item {
           Repeater {
             objectName: "otherLimitsRepeater"
             model: otherLimitsCol.visible ? view.restLimits : []
-            LimitBar { compact: false }
+            LimitBar {}
           }
         }
       }
@@ -4370,7 +4280,7 @@ Item {
     }
   }
 
-  // What a row does not write: how long a job or a step of "Danas gotovo" took and what it said last, and when a
+  // What a row does not write: how long a job or a step of "Danas" took and what it said last, and when a
   // notification came, in a bubble on the mouse. A list clips what is in it, so the bubble is
   // the overview's own: over the row (under it only when there is no room above), inside the card. It goes when the mouse
   // leaves, the list scrolls or the row goes, and comes back only when the mouse moves again. A new reading that changes
@@ -4448,7 +4358,7 @@ Item {
     }
   }
 
-  // The job that is open in "Danas gotovo" (by id, so a new reading does not close it); at most one.
+  // The job that is open in "Danas" (by id, so a new reading does not close it); at most one.
   property string jobOpen: ""
   function jobId(j) { return j.id || "at:" + j.at }
   Connections {
