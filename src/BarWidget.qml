@@ -14,6 +14,7 @@ BarWidget {
   moduleName: "damir.otok"
   readonly property var otok: bar && bar.shell ? bar.shell.serviceFor("damir.otok") : null
   readonly property string screenName: QsWindow.window && QsWindow.window.screen ? QsWindow.window.screen.name : ""
+  readonly property bool covered: !!otok && otok.coveredOn(screenName)  // this pill is not seen
 
   // ---- the clock's place on the bar, if it is just before this one
 
@@ -107,7 +108,7 @@ BarWidget {
     var seen = otok.shookShown, n = otok.errorsCame
     if (seen[screenName] === n || otok.opening || otok.startComing) return  // the face still waits
     var news = seen[screenName] !== undefined
-    var unseen = Style.reduceMotion || otok.covered || otok.calendar || otok.looking || hit.hovered || trailHit.hovered
+    var unseen = Style.reduceMotion || covered || otok.calendar || otok.looking || hit.hovered || trailHit.hovered
     // Linear's card has the pill for a moment, with its own sign: the pill turns red after it.
     if (news && !unseen && !!face && !!face.linear) return
     seen[screenName] = n
@@ -173,7 +174,7 @@ BarWidget {
     askTone: root.otok ? root.otok.attention : "transparent"
     questions: root.otok ? root.otok.questions : 0
     doneAt: root.otok ? root.otok.doneAt : 0
-    live: root.filled && !root.otok.covered && !root.otok.shown
+    live: root.filled && !root.covered && !root.otok.shown
     hold: !!root.otok && root.otok.opening
     reach: Math.min(Style.space(4), (root.barSize - pill.height) / 2)
     memory: root.otok ? root.otok.glowShown : ({})
@@ -190,7 +191,7 @@ BarWidget {
     calls: root.otok ? root.otok.calls : 0
     pings: root.otok ? root.otok.pings : 0
     pingAt: root.otok ? root.otok.pingAt : 0
-    live: root.filled && !root.otok.covered && !root.otok.shown
+    live: root.filled && !root.covered && !root.otok.shown
     cut: Qt.tint(Commons.Color.background, pill.color)
     memory: root.otok ? root.otok.glowShown : ({})
     place: root.screenName
@@ -200,7 +201,7 @@ BarWidget {
     id: lead
     parent: pill
     fit: size
-    live: !!root.otok && !root.otok.covered
+    live: !!root.otok && !root.covered
     x: root.beforeSide
     width: root.leadRoom
     face: root.face
@@ -214,7 +215,7 @@ BarWidget {
   PillEnd {
     id: tail
     fit: size
-    live: !!root.otok && !root.otok.covered
+    live: !!root.otok && !root.covered
     width: root.room
     x: (root.withClock ? root.gap + root.shake : pill.x) + root.side
     y: pill.y
