@@ -2053,7 +2053,7 @@ Item {
   // ---- answers from the island (Damir, 6.12.2026.)
 
   // A bot's card, or a question of Claude: an offered answer, or a few words typed here,
-  // go to its Orca chat as if Damir wrote them there, or to Claude (ask.py).
+  // go to its Orca chat as if Damir wrote them there, on to its T3 Code thread, or to Claude (ask.py).
   property var replies: ({})     // key -> "sending", "sent" for a moment, or why it was not sent
   property var picks: ({})       // key -> the answer that goes
   property string typingKey: ""  // the row with the text field open; the island keeps the keyboard meanwhile
@@ -2237,9 +2237,17 @@ Item {
 
   // ---- the conversation goes on from the card of what is done (Damir, 7.12.2026.)
 
-  // Only Orca's chats take a message; a worker has no chat of its own.
-  function canTalk(job) { return job.app === "orca" && /^(bot|own):/.test(job.key) && /^[0-9a-fA-F-]{36}$/.test(job.chat || "") }
-  function talk(job) { return Object.assign({}, job, { key: "done:" + job.key, to: job.chat, options: [], about: "" }) }
+  // Only Orca's chats and the threads of T3 Code take a message; a worker has no chat of its own.
+  // The thread of "<environment>/<thread>", or "": one started by `t3 thread start` has "mcp:" before its id.
+  function t3Thread(chat) {
+    var m = String(chat || "").match(/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\/((?:mcp:)?[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})$/)
+    return m ? m[1] : ""
+  }
+  function canTalk(job) {
+    if (job.app === "t3") return t3Thread(job.chat) !== ""
+    return job.app === "orca" && /^(bot|own):/.test(job.key) && /^[0-9a-fA-F-]{36}$/.test(job.chat || "")
+  }
+  function talk(job) { return Object.assign({}, job, { key: "done:" + job.key, to: job.app === "t3" ? "t3:" + t3Thread(job.chat) : job.chat, options: [], about: "" }) }
   function ofDone(key) { return key.indexOf("done:") === 0 }
   property string talked: ""  // its message went
 
