@@ -1,4 +1,4 @@
-// What a Claude that works is doing, for the card of the big overview and the row of the small card (ActivityCard.qml, IslandRow.qml).
+// What a Claude that works is doing, for the card of the big overview (ActivityCard.qml) and the lines of the small card (Lines.qml, Running.js).
 // watch.py reads all of it from the transcript: the sign of what it does now, the step of its plan and how full the conversation is
 // (a number, never what is in it).
 .pragma library

@@ -521,7 +521,7 @@ Item {
     }
     Component { id: rhythmComp; Rhythm {} }
 
-    function test_6_the_row_of_the_small_list_has_the_count_or_the_ring_in_place_of_steps_and_sign() {
+    function test_6_the_line_of_the_small_card_has_sidings_for_the_helpers() {
       var s = service(), isl = island(s)
       s.at = "DP-1"
       s.active = [job(0, { doing: "write", steps: { n: 2, of: 6, text: "x" }, agents: { n: 4, done: 2, text: "" } })]
@@ -530,15 +530,15 @@ Item {
       s.lookJob = { key: "" }
       s.open("list", [], "DP-1")
       wait(300)
-      var t = find(isl, "rowAgentsText").filter(function(x) { return x.visible })
-      compare(t.length, 1)
-      compare(t[0].text, "2/4")
-      compare(find(isl, "rowStepsText").filter(function(x) { return x.visible }).length, 0)
-      compare(find(isl, "rowSign").filter(function(x) { return x.visible }).length, 0)
+      var seen = function(name) { return find(isl, name).filter(function(x) { return x.visible }) }
+      compare(seen("runSiding").length, 1)
+      compare(seen("runSidingLight").length, 2, "dva rade")
       s.active = [job(0, { doing: "write", agents: { n: 1, done: 0, text: "Mjesta u kodu" } })]
       wait(200)
-      compare(find(isl, "rowAgentRing").filter(function(x) { return x.visible }).length, 1)
-      compare(find(isl, "rowAgentsText").filter(function(x) { return x.visible }).length, 0)
+      compare(seen("runSidingLight").length, 1)
+      s.active = [job(0, { doing: "write" })]
+      wait(200)
+      compare(seen("runSiding").length, 0)
       isl.destroy(); s.destroy()
     }
   }

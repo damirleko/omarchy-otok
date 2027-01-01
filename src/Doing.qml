@@ -3,10 +3,10 @@ import qs.Commons
 import "theme"
 import "Doing.js" as D
 
-// What a Claude that works is doing, on the right of its card or row: how full its conversation is (yellow, from 80 %), where it is
+// What a Claude that works is doing, on the right of its card: how full its conversation is (yellow, from 80 %), where it is
 // in its plan ("3 / 6") and a sign of what it does now. Each has its own place, so a new sign or number moves nothing but itself.
 // While helper agents work (1.78.0) their count ("2/4") stands in the place of the steps, or a ring when it is one, and the sign is not shown;
-// it is not shown either while tests run (`quiet`). `prefix` names the parts for the card ("card") and the row ("row"); the words of the bubble are `tipText`, set by the one that holds it.
+// it is not shown either while tests run (`quiet`). `prefix` names the parts; the words of the bubble are `tipText`, set by the one that holds it.
 Row {
   id: doing
   required property var otok

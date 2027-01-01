@@ -36,6 +36,7 @@ Rectangle {
   Behavior on border.color { id: rim; ColorAnimation { duration: face.turn(rim.targetValue) } }
 
   Item {
+    id: star
     visible: face.sign === "claude"
     anchors.centerIn: parent
     width: face.fit ? face.fit.sign : Style.space(14); height: width
@@ -47,10 +48,10 @@ Rectangle {
         readonly property bool slanted: !!face.fit && index % 2 === 1
         objectName: "claudeSpoke"
         antialiasing: true
-        x: (parent.width - width) / 2; y: (parent.height - height) / 2
+        x: (star.width - width) / 2; y: (star.height - height) / 2
         width: slanted ? Style.spaceReal(2 + (face.fit.sign - Style.space(14)) / 8) : Style.space(2)
         // A slanted arm of the same length looks longer than a straight one, so it is a little shorter.
-        height: parent.height - (slanted ? 0.4 : 0); radius: width / 2
+        height: star.height - (slanted ? 0.4 : 0); radius: width / 2
         color: Qt.tint(face.claudeInk, face.heat)
         rotation: index * 45
       }

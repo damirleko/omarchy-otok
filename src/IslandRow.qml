@@ -3,7 +3,6 @@ import Quickshell.Widgets
 import qs.Commons
 import qs.Commons as Commons
 import "theme"
-import "Doing.js" as D
 import "Buttons.js" as B
 
 // One row of the open island: who, what, and a mark. An alert row can be clicked.
@@ -14,7 +13,7 @@ import "Buttons.js" as B
 Item {
   id: row
   required property var otok
-  required property string kind  // start, done, sum, need, error, limit, prnew, prconf, prdone, prfail, prwait, or work in the list of all
+  required property string kind  // start, done, sum, need, error, limit, prnew, prconf, prdone or prfail; those that work are drawn by Lines.qml
   required property var jobs
   required property bool live  // on screen, so its mark may move
   property real come: 1  // how far an event's lines have come in, one after the other
@@ -73,7 +72,7 @@ Item {
   readonly property bool timed: result && !karlos && !linears  // one event: its full line shows how long the card still stands (1.102.0)
   readonly property color resultTone: karloAny || linearAny ? otok.kindTone(job.kind) : otok.ink(kind === "mainok" ? Theme.green : Theme.urgent)  // as the result of tests on ActivityCard
   readonly property bool pr: kind.indexOf("pr") === 0 || kind.indexOf("main") === 0 || karloAny  // also the result of the checks on main (1.78.0)
-  readonly property bool clickable: !karlos && (alert || pr || kind === "work" || kind === "sum" || (!many && (kind === "start" || kind === "done")))
+  readonly property bool clickable: !karlos && (alert || pr || kind === "sum" || (!many && (kind === "start" || kind === "done")))
   readonly property bool alert: kind === "need" || kind === "error"
   readonly property bool asksToo: kind === "sum" && job.ms === undefined  // those who ask are first
   readonly property color prInk: otok.prInk  // the sign of a pull request that was just made
@@ -85,9 +84,8 @@ Item {
   onCanPeekChanged: if (canPeek) otok.peekAt(job); else if (hovered) otok.unpeek(); else otok.passBy(job)
   onJobChanged: if (canPeek) otok.peekAt(job)
   // What a click on its mark does.
-  readonly property string act: many || typing || busy ? "" : alert ? "Za 10 min" : kind !== "work" ? "" : pinnedHere ? "Otkvači" : "Prikvači uz sat"
+  readonly property string act: many || typing || busy || !alert ? "" : "Za 10 min"
   readonly property bool acting: act !== "" && mark.containsMouse
-  readonly property bool pinnedHere: kind === "work" && otok.pinKey === job.key
   // Answerable here: a need with somewhere to send the answer, or the chat of what is done.
   readonly property bool talks: kind === "done" && big && !many && otok.canTalk(job)
   readonly property var to: talks ? otok.talk(job) : job
@@ -304,36 +302,16 @@ Item {
         height: Style.space(B.SIZE)
         anchors.verticalCenter: parent.verticalCenter
       }
-      // A Claude that works: how full its conversation is, where it is in its plan and what it does, in the place of the time (1.72.0).
-      // The time is in the bubble under the mouse.
-      Doing {
-        id: doing
-        otok: row.otok
-        prefix: "row"
-        gap: Style.space(10)
-        anchors.verticalCenter: parent.verticalCenter
-        shown: row.kind === "work" && !row.many && !row.overview && D.isClaude(row.job)
-        steps: D.stepsOf(row.job)
-        agents: D.agentsOf(row.job)
-        live: row.live
-        sign: D.signOf(row.job)
-        load: D.loadOf(row.job)
-        tipText: row.doingTip
-        HoverHandler { id: doingHover }
-      }
       Plain {
         objectName: "rowAction"
-        readonly property real ran: row.kind === "work" || row.kind === "prwait" ? Math.max(0, row.otok.now - row.job.since) : 0
         anchors.verticalCenter: parent.verticalCenter
         elide: Text.ElideNone
-        color: row.alert || row.kind === "prfail" ? row.otok.ink(row.tint) : ran > row.otok.longMs ? row.otok.ink(Theme.warning) : row.otok.dim(0.6)
+        color: row.alert || row.kind === "prfail" ? row.otok.ink(row.tint) : row.otok.dim(0.6)
         // That it is sending or sent says the mark beside it (a ring, then a check); the eye is for looking at what failed.
         readonly property bool eye: row.kind === "error" ? !row.big : row.kind === "prfail"
         text: row.busy || row.talked ? ""
             : row.group ? (row.otok.olderOpen ? "Sakrij" : "Pokaži")
-            : row.kind === "need" ? (row.big || row.replying || row.typing ? "" : row.answerable ? "Odgovori" : row.openText) : eye ? "\u{F0208}"
-            : (row.kind === "work" && !doing.any) || row.kind === "prwait" ? row.otok.duration(ran)
-            : ""
+            : row.kind === "need" ? (row.big || row.replying || row.typing ? "" : row.answerable ? "Odgovori" : row.openText) : eye ? "\u{F0208}" : ""
         font.pixelSize: eye ? Style.font.title : Style.font.bodySmall
         Accessible.name: eye ? "Pogledaj" : text
         visible: text !== ""
@@ -362,7 +340,7 @@ Item {
       // Its mark; under the mouse, what can be done to it, in the same place.
       Rectangle {
         id: slot
-        readonly property bool offers: row.act !== "" && (row.hovered || row.pinnedHere)
+        readonly property bool offers: row.act !== "" && row.hovered
         width: Style.space(26); height: width; radius: Theme.radius(width / 2)
         anchors.verticalCenter: parent.verticalCenter
         color: Theme.fill(Theme.fg(row.acting ? 0.14 : 0))
@@ -373,8 +351,8 @@ Item {
           anchors.fill: parent
           opacity: slot.offers ? 0 : 1
           Behavior on opacity { NumberAnimation { duration: Style.duration(160) } }
-          Gauge { objectName: "rowGauge"; visible: row.kind === "limit" || row.kind === "prwait"; pct: row.kind === "prwait" ? 28 : row.otok.limitShown(row.job); tint: row.kind === "prwait" ? Theme.warning : row.tint; anchors.centerIn: parent }
-          Ring { objectName: "rowRing"; visible: row.kind !== "limit" && row.kind !== "prwait" && row.kind !== "prnew" && row.kind !== "prconf" && !row.result; kind: row.sending ? "start" : row.went ? "done" : ({ work: "start", prnew: "done", prdone: "done", prfail: "error", mainok: "done", mainfail: "error", sum: row.asksToo ? "need" : "done" })[row.kind] || row.kind; tint: row.tint; live: row.live; anchors.centerIn: parent }
+          Gauge { objectName: "rowGauge"; visible: row.kind === "limit"; pct: row.otok.limitShown(row.job); tint: row.tint; anchors.centerIn: parent }
+          Ring { objectName: "rowRing"; visible: row.kind !== "limit" && row.kind !== "prnew" && row.kind !== "prconf" && !row.result; kind: row.sending ? "start" : row.went ? "done" : ({ prnew: "done", prdone: "done", prfail: "error", mainok: "done", mainfail: "error", sum: row.asksToo ? "need" : "done" })[row.kind] || row.kind; tint: row.tint; live: row.live; anchors.centerIn: parent }
         }
         // What a click on the mark does, in words, only while the mouse is on it; it lies over the row.
         Tip {
@@ -388,8 +366,8 @@ Item {
           Behavior on opacity { NumberAnimation { duration: Style.duration(160) } }
           elide: Text.ElideNone
           font.pixelSize: Style.font.title
-          color: row.pinnedHere ? Theme.accent : Commons.Color.popups.text
-          text: row.alert ? "\u{F0150}" : row.pinnedHere ? "\u{F0403}" : "\u{F0931}"  // clock, pin, pin outline
+          color: Commons.Color.popups.text
+          text: "\u{F0150}"  // clock
         }
         MouseArea {
           id: mark
@@ -397,7 +375,7 @@ Item {
           enabled: row.act !== ""
           hoverEnabled: enabled
           cursorShape: Qt.PointingHandCursor
-          onClicked: if (row.alert) row.otok.snooze(row.job); else row.otok.pin(row.job)
+          onClicked: row.otok.snooze(row.job)
         }
       }
     }
@@ -844,8 +822,5 @@ Item {
   }
   // What a question's job said (Amp's description, for one) is not drawn for good: while the mouse is on the question
   // the island draws it in a bubble under the card (Island.qml), and this only tells which words.
-  // The words of what Claude does, with the time that is not on the row (1.72.0); in the bubble under the card, as the question's.
-  readonly property string doingTip: !doing.any ? "" : [D.stepTip(D.stepsOf(job)), D.loadTip(D.loadOf(job), otok.percent), otok.duration(Math.max(0, otok.now - job.since))].filter(Boolean).join(" · ")
-  readonly property string askHint: live && askHover.hovered && big && !overview && kind === "need" && said !== job.text ? said
-      : live && doingHover.hovered && doing.any ? doingTip : ""
+  readonly property string askHint: live && askHover.hovered && big && !overview && kind === "need" && said !== job.text ? said : ""
 }
