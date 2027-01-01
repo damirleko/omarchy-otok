@@ -203,5 +203,52 @@ Item {
       compare(face.color.a, 0, "the face paints nothing over the ring")
       done(o)
     }
+
+    // The bubble of a job, and of its pull request, never lies over the name or the buttons of that job.
+    function test_06_uspon_the_bubble_keeps_clear_of_the_job_data() {
+      var l = []
+      for (var n = 1; n <= 4; n++) [false, true].forEach(function(narrow) {
+        [1, 3].forEach(function(step) { l.push({ tag: (narrow ? 400 : 540) + ", " + n + " jobs, step " + step, narrow: narrow, n: n, step: step }) })
+      })
+      return l
+    }
+    function test_06_uspon_the_bubble_keeps_clear_of_the_job(d) {
+      var long_ = "otok 1.127.0 oblačić uspona s jako dugim nazivom posla koji ide u više redaka"
+      var list = [], prs = []
+      for (var i = 1; i <= d.n; i++) {
+        list.push(job(i, { topic: long_, steps: { n: d.step, of: 3, text: long_ }, said: long_, load: 91, doing: "write",
+          agents: { n: 2, done: 1, text: "" }, branch: "damir/x" + i, repo: "damir/otok" }))
+        prs.push(pr(i, { text: long_ }))
+      }
+      var o = open("climb", list, d.narrow)
+      o.svc.prs = prs
+      o.svc.openPrs = prs.map(function(p) { return { url: p.url, done: 3, total: 5 } })
+      wait(900)
+      compare(lines(o).length, d.n)
+      var card = findByName(o.island, "runLines")
+      lines(o).forEach(function(line) {
+        [false, true].forEach(function(onPr) {
+          var say = line.itemId + (onPr ? " PR" : " job")
+          var words = findByName(line, onPr ? "runPrText" : "runName"), a = ink(words)
+          verify(!!words, say)
+          mouseMove(root, a.l + 2, (a.t + a.b) / 2); mouseMove(root, a.l + 3, (a.t + a.b) / 2)
+          tryVerify(function() { return !!findByName(o.island, "runTip") }, 1000, say)
+          wait(250)
+          compare(card.picked, onPr ? line.pr.key : line.itemId, say)
+          var tip = box(findByName(o.island, "runTip")), all_ = box(card)
+          verify(tip.l >= all_.l && tip.r <= all_.r && tip.t >= all_.t && tip.b <= all_.b, say + ": in the card " + JSON.stringify([tip, all_]))
+          var keep = [{ name: "runName", at: ink(findByName(line, "runName")) }]
+          ;(onPr ? ["runPin", "runOpen", "runPrOpen"] : ["runPin", "runOpen"]).forEach(function(n) {
+            compare(shown(line, n).length, 1, say + " " + n)
+            keep.push({ name: n, at: box(shown(line, n)[0]) })
+          })
+          keep.forEach(function(k) { verify(!root.over(tip, k.at), say + ": the bubble over " + k.name + " " + JSON.stringify([tip, k.at])) })
+          apart(line, say)
+          mouseMove(root, root.width - 5, root.height - 5)
+          tryVerify(function() { return card.picked === "" }, 1000)
+        })
+      })
+      done(o)
+    }
   }
 }

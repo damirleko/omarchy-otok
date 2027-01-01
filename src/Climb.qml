@@ -150,6 +150,7 @@ CardLook {
       readonly property real textX: mount ? (alone ? box.side - x : Style.space(4)) : lx + Style.space(28)
       readonly property real textY: mount ? (alone ? summit + Style.space(22) : base + Style.space(6)) : height / 2 - Style.space(11)
       readonly property real textW: mount ? (alone ? width * 0.3 : width - Style.space(8)) : 0
+      readonly property real pinY: !mount ? textY : alone ? textY + Style.space(52) : base - Style.space(26)  // of the pin and the arrow
       readonly property string words: {
         if (it.testing) return box.testWords(percent)
         return it.steps ? String(it.steps.text || "") : ""
@@ -370,7 +371,7 @@ CardLook {
         over: true
         x: !spot.mount ? (load.visible ? load.x + load.width : time.x + time.width) + Style.space(8)
           : spot.alone ? spot.textX : spot.textX + spot.textW - Style.space(48)
-        y: !spot.mount ? spot.textY : spot.alone ? spot.textY + Style.space(52) : spot.base - Style.space(26)
+        y: spot.pinY
         onClicked: box.hold(spot.rid)
       }
       CardParts.Arrow {
@@ -469,7 +470,9 @@ CardLook {
     text: "+" + box.model.hidden
   }
 
-  // The bubble stands across the card from a mountain and over a row of the valley, under it where there is no room over.
+  // The bubble stands across the card from a mountain and over a row of the valley, under it where there is no room over. It
+  // never lies over the name, the pin or the arrow of its own: of the only mountain it stands beside the words, of several over
+  // the foot of them, and for a pull request under its flag.
   CardParts.Bubble {
     id: tip
     card: box
@@ -477,15 +480,17 @@ CardLook {
       void box.plan; void list.count
       for (var i = 0; it && i < list.count; i++) {
         var l = list.itemAt(i)
-        if (l && l.rid === it.id) return { mount: l.mount, top: l.y, bottom: l.y + l.height, x: l.x + l.lx, y: l.ly }
+        if (l && l.rid === it.id) return { mount: l.mount, top: l.y, bottom: l.y + l.height, x: l.x + l.lx, y: l.ly,
+          beside: l.mount && l.alone ? l.x + l.textX + l.textW + Style.space(8) : 0,  // where the words of the only mountain end
+          floor: l.alone ? box.plan.bottom - box.pad : l.pinY - Style.space(4), flag: l.summit - Style.space(2) }
       }
       return null
     }
     visible: box.told && !!it && !!at
-    width: Math.min(Style.space(270), box.width - 2 * box.side)
-    x: !at ? 0 : at.mount ? (at.x < box.width / 2 ? box.width - box.side - width : box.side)
+    width: Math.min(Style.space(270), box.width - box.side - Math.max(box.side, at ? at.beside : 0))
+    x: !at ? 0 : at.mount ? (at.beside > 0 || at.x < box.width / 2 ? box.width - box.side - width : box.side)
       : Math.max(box.side, Math.min(box.pointer - width / 2, box.width - box.side - width))
-    y: !at ? 0 : at.mount ? Math.max(box.pad, Math.min(at.y - height / 2, box.plan.bottom - height - box.pad))
+    y: !at ? 0 : at.mount ? Math.max(box.pad, Math.min(at.floor - height, Math.max(ofPr ? at.flag : box.pad, at.y - height / 2)))
       : at.top - height - Style.space(4) >= box.pad ? at.top - height - Style.space(4) : at.bottom
   }
 }

@@ -187,7 +187,7 @@ CardLook {
             font.pixelSize: Style.font.caption
             font.bold: true
             color: line.prTone
-            text: line.pr ? ["PR #" + line.pr.number, box.checks(line.pr)].filter(Boolean).join(" · ") : ""
+            text: line.pr ? box.prWords(line.pr) : ""
           }
         }
 

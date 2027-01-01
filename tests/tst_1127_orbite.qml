@@ -268,6 +268,7 @@ Item {
         nodes(o).forEach(function(n) {
           hoverNode(n)
           tryVerify(function() { return !!findByName(o.island, "runTip") }, 1000)
+          verify(waitForRendering(box), "složen prije mjerenja")  // the column of the details is laid out only before a frame
           compare(box.picked, n.itemId, wide + "")
           check_words(o, n.itemId + " " + wide)
           away(o)
@@ -394,6 +395,35 @@ Item {
       o.svc.active = [job(1, { steps: { n: 2, of: 3, text: "t" } }), job(2)]
       tryVerify(function() { return painted > 0 }, 1000)
       done(o)
+    }
+    function test_20_the_ticks_of_the_song_keep_clear_of_the_names() {
+      var names = ["otok 1.123.0 kraći popup", "LHub 0.4.0 tipke i dugmad", "otok 1.123.0 kraći popup", "LHub 0.4.0 tipke i dugmad"]
+      ;[540, 400].forEach(function(wide) {
+        var o = open([1, 2, 3, 4].map(function(i) { return job(i, { topic: names[i - 1], load: 90 }) }), [], function(s) {
+          s.demoMusic = { trackTitle: "A", trackArtist: "B", trackArtUrl: "", isPlaying: true } })
+        var box = view(o)
+        if (wide !== 540) box.width = wide
+        wait(400)
+        var ticks = findByName(o.island, "runTicks"), painted = 0
+        var image = ticks.getContext("2d").getImageData(0, 0, ticks.width, ticks.height)  // grabImage leaves a Canvas white
+        var drawn = function(x, y) { return image.data[4 * (y * image.width + x) + 3] > 0 }
+        for (var x = 0; x < image.width; x += 2) for (var y = 0; y < image.height; y += 2) if (drawn(x, y)) painted++
+        verify(painted > 100, "crtice su nacrtane: " + painted)
+        var planets = nodes(o).filter(function(n) { return !n.sun })
+        compare(planets.length, 3)
+        planets.forEach(function(n) {
+          ;["runName", "runTime", "runLoad"].forEach(function(name) {
+            var t = findByName(n, name)
+            var w = Math.min(t.paintedWidth, t.width), p = t.mapToItem(ticks, t.horizontalAlignment === Text.AlignHCenter ? (t.width - w) / 2 : 0, 0)
+            var hit = []
+            for (var x = Math.max(0, Math.floor(p.x)); x < Math.min(image.width, p.x + w); x++)
+              for (var y = Math.max(0, Math.floor(p.y)); y < Math.min(image.height, p.y + t.height); y++)
+                if (drawn(x, y)) hit.push(x + "," + y)
+            compare(hit.length, 0, wide + " " + n.itemId + " " + name + " " + t.text + ": " + hit.slice(0, 4).join(" "))
+          })
+        })
+        done(o)
+      })
     }
   }
 }

@@ -131,6 +131,18 @@ CardLook {
     onVisibleChanged: requestPaint()
     onPaint: {
       var c = getContext("2d"), n = 140
+      // No tick crosses the words of a planet.
+      var taken = [], clear = Style.space(3)
+      for (var k = 0; k < planetNodes.count; k++) {
+        var node = planetNodes.itemAt(k)
+        if (node) taken = taken.concat(node.covered)
+      }
+      var free = function(x0, y0, x1, y1) {
+        return taken.every(function(w) {
+          return Math.max(x0, x1) < w.x - clear || Math.min(x0, x1) > w.x + w.width + clear
+            || Math.max(y0, y1) < w.y - clear || Math.min(y0, y1) > w.y + w.height + clear
+        })
+      }
       c.reset()
       c.lineCap = "round"
       c.lineWidth = Style.space(2)
@@ -140,10 +152,12 @@ CardLook {
         var high = Style.space(2) + Style.space(7) * Math.abs(Math.sin(a * 7) * Math.sin(a * 3 + 1))
         var nx = Math.cos(a) / rx, ny = Math.sin(a) / ry, len = Math.hypot(nx, ny) || 1
         var x = box.cx + rx * Math.cos(a), y = mid + ry * Math.sin(a)
+        var dx = nx / len * high / 2, dy = ny / len * high / 2
+        if (!free(x - dx, y - dy, x + dx, y + dy)) continue
         c.strokeStyle = Util.alpha(ink, 0.2 + high / Style.space(18))
         c.beginPath()
-        c.moveTo(x - nx / len * high / 2, y - ny / len * high / 2)
-        c.lineTo(x + nx / len * high / 2, y + ny / len * high / 2)
+        c.moveTo(x - dx, y - dy)
+        c.lineTo(x + dx, y + dy)
         c.stroke()
       }
     }
@@ -165,6 +179,7 @@ CardLook {
   KeyedModel { id: keyed }
 
   Repeater {
+    id: planetNodes
     model: keyed
     Item {
       id: node
@@ -209,7 +224,12 @@ CardLook {
       // What of it the mouse is on: the job, or its pull request.
       readonly property string over: !hover.hovered ? "" : pr && prArea.containsMouse ? pr.key : rid
       onOverChanged: box.holds(node, over)
-      Component.onDestruction: { box.drop(node); box.shifted() }
+      Component.onDestruction: { box.drop(node); box.shifted(); ticks.requestPaint() }
+      // Where the words of a planet are painted, in the card.
+      readonly property var covered: sun ? [] : [
+        Qt.rect(x + (width - planetName.paintedWidth) / 2, y + words.y, planetName.paintedWidth, planetName.height),
+        Qt.rect(x + words.x + planetMeta.x, y + words.y + planetMeta.y, planetMeta.width, planetMeta.height)]
+      onCoveredChanged: ticks.requestPaint()
       readonly property string spot: [x, y, sun, !!pr].join()
       onSpotChanged: box.shifted()
 
@@ -337,10 +357,12 @@ CardLook {
 
       // The words of a planet: a short name and one line.
       Column {
+        id: words
         visible: !node.sun
         y: node.oy + Style.space(24)
         width: node.width
         Plain {
+          id: planetName
           objectName: "runName"
           width: parent.width
           horizontalAlignment: Text.AlignHCenter
@@ -351,6 +373,7 @@ CardLook {
           text: node.it.job ? node.it.title : "PR #" + node.pr.number
         }
         Row {
+          id: planetMeta
           anchors.horizontalCenter: parent.horizontalCenter
           spacing: Style.space(6)
           Plain {
