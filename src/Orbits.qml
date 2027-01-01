@@ -13,9 +13,9 @@ import "Running.js" as R
 // are painted once and again only when what they show changes.
 CardLook {
   id: box
-  // 25 steps a second: nothing is painted anew by a step, but what moves lies over the whole card, and each step costs as much
+  // 20 steps a second: nothing is painted anew by a step, but what moves lies over the whole card, and each step costs as much
   // as it all (measured, 1.125.0).
-  tick: 40
+  tick: 50
 
   function wave(turns, at) { return Math.sin((phase * turns + at) * 2 * Math.PI) }
 
