@@ -87,6 +87,28 @@ class Use(unittest.TestCase):
         self.assertEqual(self.apps(MIC, chrome(10, state="idle"), link(1, 10)), {"apps": [], "watch": True})
         self.assertEqual(self.apps(MIC, SINK), {"apps": [], "watch": False})
 
+    def test_a_passive_quiet_stream_is_not_watched(self):
+        # 1.118.0: a loopback that only waits (pw-dump shows node.passive) kept the 3 s asking on for good.
+        for passive in (True, "true"):
+            quiet = chrome(10, state="idle", node_passive=passive)
+            self.assertEqual(self.apps(MIC, quiet, link(1, 10)), {"apps": [], "watch": False})
+
+    def test_a_passive_stream_that_runs_is_used_and_watched(self):
+        got = self.apps(MIC, chrome(10, node_passive=True), link(1, 10))
+        self.assertEqual(got, {"apps": [{"name": "Google Chrome", "at": "", "mic": True, "cam": False}], "watch": True})
+
+    def test_an_ordinary_quiet_stream_beside_a_passive_one_is_watched(self):
+        passive = chrome(10, state="idle", node_passive=True)
+        for state in ("idle", "suspended", "running"):
+            got = self.apps(MIC, passive, chrome(11, state=state), link(1, 10), link(1, 11))
+            self.assertTrue(got["watch"], state)
+
+    def test_a_passive_camera_stream(self):
+        video = lambda state: chrome(11, "Stream/Input/Video", state, node_passive=True)
+        self.assertEqual(self.apps(WEBCAM, video("idle"), link(3, 11)), {"apps": [], "watch": False})
+        got = self.apps(WEBCAM, video("running"), link(3, 11))
+        self.assertEqual((got["apps"][0]["cam"], got["watch"]), (True, True))
+
     def test_camera_and_not_a_shared_screen(self):
         video = chrome(11, "Stream/Input/Video")
         self.assertEqual(self.apps(SCREEN, video, link(4, 11))["apps"], [])
