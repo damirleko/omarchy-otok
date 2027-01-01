@@ -21,6 +21,7 @@ Test koji prije stvaranja mijenja izvor dodatka piše `Izvor.strict(read("Servic
 zamjena koja ne nađe ništa baci „Zamjena nije našla ništa u …”, umjesto da test tiho radi s pravim kodom (pravi
 prozor, prava čekanja). Komponentu iz `Overview.qml` test traži po imenu, `Izvor.component(read, "ListCard")`: vrati
 njezin tekst iz `Overview.qml` ili cijelu `ListCard.qml` kad je preseljena, a inače baci „Nema komponente …”.
+Komponenta u jednom retku (`Small`, `Tile`) vrati samo svoj redak. Sam učitavač provjerava `tst_izvor.qml`.
 
 ## Pokretanje iz korijena repozitorija
 

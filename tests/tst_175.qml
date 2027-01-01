@@ -481,7 +481,8 @@ Item {
       gone(s)
     }
     function test_43_the_colors_of_the_cards_are_from_the_theme_and_there_is_no_hex_in_them() {
-      var part = ["ListCard", "PrRing", "Tag", "PrBase", "PrCard", "PrRow", "Pulse", "PickSign", "UndoButton", "TaskBase", "TaskCard",
+      // The whole overview as well: what stands between the components (the columns of the board, Karlo's picture) is theirs too.
+      var part = read("Overview.qml") + ["ListCard", "PrRing", "Tag", "PrBase", "PrCard", "PrRow", "Pulse", "PickSign", "UndoButton", "TaskBase", "TaskCard",
                   "LinearButton", "TaskBoard", "BoardCard", "TaskRow"].map(function(name) { return Izvor.component(read, name) }).join("\n")
       compare(part.match(/"#[0-9A-Fa-f]{3,8}"/g), null, "nema upisanih heksova u karticama")
       var s = setup({ openPrs: prs(3) }, [])
