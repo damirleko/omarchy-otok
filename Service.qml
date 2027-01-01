@@ -738,14 +738,19 @@ Item {
   function takeNews(n) {
     // The list first: queue may show a card at once, and it is judged by the list its own news came with.
     openKnown = Array.isArray(n.open)
-    openPrs = (n.open || []).slice(0, 40)
+    // Every news says the lists again: one with the same content is not a new list, or whatever shows it is made anew.
+    var open = (n.open || []).slice(0, 40)
+    if (JSON.stringify(open) !== JSON.stringify(openPrs)) openPrs = open
     queue(n.events)
     if (Array.isArray(n.trail)) setTrail(n.trail)
-    limits = (n.limits || []).slice(0, 24)
-    prs = (n.prs || []).slice(0, 20)
-    mains = Array.isArray(n.main) ? n.main.filter(function(m) {
+    var lim = (n.limits || []).slice(0, 24)
+    if (JSON.stringify(lim) !== JSON.stringify(limits)) limits = lim
+    var checks = (n.prs || []).slice(0, 20)
+    if (JSON.stringify(checks) !== JSON.stringify(prs)) prs = checks
+    var merged = Array.isArray(n.main) ? n.main.filter(function(m) {
       return !!m && typeof m === "object" && typeof m.key === "string" && m.key.indexOf("main:") === 0 && isFinite(m.number) && typeof m.url === "string"
     }).slice(0, 20) : []
+    if (JSON.stringify(merged) !== JSON.stringify(mains)) mains = merged
     if (n.linear && typeof n.linear === "object") {
       // The same tasks again (every news carries them) are not a new list: the overview would make its cards anew and scroll to the top.
       var tasks = Array.isArray(n.linear.issues) ? n.linear.issues.filter(linearShaped).slice(0, 100) : []
