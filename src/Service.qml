@@ -467,7 +467,7 @@ Item {
   property bool musicTail: false
   readonly property bool musicPill: musicPlays || musicTail
   Timer { id: musicLull; interval: 2000; onTriggered: root.musicTail = false }
-  Sound { id: sound; player: root.music; plays: root.musicPlays; allowed: !root.covered && !Style.reduceMotion }
+  Sound { id: sound; player: root.music; plays: root.musicPlays; allowed: !root.unwatched && !Style.reduceMotion }
   readonly property alias sound: sound
   Connections { target: root.music; function onTrackTitleChanged() { root.notePause(true) } }
   Component.onCompleted: { notePause(); Theme.name = themeName }  // the singleton may hold the choice of an earlier one
@@ -1225,12 +1225,12 @@ Item {
   property double minute: Date.now()
   Timer {
     interval: 60000; repeat: true; triggeredOnStart: true
-    running: !root.covered && (root.busy.length > 0 || root.prs.length > 0)
+    running: !root.unwatched && (root.busy.length > 0 || root.prs.length > 0)
     onTriggered: root.minute = Date.now()
   }
   property int turn: 0
   // Who is hidden in the number takes a turn too; two who are both there do not change places, and a permission holds the place (face.rotates).
-  Timer { interval: 8000; repeat: true; running: root.face.rotates && !root.covered && !root.wide; onTriggered: root.turn++ }
+  Timer { interval: 8000; repeat: true; running: root.face.rotates && !root.unwatched && !root.wide; onTriggered: root.turn++ }
   // The same face is the same tool (otok 1.62.0): Claude in the terminal, in Claude Desktop and "Claude Code" are one; Amp is one;
   // an Orca bot with its picture is its own, and so is a worker of it.
   function tool(j) {
@@ -1509,7 +1509,11 @@ Item {
     return job.app === "terminal" ? front !== "other" || (job.pids || []).indexOf(pid) < 0 : job.app !== front
   }
   readonly property bool locked: !!shell && shell.sessionLocked === true
+  // The cards and what opens by itself go by the monitor with the mouse, each pill by its own (1.124.1).
   readonly property bool covered: locked || full(Hyprland.focusedMonitor)
+  function coveredOn(screen) { return locked || full(Hyprland.monitors.values.find(function(m) { return m.name === screen })) }
+  // No pill is seen on any screen.
+  readonly property bool unwatched: locked || (Quickshell.screens.length > 0 && Quickshell.screens.every(function(s) { return coveredOn(s.name) }))
   function full(monitor) {
     var ws = monitor ? monitor.activeWorkspace : null
     // hasFullscreen also counts a maximized window, which leaves the bar in view.
