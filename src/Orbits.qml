@@ -13,6 +13,9 @@ import "Running.js" as R
 // are painted once and again only when what they show changes.
 CardLook {
   id: box
+  // 25 steps a second: nothing is painted anew by a step, but what moves lies over the whole card, and each step costs as much
+  // as it all (measured, 1.125.0).
+  tick: 40
 
   function wave(turns, at) { return Math.sin((phase * turns + at) * 2 * Math.PI) }
 
@@ -25,6 +28,13 @@ CardLook {
   // Where the planets stand, from the sun: left, upper right, lower right.
   readonly property var seats: [[-172, -22], [170, -50], [158, 72]].map(function(s) { return { x: s[0] * box.u, y: Style.space(s[1]) } })
   readonly property real labelWidth: Math.min(Style.space(104), width * 0.24)
+  // The room of the words of a planet: to the edge of the card and to the ring round the sun; the lower one has the words under
+  // the sun beside it.
+  function wordsRoom(seat) {
+    var x = cx + seats[seat].x, edge = Style.space(8), ring = Style.space(61)
+    var half = seat === 0 ? Math.min(x - edge, cx - ring - x) : seat === 1 ? Math.min(width - edge - x, x - cx - ring) : 0
+    return Math.max(labelWidth, 2 * half)
+  }
   // The words under the sun end before the lower planet, whether one is there or not, so they never wrap anew.
   readonly property real blockWidth: Math.max(0, Math.min(Style.space(220), 2 * (seats[2].x - labelWidth / 2) - Style.space(8)))
   readonly property real blockY: cy + Style.space(62)
@@ -176,7 +186,7 @@ CardLook {
       readonly property real r: Style.space(sun ? 40 : 20)  // of the ring of progress
       x: px - ox
       y: py - oy
-      width: sun ? Math.max(box.blockWidth, Style.space(124)) : box.labelWidth
+      width: sun ? Math.max(box.blockWidth, Style.space(124)) : box.wordsRoom(box.seatOf[rid] || 0)
       height: sun ? box.height - y - Style.space(8) : oy + Style.space(56)
       z: sun ? 0 : 1
 
@@ -335,6 +345,8 @@ CardLook {
           objectName: "runName"
           width: parent.width
           horizontalAlignment: Text.AlignHCenter
+          wrapMode: Text.Wrap
+          maximumLineCount: 2
           font.pixelSize: Style.font.body
           font.bold: true
           text: node.it.job ? node.it.title : "PR #" + node.pr.number
@@ -368,29 +380,35 @@ CardLook {
           font.bold: true
           text: step !== "" ? step : node.it.job ? node.it.title : "PR #" + node.pr.number
         }
-        Row {
+        Plain {
+          objectName: "runName"
+          visible: text !== ""
+          width: parent.width
+          horizontalAlignment: Text.AlignHCenter
+          wrapMode: Text.Wrap
+          maximumLineCount: 2
+          font.pixelSize: Style.font.caption
+          color: box.otok.dim(0.75)
+          text: !node.it.job ? node.it.title : node.it.steps || node.it.testing ? node.it.title : ""
+        }
+        // How far and how long; where that is too wide, the tests are only in the details under the mouse.
+        Grid {
           id: meta
           anchors.horizontalCenter: parent.horizontalCenter
           spacing: Style.space(6)
-          readonly property bool named: sunName.text !== ""
-          readonly property real nameRoom: parent.width - facts.width - (sunLoad.visible ? sunLoad.width + spacing : 0) - spacing
-          Plain {
-            id: sunName
-            objectName: "runName"
-            visible: text !== "" && width > 0
-            width: Math.min(implicitWidth, Math.max(0, meta.nameRoom))
-            font.pixelSize: Style.font.caption
-            color: box.otok.dim(0.75)
-            text: !node.it.job ? node.it.title : node.it.steps || node.it.testing ? node.it.title : ""
-          }
+          columns: !sunLoad.visible || facts.width + spacing + sunLoad.width <= parent.width ? 2 : 1
+          horizontalItemAlignment: Grid.AlignHCenter
           Plain {
             id: facts
             objectName: "runTime"
-            elide: Text.ElideNone
+            width: Math.min(implicitWidth, meta.parent.width)
             font.pixelSize: Style.font.caption
             color: box.otok.dim(0.75)
-            text: (meta.named ? "· " : "") + (!node.it.job ? box.checkWords(node.pr)
-              : [node.it.steps ? box.testsOf(node.it) : "", node.it.steps ? node.it.steps.n + "/" + node.it.steps.of : "", box.lasted(node.it.since)].filter(Boolean).join(" · "))
+            text: {
+              if (!node.it.job) return box.checkWords(node.pr)
+              var s = node.it.steps, rest = [s ? s.n + "/" + s.of : "", box.lasted(node.it.since)].filter(Boolean).join(" · ")
+              return box.fitting([[s ? box.testsOf(node.it) : "", rest].filter(Boolean).join(" · "), rest], meta.parent.width)
+            }
           }
           CardParts.Load { id: sunLoad; card: box; job: node.it.job }
         }

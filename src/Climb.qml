@@ -47,26 +47,33 @@ CardLook {
     return 1
   }
 
-  // The night: sky, stars, far ridges, the valley floor and, while a song plays, the northern light. Painted inside the round
-  // corners of the card, once, and again only when one of these changes.
+  // The night: sky, stars, far ridges, the valley floor and, while a song plays, the northern light. Painted to the edges of the
+  // card and inside its round corners, once, and again only when one of these changes.
   Canvas {
     id: night
-    x: 1; y: 1
+    objectName: "runNight"
+    readonly property real up: box.atTop ? box.bleed : 0
+    readonly property real down: box.atBottom ? box.bleed : 0
+    x: 1; y: 1 - up
     width: Math.max(1, box.width - 2)
-    height: Math.max(1, box.height - 2)
-    readonly property real horizon: box.plan.mounts.length ? box.plan.base : box.plan.valley
+    height: Math.max(1, box.height + up + down - 2)
+    readonly property real horizon: (box.plan.mounts.length ? box.plan.base : box.plan.valley) + up
     readonly property color skyTop: box.mix(Theme.run, 0.08)
     readonly property color skyLow: box.mix(Theme.run, 0.22)
     readonly property color far: box.mix(Theme.run, 0.17)
     readonly property color floor: Theme.light ? Qt.tint(Theme.solid, Theme.fg(0.07)) : Qt.tint(Theme.solid, Qt.rgba(0, 0, 0, 0.35))
     readonly property color star: Theme.fg(0.5)
-    readonly property string spec: [width, height, horizon, !!box.song, skyTop, skyLow, far, floor, star, Theme.violet, Theme.done, Theme.attention].join()
+    readonly property string spec: [width, height, horizon, box.atTop, box.atBottom, !!box.song, skyTop, skyLow, far, floor, star, Theme.violet, Theme.done, Theme.attention].join()
     onSpecChanged: requestPaint()
     onPaint: {
       var c = getContext("2d"), w = width, h = height, low = horizon
       c.reset()
       var r = Math.max(0, Theme.radius(Style.space(24)) - 1)
-      c.beginPath(); c.roundedRect(0, 0, w, h, r, r); c.clip()
+      // Round only where it meets a corner of the card.
+      var top = box.atTop ? r : 0, bottom = box.atBottom ? r : 0
+      c.beginPath(); c.moveTo(top, 0)
+      c.arcTo(w, 0, w, h, top); c.arcTo(w, h, 0, h, bottom); c.arcTo(0, h, 0, 0, bottom); c.arcTo(0, 0, w, 0, top)
+      c.closePath(); c.clip()
       var sky = c.createLinearGradient(0, 0, 0, low)
       sky.addColorStop(0, skyTop); sky.addColorStop(1, skyLow)
       c.fillStyle = sky; c.fillRect(0, 0, w, h)
@@ -140,7 +147,7 @@ CardLook {
       function wayY(p) { return base - box.rise(p) * (base - summit) }
       readonly property real lx: mount ? wayX(progress) : box.side + Style.space(70)
       readonly property real ly: mount ? wayY(progress) - (it.job ? Style.space(6) : 0) : height / 2
-      readonly property real textX: mount ? (alone ? box.side - x : Style.space(4)) : lx + Style.space(20)
+      readonly property real textX: mount ? (alone ? box.side - x : Style.space(4)) : lx + Style.space(28)
       readonly property real textY: mount ? (alone ? summit + Style.space(22) : base + Style.space(6)) : height / 2 - Style.space(11)
       readonly property real textW: mount ? (alone ? width * 0.3 : width - Style.space(8)) : 0
       readonly property string words: {
@@ -274,7 +281,9 @@ CardLook {
           border { width: Style.space(2); color: spot.tone }
         }
         MiniFace {
+          objectName: "runFace"
           anchors.centerIn: parent
+          color: "transparent"  // the ring is its ground: a wide sign ("amp") would cover it
           compact: true
           cut: Theme.solid
           d: box.face(spot.it.job)
@@ -309,7 +318,7 @@ CardLook {
         objectName: "runName"
         x: spot.textX; y: spot.textY + (spot.mount ? 0 : Style.space(3))
         width: Math.min(implicitWidth, spot.mount ? spot.textW
-          : Math.max(0, (prArrow.visible ? prArrow.x - Style.space(8) : spot.width - box.side) - x - extras.width - Style.space(8)))
+          : Math.max(0, (prArrow.visible ? prArrow.x - Style.space(8) : spot.width - box.side) - x - spot.after - Style.space(8)))
         font.pixelSize: Style.font.bodySmall
         font.bold: true
         color: spot.tone
@@ -317,51 +326,61 @@ CardLook {
         text: spot.it.title
       }
       Plain {
+        id: label
         objectName: "runLabel"
         visible: spot.mount && spot.words !== ""
         x: spot.textX; y: spot.textY + Style.space(16)
-        width: Math.min(implicitWidth, spot.textW)
+        // How full the conversation is stands after it.
+        width: Math.min(implicitWidth, Math.max(0, spot.textW - (load.visible ? load.width + Style.space(4) : 0)))
         font.pixelSize: Style.font.bodySmall
         style: Text.Raised; styleColor: box.alpha(Theme.solid, 0.8)
         text: (spot.mark !== "" ? spot.mark + " " : "") + spot.words
       }
-      Row {
-        id: extras
+      // The time, how full the conversation is, the pin and the arrow. In the valley one after another, after the name. On a
+      // mountain the time stands alone under the step and says less where it must, how full is beside the step, and the pin and
+      // the arrow are at the foot of the mountain (under the time where there is one mountain), where nothing else is.
+      readonly property real after: time.width + (load.visible ? load.width + Style.space(8) : 0) + (it.job ? 2 * Style.space(30) : 0)
+      Plain {
+        id: time
+        objectName: "runTime"
         x: spot.mount ? spot.textX : name.x + name.width + Style.space(8)
-        y: spot.textY + (spot.mount ? Style.space(30) : 0)
-        height: Style.space(22)
-        spacing: Style.space(spot.mount ? 4 : 8)
-        Plain {
-          objectName: "runTime"
-          anchors.verticalCenter: parent.verticalCenter
-          // The pin and the arrow have their place even while they do not show.
-          width: spot.mount ? Math.min(implicitWidth, Math.max(0, spot.textW - (load.visible ? load.width + extras.spacing : 0) - (spot.it.job ? 2 * (Style.space(22) + extras.spacing) : 0))) : implicitWidth
-          font.pixelSize: Style.font.caption
-          color: box.otok.dim(0.7)
-          style: Text.Raised; styleColor: box.alpha(Theme.solid, 0.8)
-          text: {
-            var s = spot.it.steps
-            return [spot.mount ? (s ? s.n + "/" + s.of : "") : spot.words && spot.it.testing ? "testovi" : "",
-              box.lasted(spot.it.since)].filter(Boolean).join(" · ")
-          }
+        y: spot.textY + (spot.mount ? Style.space(30) : 0) + (Style.space(22) - height) / 2
+        width: spot.mount ? Math.min(implicitWidth, spot.textW) : implicitWidth
+        font.pixelSize: Style.font.caption
+        color: box.otok.dim(0.7)
+        style: Text.Raised; styleColor: box.alpha(Theme.solid, 0.8)
+        text: {
+          var s = spot.it.steps, lasted = box.lasted(spot.it.since)
+          if (!spot.mount) return [spot.words && spot.it.testing ? "testovi" : "", lasted].filter(Boolean).join(" · ")
+          return box.fitting([[s ? s.n + "/" + s.of : "", lasted].filter(Boolean).join(" · "), lasted], spot.textW)
         }
-        CardParts.Load { id: load; card: box; job: spot.it.job; anchors.verticalCenter: parent.verticalCenter }
-        CardParts.Pin {
-          card: box
-          job: spot.it.job
-          here: spot.here
-          over: true
-          anchors.verticalCenter: parent.verticalCenter
-          onClicked: box.hold(spot.rid)
-        }
-        CardParts.Arrow {
-          objectName: "runOpen"
-          visible: !!spot.it.job
-          anchors.verticalCenter: parent.verticalCenter
-          opacity: spot.here ? 1 : 0
-          tone: spot.tone
-          onClicked: box.open(spot.rid)
-        }
+      }
+      CardParts.Load {
+        id: load
+        card: box
+        job: spot.it.job
+        x: spot.mount ? spot.textX + (label.visible ? label.width + Style.space(4) : 0) : time.x + time.width + Style.space(8)
+        y: spot.mount ? label.y + (label.height - height) / 2 : time.y + (time.height - height) / 2
+      }
+      CardParts.Pin {
+        id: pin
+        card: box
+        job: spot.it.job
+        here: spot.here
+        over: true
+        x: !spot.mount ? (load.visible ? load.x + load.width : time.x + time.width) + Style.space(8)
+          : spot.alone ? spot.textX : spot.textX + spot.textW - Style.space(48)
+        y: !spot.mount ? spot.textY : spot.alone ? spot.textY + Style.space(52) : spot.base - Style.space(26)
+        onClicked: box.hold(spot.rid)
+      }
+      CardParts.Arrow {
+        objectName: "runOpen"
+        visible: !!spot.it.job
+        x: pin.x + pin.width + Style.space(spot.mount ? 4 : 8)
+        y: pin.y
+        opacity: spot.here ? 1 : 0
+        tone: spot.tone
+        onClicked: box.open(spot.rid)
       }
 
       // The pull request: a flag on the summit (in the valley at the end of the row) with a light for each of its checks.

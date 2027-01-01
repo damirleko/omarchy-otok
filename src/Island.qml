@@ -660,10 +660,12 @@ PanelWindow {
         active: win.running.items.length > 0 && win.up
         visible: active
         width: parent.width
+        readonly property bool atTop: y <= rowsColumn.topPadding + 0.5
+        readonly property bool atBottom: y + height >= rowsColumn.implicitHeight - rowsColumn.bottomPadding - 0.5
         sourceComponent: win.otok.cardLook === "orbits" ? orbitsLook : win.otok.cardLook === "climb" ? climbLook : linesLook
         Component { id: linesLook; Lines { otok: win.otok; model: win.running; live: drawing.live } }
         Component { id: orbitsLook; Orbits { otok: win.otok; model: win.running; live: drawing.live } }
-        Component { id: climbLook; Climb { otok: win.otok; model: win.running; live: drawing.live } }
+        Component { id: climbLook; Climb { otok: win.otok; model: win.running; live: drawing.live; atTop: drawing.atTop; atBottom: drawing.atBottom; bleed: rowsColumn.topPadding } }
       }
       Connections {
         target: drawing.item

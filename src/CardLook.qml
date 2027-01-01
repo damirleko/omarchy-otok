@@ -27,6 +27,16 @@ Item {
   width: parent ? parent.width : 0
   readonly property real side: Style.space(16)
   readonly property var song: model.music
+  // A look that paints a background may go past itself: `bleed` more to the edge of the card it touches (`atTop`, `atBottom`).
+  property bool atTop: false
+  property bool atBottom: false
+  property real bleed: 0
+
+  FontMetrics { id: caption; font.family: Style.font.family; font.pixelSize: Style.font.caption }
+  // The first of `texts` that fits in `room` as a caption, else the last: they say ever less.
+  function fitting(texts, room) {
+    return texts.find(function(t) { return Math.ceil(caption.advanceWidth(t)) <= room }) ?? texts[texts.length - 1]
+  }
 
   // A job keeps its color while it lives.
   property var slots: ({})
