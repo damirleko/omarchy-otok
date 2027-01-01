@@ -242,19 +242,13 @@ Item {
       }
       gone(s)
     }
-    function test_1_the_number_and_the_steps_stand_on_one_baseline_on_the_card_and_in_the_row() {
+    function test_1_the_number_and_the_steps_stand_on_one_baseline_on_the_card() {
       var s = setup({}, [claude(0, { load: 82, doing: "write", steps: { n: 3, of: 6, text: "x" } })])
       wait(60)
       var c = cards(s.view)[0]
       var base = function(root, item) { return item.mapToItem(root, 0, item.baselineOffset).y }
       compare(base(c, load(c)), base(c, findByName(c, "cardStepsText")), "kartica: " + base(c, load(c)) + " / " + base(c, findByName(c, "cardStepsText")))
       gone(s)
-      var x = looked([job(0, { load: 82, doing: "write", steps: { n: 3, of: 6, text: "x" } })])
-      wait(80)
-      var l = findByName(x.isl, "rowLoad"), t = findByName(x.isl, "rowStepsText")
-      verify(l && t && l.visible && t.visible)
-      compare(base(x.isl, l), base(x.isl, t), "redak: " + base(x.isl, l) + " / " + base(x.isl, t))
-      unlist(x)
     }
     function test_1_the_bubble_of_the_card_tells_the_number_too() {
       var s = setup({}, [claude(0, { load: 91, doing: "test", steps: { n: 3, of: 6, text: "Pokrenuti testove" } })])
@@ -582,73 +576,53 @@ Item {
     function listed(act, props) { var x = root.looked(act, props); wait(300); return x }
     function visibleIn(isl, name) { return find(isl, name).filter(function(t) { return t.visible }) }
 
-    function test_4_the_working_claude_has_the_number_the_steps_and_the_sign_in_the_place_of_the_time() {
+    // 1.124.0: those that work are lines (Lines.qml), not rows with signs.
+    function test_4_the_working_claude_has_the_number_the_steps_and_the_sign_on_its_line() {
       var x = listed([job(0, { load: 85, doing: "write", steps: { n: 3, of: 6, text: "Pokrenuti testove" } })])
-      compare(visibleIn(x.isl, "rowLoad").length, 1)
-      compare(visibleIn(x.isl, "rowLoad")[0].text, "85%")
-      compare(String(visibleIn(x.isl, "rowLoad")[0].color), String(x.s.ink(Commons.Color.warning)))
-      compare(visibleIn(x.isl, "rowStepsText")[0].text, "3 / 6")
-      compare(visibleIn(x.isl, "rowSign")[0].text, "\u{F03EB}")
-      compare(visibleIn(x.isl, "rowAction").length, 0, "vrijeme nije na mjestu znaka")
+      compare(visibleIn(x.isl, "runLoad").length, 1)
+      compare(visibleIn(x.isl, "runLoad")[0].text, "85 %")
+      compare(String(visibleIn(x.isl, "runLoad")[0].color), String(x.s.ink(Commons.Color.warning)))
+      compare(visibleIn(x.isl, "runLabel")[0].text, "Pokrenuti testove · 3/6")
+      compare(visibleIn(x.isl, "runStation").length, 6)
+      compare(visibleIn(x.isl, "runSign")[0].text, "\u{F03EB}")
       unlist(x)
     }
-    function test_4_the_color_and_the_glyph_are_the_ones_of_the_card() {
+    function test_4_the_glyph_is_the_one_of_the_card() {
       var x = listed([job(0, { doing: "test", steps: { n: 2, of: 4, text: "x" } })])
       var c = setup({}, [claude(0, { doing: "test", steps: { n: 2, of: 4, text: "x" } })])
       wait(60)
-      var card = cards(c.view)[0]
-      compare(visibleIn(x.isl, "rowSign")[0].text, findByName(card, "cardSign").text)
-      compare(String(visibleIn(x.isl, "rowSign")[0].color), String(x.s.ink(Qt.color("#3FB950"))))
-      compare(visibleIn(x.isl, "rowStepsText")[0].font.bold, findByName(card, "cardStepsText").font.bold)
+      compare(visibleIn(x.isl, "runSign")[0].text, findByName(cards(c.view)[0], "cardSign").text)
       gone(c); unlist(x)
     }
-    function test_4_without_steps_sign_and_number_the_time_stays() {
+    function test_4_without_steps_sign_and_number_there_is_only_the_time() {
       var x = listed([job(0), job(1, { app: "claude", doing: "" })])
-      compare(visibleIn(x.isl, "rowLoad").length + visibleIn(x.isl, "rowStepsText").length + visibleIn(x.isl, "rowSign").length, 0)
-      var times = visibleIn(x.isl, "rowAction").map(function(t) { return t.text })
+      compare(visibleIn(x.isl, "runLoad").length + visibleIn(x.isl, "runStation").length + visibleIn(x.isl, "runLabel").length + visibleIn(x.isl, "runSign").length, 0)
+      var times = visibleIn(x.isl, "runTime").map(function(t) { return t.text })
       compare(times.length, 2)
       times.forEach(function(t) { verify(/ min$| s$/.test(t), t) })
       unlist(x)
     }
-    function test_4_a_row_with_only_a_sign_or_only_a_number_has_no_time() {
-      var x = listed([job(0, { doing: "run" }), job(1, { load: 90 })])
-      compare(visibleIn(x.isl, "rowAction").length, 0)
-      compare(visibleIn(x.isl, "rowSign").length, 1)
-      compare(visibleIn(x.isl, "rowLoad").length, 1)
-      unlist(x)
-    }
-    function test_4_other_agents_keep_their_time() {
+    function test_4_other_agents_have_only_the_line() {
       var x = listed([job(0, { app: "orca", doing: "write", load: 90, steps: { n: 1, of: 2, text: "x" } }), job(1, { app: "amp", doing: "write" })])
-      compare(visibleIn(x.isl, "rowSign").length + visibleIn(x.isl, "rowLoad").length, 0)
-      compare(visibleIn(x.isl, "rowAction").length, 2)
+      compare(visibleIn(x.isl, "runSign").length + visibleIn(x.isl, "runLoad").length + visibleIn(x.isl, "runStation").length, 0)
+      compare(visibleIn(x.isl, "runTime").length, 2)
       unlist(x)
     }
-    function test_4_the_time_is_in_the_bubble_under_the_mouse() {
-      var x = listed([job(0, { load: 85, doing: "write", steps: { n: 3, of: 6, text: "Pokrenuti testove" } })])
-      var row = find(x.isl, "workRow")[0] || null
-      var tip = visibleIn(x.isl, "rowDoing")[0]
-      verify(tip, "skupina znakova")
-      var text = tip.tipText
-      verify(text.indexOf("Korak 3 od 6: Pokrenuti testove") >= 0, text)
-      verify(text.indexOf("Razgovor je pun 85") >= 0, text)
-      verify(/\d+ min|\d+ s/.test(text), "vrijeme: " + text)
-      unlist(x)
-    }
-    function test_4_a_long_title_is_cut_the_card_stays_400_and_a_new_sign_moves_nothing() {
+    function test_4_a_long_title_is_cut_the_card_is_540_and_a_new_sign_moves_nothing() {
       var long = "vrlo dugačak naslov razgovora koji ne stane ni u jedan redak ".repeat(3)
       var x = listed([job(0, { text: long, load: 85, doing: "read", steps: { n: 3, of: 6, text: "x" } })])
-      var pill = find(x.isl, "islandPill")[0], title = visibleIn(x.isl, "rowTitle")[0], ends = visibleIn(x.isl, "rowDoing")[0]
-      compare(pill.rowsWidth, Style.space(400))
-      var tx = title.mapToItem(x.isl, title.width, 0).x, ex = ends.mapToItem(x.isl, 0, 0).x
-      verify(tx <= ex + 0.5, "naslov ne ide pod znak: " + tx + " / " + ex)
-      var h = title.height, ew = ends.width, ey = ends.y, ex0 = ex
+      var pill = find(x.isl, "islandPill")[0], name = visibleIn(x.isl, "runName")[0], time = visibleIn(x.isl, "runTime")[0]
+      compare(pill.rowsWidth, Style.space(540))
+      verify(name.truncated)
+      var tx = name.mapToItem(x.isl, name.width, 0).x, ex = time.mapToItem(x.isl, 0, 0).x
+      verify(tx <= ex + 0.5, "naziv ne ide pod vrijeme: " + tx + " / " + ex)
+      var w = name.width, at = time.mapToItem(x.isl, 0, 0)
       x.s.active = [job(0, { text: long, load: 85, doing: "test", steps: { n: 3, of: 6, text: "x" } })]
       wait(120)
-      title = visibleIn(x.isl, "rowTitle")[0]; ends = visibleIn(x.isl, "rowDoing")[0]
-      compare(title.height, h)
-      compare(ends.width, ew)
-      compare(ends.mapToItem(x.isl, 0, 0).x, ex0, "znak se promijenio, ništa se nije pomaklo")
-      compare(visibleIn(x.isl, "rowSign")[0].text, "\u{F0093}")
+      name = visibleIn(x.isl, "runName")[0]; time = visibleIn(x.isl, "runTime")[0]
+      compare(name.width, w)
+      compare(time.mapToItem(x.isl, 0, 0), at, "znak se promijenio, ništa se nije pomaklo")
+      compare(visibleIn(x.isl, "runSign")[0].text, "\u{F0093}")
       unlist(x)
     }
 

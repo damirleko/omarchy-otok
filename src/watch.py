@@ -907,6 +907,27 @@ def git_branch(path):
     return None
 
 
+repos = {}  # folder -> "owner/name" of its origin on GitHub, or ""
+
+
+def git_repo(path):
+    """The repository of a folder, "" when it is not known (no git, no origin, not GitHub); asked once for a folder."""
+    if not path or path in repos:
+        return repos.get(path, "")
+    if not os.path.isdir(path):
+        return ""
+    try:
+        p = subprocess.run(["git", "-C", path, "remote", "get-url", "origin"], stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True,
+                           timeout=GIT_WAIT, env=ENV, stdin=subprocess.DEVNULL)
+    except (OSError, subprocess.SubprocessError):
+        return ""  # asked again at the next reading
+    m = re.search(r"github\.com[:/]+([^/\s]+)/([^/\s]+?)(?:\.git)?/?$", p.stdout.strip()) if p.returncode == 0 else None
+    if len(repos) > 200:
+        repos.clear()
+    repos[path] = "%s/%s" % m.groups() if m else ""
+    return repos[path]
+
+
 def amp_tree(t):
     """(local folder or "", branch from repository.ref or "") from an Amp thread export."""
     env = t.get("env")
@@ -1409,6 +1430,7 @@ def session_job(d, pid, app, key, at, chat=""):
     job["doing"], job["steps"], job["made"] = file_doing(job["tx"])
     job["load"] = file_load(job["tx"])
     job["branch"] = file_branch(job["tx"]) or clean_branch(d.get("gitBranch"))
+    job["repo"] = git_repo(doing_state.get(job["tx"], {}).get("cwd") or d.get("cwd"))
     job.update(file_live(job["tx"]))
     return job
 

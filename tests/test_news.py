@@ -2396,6 +2396,17 @@ class TrailCommands(unittest.TestCase):
             finally:
                 self.stop(p)
 
+class PrBranch(unittest.TestCase):
+    """The branch of a pull request goes with its rows (1.124.0), so the island can link it to a job."""
+
+    def test_the_rows_carry_the_branch(self):
+        node = {"url": URL, "number": 7, "title": "Gumb", "headRefName": "damir/h-102", "commits": {"nodes": [{"commit": {"oid": "a", "statusCheckRollup": {"state": "PENDING"}}}]}}
+        (p,) = n.parse_prs({"data": {"search": {"nodes": [node]}}})
+        self.assertEqual(p["branch"], "damir/h-102")
+        self.assertEqual(n.open_rows([p])[0]["branch"], "damir/h-102")
+        rows, _ = n.Checks(None).update([p], NOW)
+        self.assertEqual(rows[0]["branch"], "damir/h-102")
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -557,7 +557,7 @@ def parse_prs(d):
             threads = [t for t in ((n.get("reviewThreads") or {}).get("nodes") or []) if isinstance(t, dict)]
             if re.fullmatch(URL, str(n.get("url"))):
                 out.append({"url": n["url"], "number": int(n["number"]), "text": clip(n.get("title")), "oid": str(commit.get("oid")),
-                            **pr_checks(n, commit), "draft": n.get("isDraft") is True,
+                            "branch": clip(n.get("headRefName"), HEAD_MAX), **pr_checks(n, commit), "draft": n.get("isDraft") is True,
                             "comments": sum(1 for t in threads if t.get("isResolved") is False), "updated": epoch(n.get("updatedAt")), "created": epoch(n.get("createdAt")),
                             "author": "" if own else clip((n.get("author") or {}).get("login") or "?", 40)})
         return sorted(out, key=lambda p: -p["updated"])
@@ -2177,14 +2177,14 @@ class Checks:
         title = "PR #%d" % p["number"] + (" otvoren" if kind == "prnew" else " ima sukob" if kind == "prconf" else "")
         # Its own key: in the queue of the island the newest of a key is kept, and the result must not swallow the news of the pull request (nor the news the result).
         return {"key": ({"prnew": "prnew:", "prconf": "prconf:"}.get(kind) or "pr:") + p["url"], "app": "news", "kind": kind, "url": p["url"], "title": title, "text": p["text"],
-                "critical": kind == "prfail", "since": int(self.since.get(p["url"], 0) * 1000), "made": int(p.get("created", 0) * 1000)}
+                "branch": p.get("branch", ""), "critical": kind == "prfail", "since": int(self.since.get(p["url"], 0) * 1000), "made": int(p.get("created", 0) * 1000)}
 
 
 def open_rows(prs):
     """Every open pull request, the last changed first, for the overview"""
     kinds = {"ok": "prdone", "fail": "prfail", "wait": "prwait"}
     return [{"key": "pr:" + p["url"], "url": p["url"], "repo": repo_of(p["url"]), "text": p["text"],
-             "kind": kinds.get(p["check"], "pr"), "draft": p.get("draft", False),
+             "branch": p.get("branch", ""), "kind": kinds.get(p["check"], "pr"), "draft": p.get("draft", False),
              "author": p.get("author", ""), "conflict": p.get("conflict") is True, "comments": int(p.get("comments") or 0),
              "done": int(p.get("done") or 0), "total": int(p.get("total") or 0)} for p in prs]
 

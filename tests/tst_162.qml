@@ -732,7 +732,8 @@ Item {
       setup(svc, [act("a1", "amp", 5), act("a2", "amp", 6)], olds(3).concat(fresh))
       island = openList(svc)
       compare(island.rows.length, 8)
-      compare(island.more, 3 + 2, "skupina od 3 i 2 posla iza 8. retka")
+      compare(island.more, 3, "skupina od 3 iza 8. retka")
+      compare(island.running.items.length, 2, "poslovi su linije ispod pitanja (1.124.0)")
       island.destroy(); svc.destroy()
     }
 

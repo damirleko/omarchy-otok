@@ -1733,6 +1733,39 @@ class Branches185(unittest.TestCase):
         t_remote = {"env": {"initial": {"trees": [{"uri": "file://evil/tmp/a", "repository": {"ref": "refs/heads/damir/h-11-y"}}]}}}
         self.assertEqual(w.amp_tree(t_remote), ("", "damir/h-11-y"))
 
+class RepoOfFolder(unittest.TestCase):
+    """The repository of the folder a session works in (1.124.0): the island links a pull request to a job only by it and the branch."""
+
+    def setUp(self):
+        p = mock.patch.object(w, "repos", {}, create=True)
+        p.start()
+        self.addCleanup(p.stop)
+
+    def remote(self, url):
+        d = tempfile.TemporaryDirectory()
+        self.addCleanup(d.cleanup)
+        subprocess.run(["git", "init", "-q", d.name], check=True)
+        if url:
+            subprocess.run(["git", "-C", d.name, "remote", "add", "origin", url], check=True)
+        return d.name
+
+    def test_owner_and_name_from_origin(self):
+        for url in ("git@github.com:damirleko/omarchy-otok.git", "https://github.com/damirleko/omarchy-otok.git",
+                    "https://github.com/damirleko/omarchy-otok/", "ssh://git@github.com/damirleko/omarchy-otok"):
+            self.assertEqual(w.git_repo(self.remote(url)), "damirleko/omarchy-otok", url)
+
+    def test_nothing_is_guessed(self):
+        self.assertEqual(w.git_repo(self.remote("")), "")
+        self.assertEqual(w.git_repo(self.remote("git@gitlab.com:a/b.git")), "")
+        self.assertEqual(w.git_repo("/nema/takve/mape"), "")
+        self.assertEqual(w.git_repo(""), "")
+
+    def test_asked_once_for_a_folder(self):
+        d = self.remote("git@github.com:a/b.git")
+        self.assertEqual(w.git_repo(d), "a/b")
+        with mock.patch.object(w.subprocess, "run", side_effect=AssertionError("ponovno")):
+            self.assertEqual(w.git_repo(d), "a/b")
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -6,6 +6,8 @@ import qs.Commons
 import "theme"
 import "Buttons.js" as B
 import "Notes.js" as N
+import "Running.js" as R
+import "Wave.js" as W
 
 // The open island. Each screen has one, and it shows on the screen Damir works on (otok.at). The window is
 // always there: making and destroying one for every event may be what froze the bar (Pregled, 7.12.2026.).
@@ -30,6 +32,28 @@ PanelWindow {
   property bool trailing: false  // the trail by the clock (TrailCard.qml)
   property bool noting: false  // a notification of the system (NoteCard.qml)
   property var noteGroup: null  // kept while closing, as the rows are
+  // What goes on now, of the card of the mouse on the small island (1.124.0): those that work and their pull requests are not
+  // rows but one drawing under them (Lines.qml). Kept while closing, as the rows are.
+  property var lineRows: []
+  readonly property var running: R.model(lineRows, otok.openPrs,
+    otok.musicPlays ? { title: String(otok.music.trackTitle || ""), artist: String(otok.music.trackArtist || ""), art: W.artOf(otok.music) } : null)
+  property var lineIds: []
+  onRunningChanged: {
+    var ids = running.items.map(function(i) { return i.id })
+    // A line that moved under the mouse takes no click at once, as a row does.
+    if (lineIds.some(function(id, i) { return i < ids.length && ids[i] !== id })) otok.moved()
+    lineIds = ids
+  }
+  function holdRunning(key) {
+    var i = running.items.find(function(i) { return i.id === key })
+    if (i && i.job) otok.pin(i.job)
+  }
+  // `key` is a line of the drawing or its pull request.
+  function openRunning(key) {
+    var i = running.items.find(function(i) { return i.id === key || !!i.pr && i.pr.key === key })
+    if (!i || Date.now() - otok.movedAt <= 400) return
+    otok.openJob(i.pr && (i.pr.key === key || !i.job) ? i.pr.job : i.job)
+  }
   readonly property bool micUp: up && pill.sign === "mic"
   onMicUpChanged: otok.micDrawn(win, micUp)
   Component.onDestruction: if (micUp && otok) otok.micDrawn(win, false)
@@ -170,6 +194,7 @@ PanelWindow {
     trailing = s.k === "trail"
     if (noting) noteGroup = s.jobs[0]
     kaps = listed && !otok.looking
+    var drawn = []
     if (all !== (s.k === "all")) { laying = true; rows = []; all = !all; rowsShown = 0 }  // the new words come in as it changes its width
     if (all) {
       var every = otok.askRows({}).concat(otok.busy.concat(otok.helpers).map(function(j) { return { kind: "work", jobs: [j] } }))
@@ -190,6 +215,11 @@ PanelWindow {
         l = l.filter(failed).concat(l.filter(function(r) { return !failed(r) }))  // a failure leads, and the card is red
       }
       else l = [{ kind: s.k, jobs: s.jobs }]
+      if (listed && otok.looking) {
+        var isLine = function(r) { return r.kind === "work" || r.kind === "prwait" || r.kind === "prfail" }
+        drawn = l.filter(isLine)
+        l = l.filter(function(r) { return !isLine(r) })
+      }
       l.forEach(identify)
       var most = listed ? 8 : 3, every = l
       if (listed || s.k === "alert") {
@@ -200,6 +230,7 @@ PanelWindow {
         l = l.slice(0, most)
       }
     }
+    lineRows = drawn
     // The same rows with news in them stay as they are, also under the mouse.
     var f = {}
     l.forEach(function(r) { f[r.id] = r })
@@ -468,7 +499,8 @@ PanelWindow {
     readonly property string sign: win.noting && !!win.noteGroup && !win.noteGroup.sum && !!win.noteGroup.notes[0] ? N.sign(win.noteGroup.notes[0]) : ""
     // A card is always 400 wide (600 for a long question), whatever its words: a long title takes a second line and
     // never widens it (Damir, 15.12.2026.; this replaces the card that grew to its rows, 9.12.).
-    readonly property real rowsWidth: Style.space(sign ? 250 : wordy && (!win.alerting || win.reading) ? 600 : 400)
+    // The drawing of those that work is wider (1.124.0).
+    readonly property real rowsWidth: Style.space(sign ? 250 : wordy && (!win.alerting || win.reading) ? 600 : win.running.items.length ? 540 : 400)
     readonly property real openWidth: win.all ? (overview.item ? overview.item.wanted : Style.space(720)) : rowsWidth
     readonly property real openY: Style.bar.sizeHorizontal + Style.space(6)
     // Never past the bottom of the screen: what does not fit is scrolled.
@@ -601,6 +633,12 @@ PanelWindow {
           onAskHintChanged: win.hint(rid, askHint)
           Component.onDestruction: win.hint(rid, "")
         }
+      }
+      Loader {
+        active: win.running.items.length > 0 && win.up
+        visible: active
+        width: parent.width
+        sourceComponent: Lines { otok: win.otok; model: win.running; live: win.up && win.wanted && win.out; onOpen: function(key) { win.openRunning(key) }; onHold: function(key) { win.holdRunning(key) } }
       }
       Plain {
         visible: win.more > 0
