@@ -6,7 +6,6 @@ import Quickshell.Io
 import Quickshell.Services.Mpris
 import Quickshell.Wayland
 import qs.Commons
-import qs.Commons as Commons
 import "theme"
 import "Notes.js" as N
 import "Bar.js" as Bar
@@ -928,7 +927,6 @@ Item {
   // Something to list: who asks, who works, pull requests and music. The limits are not a list (1.72.0): they are the rings of the overview.
   // What the open list has to show. closeEmpty asks the function, not the property: a handler of `music` runs before the property is made anew.
   function listHeld() { return wait.length + busy.length > 0 || filming || (timerOn && timerHeld) || (!!music && musicHeld) }
-  readonly property bool hasList: listHeld()
   // ---- the trail by the clock (1.79.0): the news that nobody looked at
   //
   // news.py keeps the trail (trail.json) and sends it with every reading; here it is only asked for and shown. The one rule that keeps

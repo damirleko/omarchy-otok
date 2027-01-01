@@ -2,7 +2,6 @@ import QtQuick
 import QtQuick.Effects
 import Quickshell.Widgets
 import qs.Commons
-import qs.Commons as Commons
 import "theme"
 
 // Who it is: a bot's picture, an app's icon, or the sign of Claude, Gemini or a pull request.

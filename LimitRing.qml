@@ -1,6 +1,5 @@
 import QtQuick
 import qs.Commons
-import qs.Commons as Commons
 import "theme"
 
 // The ring of a small limit card in the overview (1.73.0), bigger in the view of rings (1.86.0): the number of the limit in it, a lock when it is used up, a triangle

@@ -1,7 +1,6 @@
 import QtQuick
 import QtQuick.Shapes
 import qs.Commons
-import qs.Commons as Commons
 import "theme"
 
 // Places for Amp threads in the overview (sketch B, Damir, 12.12.2026.): a circle with the thread's own Amp icon

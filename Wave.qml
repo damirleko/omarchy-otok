@@ -1,7 +1,6 @@
 pragma ComponentBehavior: Bound
 import QtQuick
 import qs.Commons
-import qs.Commons as Commons
 import "theme"
 import "Wave.js" as W
 

@@ -6,8 +6,12 @@ import qs.Commons
 // star and Google's "G" in its four colors. `kind` is "claude", "gemini" or "google" (Limits.js accountMark).
 Item {
   id: mark
-  property string kind: ""
-  property color tone: "#D97757"
+  property var of: null  // the accountMark of a card; with none the sign is not shown
+  property bool muted: false
+  property string kind: of ? of.kind : ""
+  property color tone: of ? of.color : "#D97757"
+  visible: !!of
+  opacity: muted ? 0.55 : 1
   readonly property real unit: width / 16
   implicitWidth: Style.space(16); implicitHeight: Style.space(16)
   width: implicitWidth; height: implicitHeight

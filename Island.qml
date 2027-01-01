@@ -3,7 +3,6 @@ import Quickshell
 import Quickshell.Hyprland
 import Quickshell.Wayland
 import qs.Commons
-import qs.Commons as Commons
 import "theme"
 import "Buttons.js" as B
 import "Notes.js" as N

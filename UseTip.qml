@@ -1,6 +1,5 @@
 import QtQuick
 import qs.Commons
-import qs.Commons as Commons
 import "theme"
 
 // Who uses the microphone or camera, under its sign while the mouse is on it. It takes no clicks and moves nothing.
