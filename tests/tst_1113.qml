@@ -2,7 +2,7 @@ import QtQuick
 import QtTest
 import Quickshell
 import qs.Commons
-import ".."
+import "../src"
 import "izvor.js" as Izvor
 
 // 1.113.0: a click beside the island closes what Damir opened himself, on every screen. Real Service and Island, real clicks.
@@ -16,7 +16,7 @@ Item {
   // What lies under the island: a window or the bar. A click the island uses up never gets here.
   MouseArea { id: under; anchors.fill: parent; acceptedButtons: Qt.AllButtons; property int clicks: 0; onClicked: clicks++ }
 
-  function read(f) { var x = new XMLHttpRequest(); x.open("GET", Qt.resolvedUrl("../" + f), false); x.send(); return x.responseText }
+  function read(f) { var x = new XMLHttpRequest(); x.open("GET", Qt.resolvedUrl("../src/" + f), false); x.send(); return x.responseText }
   function find(item, name) { if (!item) return null; if (item.objectName === name) return item; var k = item.children || []; for (var i = 0; i < k.length; i++) { var f = find(k[i], name); if (f) return f } return null }
   function mini() {
     return { withClock: true, screenName: "DP-1", calendarOpen: false, clock: null,
@@ -24,14 +24,14 @@ Item {
   }
   function service() {
     var s = Qt.createQmlObject(Izvor.strict(read("Service.qml"), "Service.qml").replace("Island { otok: root }", "Item {}")
-      .replace("function openJob(job) {", "property int jobsOpened: 0\n  function openJob(job) { jobsOpened++").text, root, Qt.resolvedUrl("../Service.qml"))
+      .replace("function openJob(job) {", "property int jobsOpened: 0\n  function openJob(job) { jobsOpened++").text, root, Qt.resolvedUrl("../src/Service.qml"))
     s.at = "DP-1"
     return s
   }
   function island(svc, screen) {
     testOtok = svc
     var i = Qt.createQmlObject(Izvor.strict(read("Island.qml"), "Island.qml").replace(/^.*(WlrLayershell|BackgroundEffect)\..*$/mg, "").replace("anchors { top: true; left: true; right: true }", "width: 1920")
-      .replace("required property var otok", "property var otok: root.testOtok").replace("required property var modelData", "property var modelData: ({ name: '" + screen + "', width: 1920, height: 900 })").text, root, Qt.resolvedUrl("../Island.qml"))
+      .replace("required property var otok", "property var otok: root.testOtok").replace("required property var modelData", "property var modelData: ({ name: '" + screen + "', width: 1920, height: 900 })").text, root, Qt.resolvedUrl("../src/Island.qml"))
     i.backingWindowVisible = true
     return i
   }

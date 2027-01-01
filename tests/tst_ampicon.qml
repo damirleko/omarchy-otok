@@ -1,6 +1,6 @@
 import QtQuick
 import QtTest
-import "../AmpIcon.js" as AmpIcon
+import "../src/AmpIcon.js" as AmpIcon
 import "ampicon_expected.js" as Expected
 
 // The icon Amp draws for a thread: shape, tilt and colour out of its id alone (AmpIcon.js).

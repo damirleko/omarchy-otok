@@ -10,7 +10,7 @@ import time
 import unittest
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-ROOT = os.environ.get("OTOK_DIR") or os.path.dirname(HERE)
+SRC = os.path.join(os.environ.get("OTOK_DIR") or os.path.dirname(HERE), "src")
 SHELL = """import QtQuick
 import Quickshell
 ShellRoot {
@@ -34,7 +34,7 @@ class MicFile(unittest.TestCase):
         with open(shell, "w") as f:
             f.write(SHELL)
         for name in ("MicWatch.qml", "Notes.js"):  # alone, or Quickshell reads every file of the plugin
-            shutil.copy(os.path.join(ROOT, name), tmp.name)
+            shutil.copy(os.path.join(SRC, name), tmp.name)
         env = {k: v for k, v in os.environ.items() if k not in ("WAYLAND_DISPLAY", "DISPLAY", "HYPRLAND_INSTANCE_SIGNATURE")}
         env.update(XDG_RUNTIME_DIR=self.run_dir, QT_QPA_PLATFORM="offscreen")
         proc = subprocess.Popen(["quickshell", "--no-color", "-p", shell], env=env, text=True,

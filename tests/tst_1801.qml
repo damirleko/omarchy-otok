@@ -3,10 +3,10 @@ import QtTest
 import Quickshell
 import qs.Commons
 import qs.Commons as Commons
-import ".."
-import "../Notes.js" as N
-import "../Timeline.js" as T
-import "../Limits.js" as L
+import "../src"
+import "../src/Notes.js" as N
+import "../src/Timeline.js" as T
+import "../src/Limits.js" as L
 
 // 1.80.1: manje teksta u velikom pregledu: PR s Karlovom slikom, kartica agenta s naslovom, mjesec i sati, pitanje koje čeka, znakovi računa.
 Item {

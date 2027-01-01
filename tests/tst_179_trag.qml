@@ -3,7 +3,7 @@ import QtTest
 import Quickshell
 import qs.Commons
 import qs.Commons as Commons
-import ".."
+import "../src"
 import "izvor.js" as Izvor
 
 // 1.79.0 (cjelina C): trag uz sat. Pravi Service, Island, TrailCard, PillEnd i BarWidget; lažan samo Quickshell (tests/mock_qs).
@@ -19,13 +19,13 @@ Item {
   readonly property string avatarFile: Qt.resolvedUrl("karlo-avatar.png").toString().replace("file://", "")  // JPEG po sadržaju, ime je .png
   readonly property string pr: "https://github.com/karlocicko/horvind-admin/pull/"
 
-  function read(f) { var x = new XMLHttpRequest(); x.open("GET", Qt.resolvedUrl("../" + f), false); x.send(); return x.responseText }
+  function read(f) { var x = new XMLHttpRequest(); x.open("GET", Qt.resolvedUrl("../src/" + f), false); x.send(); return x.responseText }
   function find(item, name, out) { out = out || []; if (!item) return out; if (item.objectName === name) out.push(item); var k = item.children || []; for (var i = 0; i < k.length; i++) find(k[i], name, out); return out }
   function shownOf(item, name) { return find(item, name).filter(function(t) { return t.visible }) }
   // Pravi Service kao u traci (ne demo): news.py je "pokrenut", pa se vidi što mu se piše.
   function service() {
     var src = Izvor.strict(read("Service.qml"), "Service.qml").replace("Island { otok: root }", "Item {}").text
-    var s = Qt.createQmlObject(src, root, Qt.resolvedUrl("../Service.qml"))
+    var s = Qt.createQmlObject(src, root, Qt.resolvedUrl("../src/Service.qml"))
     s.at = "DP-1"
     var n = s.data.find(function(o) { return o && o.command && String(o.command[o.command.length - 1]).endsWith("news.py") })
     n.running = true
@@ -35,7 +35,7 @@ Item {
   function island(svc) {
     testOtok = svc
     return Qt.createQmlObject(Izvor.strict(read("Island.qml"), "Island.qml").replace(/^.*(WlrLayershell|BackgroundEffect)\..*$/mg, "").replace("anchors { top: true; left: true; right: true }", "width: 1920")
-      .replace("required property var otok", "property var otok: root.testOtok").replace("required property var modelData", "property var modelData: root.testScreen").text, root, Qt.resolvedUrl("../Island.qml"))
+      .replace("required property var otok", "property var otok: root.testOtok").replace("required property var modelData", "property var modelData: root.testScreen").text, root, Qt.resolvedUrl("../src/Island.qml"))
   }
   function bar(svc) {
     fakeBar = { shell: { serviceFor: function() { return svc } } }
@@ -43,7 +43,7 @@ Item {
       .replace("property string moduleName2\n", "\n").replace('moduleName: "damir.otok"', "")
       .replace(/readonly property string screenName:.*$/m, 'readonly property string screenName: "DP-1"').replace("id: root", "id: bw").replace(/\broot\./g, "bw.").replace(/target: root\b/g, "target: bw").replace(/bw\.fakeBar/g, "root.fakeBar")
       .replace(/(add|remove)Mini\(root\)/g, "$1Mini(bw)").replace(/: root\b(?!\.)/g, ": bw").text
-    return Qt.createQmlObject(src, root, Qt.resolvedUrl("../BarWidget.qml"))
+    return Qt.createQmlObject(src, root, Qt.resolvedUrl("../src/BarWidget.qml"))
   }
   function sent(x) { return x.news.writes.filter(function(w) { return w.indexOf("trail ") === 0 }) }
   function ev(j) { return { k: "pr", job: j } }
@@ -538,7 +538,7 @@ Item {
     when: windowShown
     function init() { Style.reduceMotion = false; Commons.Color.background = "#08090A"; Quickshell.execLog = [] }
     function pill(over) {
-      var p = Qt.createQmlObject('import QtQuick; import "../"; PillEnd { live: false; cut: "#000000" }', root, "pe.qml")
+      var p = Qt.createQmlObject('import QtQuick; import "../src/"; PillEnd { live: false; cut: "#000000" }', root, "pe.qml")
       p.face = idle()
       Object.keys(over || {}).forEach(function(k) { p[k] = over[k] })
       wait(60)

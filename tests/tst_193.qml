@@ -1,7 +1,7 @@
 import QtQuick
 import QtTest
 import Quickshell
-import ".."
+import "../src"
 import "izvor.js" as Izvor
 
 // 1.93.0: a row of the day has the sign of its state at its end and writes no time; the time of a job and of a notification is in
@@ -12,7 +12,7 @@ Item {
   width: 1050
   height: 950
 
-  function read(f) { var x = new XMLHttpRequest(); x.open("GET", Qt.resolvedUrl("../" + f), false); x.send(); return x.responseText }
+  function read(f) { var x = new XMLHttpRequest(); x.open("GET", Qt.resolvedUrl("../src/" + f), false); x.send(); return x.responseText }
   function find(item, name, out) { out = out || []; if (!item) return out; if (item.objectName === name) out.push(item); var k = item.children || []; for (var i = 0; i < k.length; i++) find(k[i], name, out); return out }
   function one(item, name) { var r = find(item, name); return r.length ? r[0] : null }
 
@@ -48,7 +48,7 @@ Item {
   readonly property var agentRows: [{ id: "a1", kind: "work", jobs: [{ key: "amp:T-1", name: "Amp", app: "amp", avatar: "", text: "Sređujem palete", said: "Zadnja riječ", since: Date.now() - 90000 }] }]
 
   function setup(opts) {
-    var s = Qt.createQmlObject(Izvor.strict(read("Service.qml"), "Service.qml").replace("Island { otok: root }", "Item {}").text, root, Qt.resolvedUrl("../Service.qml"))
+    var s = Qt.createQmlObject(Izvor.strict(read("Service.qml"), "Service.qml").replace("Island { otok: root }", "Item {}").text, root, Qt.resolvedUrl("../src/Service.qml"))
     s.demo = true
     s.todayView = opts.view || "rows"
     s.listKind = "prs"

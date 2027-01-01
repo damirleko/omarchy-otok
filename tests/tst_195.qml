@@ -2,7 +2,7 @@ import QtQuick
 import QtTest
 import qs.Commons
 import qs.Commons as Commons
-import ".."
+import "../src"
 
 // 1.95.0: the big limit card has two rows, the 5h above the week, each with its word, percent, time and a bar of its own.
 // Uses the real LimitCard.qml, 202 wide as in the overview.

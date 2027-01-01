@@ -3,8 +3,8 @@ import QtTest
 import Quickshell
 import qs.Commons
 import qs.Commons as Commons
-import ".."
-import "../theme"
+import "../src"
+import "../src/theme"
 import "izvor.js" as Izvor
 
 // 1.104.0: the theme "Terminal": opaque, square, no fills (a thing is a thin line: lighter under the mouse, the accent and 2 px
@@ -14,10 +14,10 @@ Item {
   width: 1920
   height: 1080
 
-  function read(f) { var x = new XMLHttpRequest(); x.open("GET", Qt.resolvedUrl("../" + f), false); x.send(); return x.responseText }
+  function read(f) { var x = new XMLHttpRequest(); x.open("GET", Qt.resolvedUrl("../src/" + f), false); x.send(); return x.responseText }
   function service() {
     var src = Izvor.strict(read("Service.qml"), "Service.qml").replace("Island { otok: root }", "Item {}").text
-    var s = Qt.createQmlObject(src, root, Qt.resolvedUrl("../Service.qml"))
+    var s = Qt.createQmlObject(src, root, Qt.resolvedUrl("../src/Service.qml"))
     s.demo = true
     return s
   }
@@ -279,7 +279,7 @@ Item {
       root.testOtok = svc
       var src = Izvor.strict(root.read("Island.qml"), "Island.qml").replace(/^.*(WlrLayershell|BackgroundEffect)\..*$/mg, "").replace("anchors { top: true; left: true; right: true }", "width: 1920")
         .replace("required property var otok", "property var otok: root.testOtok").replace("required property var modelData", "property var modelData: root.testScreen").text
-      return Qt.createQmlObject(src, root, Qt.resolvedUrl("../Island.qml"))
+      return Qt.createQmlObject(src, root, Qt.resolvedUrl("../src/Island.qml"))
     }
     function test_12_no_filled_boxes_on_the_cards() {
       var perm = { kind: "edit", text: "a.qml", rows: ["a.qml"], lines: "", fits: true, why: "", limit: 8, long: "", id: "i1", diff: [{ k: "-", t: "- old" }, { k: "+", t: "+ new" }] }

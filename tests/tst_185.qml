@@ -3,7 +3,7 @@ import QtTest
 import Quickshell
 import qs.Commons
 import qs.Commons as Commons
-import ".."
+import "../src"
 import "izvor.js" as Izvor
 
 // 1.85.0: Traži u pregledu, Agent zna zadatak, Grana jednim klikom.
@@ -13,7 +13,7 @@ Item {
   width: 1050
   height: 950
 
-  function read(f) { var x = new XMLHttpRequest(); x.open("GET", Qt.resolvedUrl("../" + f), false); x.send(); return x.responseText }
+  function read(f) { var x = new XMLHttpRequest(); x.open("GET", Qt.resolvedUrl("../src/" + f), false); x.send(); return x.responseText }
   function find(item, name, out) { out = out || []; if (!item) return out; if (item.objectName === name) out.push(item); var k = item.children || []; for (var i = 0; i < k.length; i++) find(k[i], name, out); return out }
   function shown(item, name) { return find(item, name).filter(function(x) { return x.visible }) }
   function one(item, name) { var r = shown(item, name); return r.length ? r[0] : null }
@@ -21,7 +21,7 @@ Item {
   property var testOtok: null
   property var testScreen: ({ name: "T", width: 1920, height: 1080 })
   function service() {
-    var s = Qt.createQmlObject(Izvor.strict(read("Service.qml"), "Service.qml").replace("Island { otok: root }", "Item {}").text, root, Qt.resolvedUrl("../Service.qml"))
+    var s = Qt.createQmlObject(Izvor.strict(read("Service.qml"), "Service.qml").replace("Island { otok: root }", "Item {}").text, root, Qt.resolvedUrl("../src/Service.qml"))
     s.demo = true
     return s
   }
@@ -31,7 +31,7 @@ Item {
       .replace("anchors { top: true; left: true; right: true }", "width: 1920")
       .replace("required property var otok", "property var otok: root.testOtok")
       .replace("required property var modelData", "property var modelData: root.testScreen").text
-    return Qt.createQmlObject(src, root, Qt.resolvedUrl("../Island.qml"))
+    return Qt.createQmlObject(src, root, Qt.resolvedUrl("../src/Island.qml"))
   }
 
   readonly property var stateList: [

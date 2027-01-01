@@ -3,7 +3,7 @@ import QtTest
 import Quickshell
 import qs.Commons
 import qs.Commons as Commons
-import ".."
+import "../src"
 import "izvor.js" as Izvor
 
 // 1.99.0: a percent of a limit that changes while the overview is open turns over (only the digit that changed, about
@@ -18,8 +18,8 @@ Item {
   function find(item, name, out) { out = out || []; if (!item) return out; if (item.objectName === name) out.push(item); var k = item.children || []; for (var i = 0; i < k.length; i++) find(k[i], name, out); return out }
   function one(item, name) { return find(item, name)[0] || null }
 
-  function read(f) { var x = new XMLHttpRequest(); x.open("GET", Qt.resolvedUrl("../" + f), false); x.send(); return x.responseText }
-  function service() { return Qt.createQmlObject(Izvor.strict(read("Service.qml"), "Service.qml").replace("Island { otok: root }", "Item {}").text, root, Qt.resolvedUrl("../Service.qml")) }
+  function read(f) { var x = new XMLHttpRequest(); x.open("GET", Qt.resolvedUrl("../src/" + f), false); x.send(); return x.responseText }
+  function service() { return Qt.createQmlObject(Izvor.strict(read("Service.qml"), "Service.qml").replace("Island { otok: root }", "Item {}").text, root, Qt.resolvedUrl("../src/Service.qml")) }
   function accounts(max, pro, active) {
     function l(id, name, short, pct) { return { provider: "claude", accountId: id, account: name, group: "Claude", name: "Claude " + short, short: short, rowLabel: short === "5h" ? "5 h" : "Tj.", pct: pct, active: id === active, stale: false, resetsAt: t0 + 4350 } }
     return [l("max", "Max", "5h", max), l("max", "Max", "tj", 40), l("pro", "Pro", "5h", pro), l("pro", "Pro", "tj", 20)]

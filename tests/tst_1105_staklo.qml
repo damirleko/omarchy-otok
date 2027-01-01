@@ -3,8 +3,8 @@ import QtTest
 import Quickshell
 import qs.Commons
 import qs.Commons as Commons
-import ".."
-import "../theme"
+import "../src"
+import "../src/theme"
 import "izvor.js" as Izvor
 
 // 1.105.0: the theme "Staklo": the card and the overview at 0.55, a black capsule at 0.34, a thin light line round both and
@@ -15,10 +15,10 @@ Item {
   width: 1920
   height: 1080
 
-  function read(f) { var x = new XMLHttpRequest(); x.open("GET", Qt.resolvedUrl("../" + f), false); x.send(); return x.responseText }
+  function read(f) { var x = new XMLHttpRequest(); x.open("GET", Qt.resolvedUrl("../src/" + f), false); x.send(); return x.responseText }
   function service() {
     var src = Izvor.strict(read("Service.qml"), "Service.qml").replace("Island { otok: root }", "Item {}").text
-    var s = Qt.createQmlObject(src, root, Qt.resolvedUrl("../Service.qml"))
+    var s = Qt.createQmlObject(src, root, Qt.resolvedUrl("../src/Service.qml"))
     s.demo = true
     return s
   }
@@ -71,7 +71,7 @@ Item {
       .replace("property string moduleName2\n", "\n").replace('moduleName: "damir.otok"', "")
       .replace(/readonly property string screenName:.*$/m, 'readonly property string screenName: "DP-1"').replace("id: root", "id: bw").replace(/\broot\./g, "bw.").replace(/target: root\b/g, "target: bw").replace(/bw\.fakeBar/g, "root.fakeBar")
       .replace(/(add|remove)Mini\(root\)/g, "$1Mini(bw)").replace(/: root\b(?!\.)/g, ": bw").text
-    var w = Qt.createQmlObject(src, row.slot, Qt.resolvedUrl("../BarWidget.qml"))
+    var w = Qt.createQmlObject(src, row.slot, Qt.resolvedUrl("../src/BarWidget.qml"))
     w.findClock()
     return { item: w, row: row }
   }
@@ -111,7 +111,7 @@ Item {
       root.testOtok = svc
       var src = Izvor.strict(root.read("Island.qml"), "Island.qml").replace(/^.*(WlrLayershell|BackgroundEffect)\..*$/mg, "").replace("anchors { top: true; left: true; right: true }", "width: 1920")
         .replace("required property var otok", "property var otok: root.testOtok").replace("required property var modelData", "property var modelData: root.testScreen").text
-      return Qt.createQmlObject(src, root, Qt.resolvedUrl("../Island.qml"))
+      return Qt.createQmlObject(src, root, Qt.resolvedUrl("../src/Island.qml"))
     }
 
     function test_01_the_theme_is_there_before_terminal_and_is_kept() {

@@ -3,8 +3,8 @@ import QtTest
 import Quickshell
 import qs.Commons
 import qs.Commons as Commons
-import ".."
-import "../Buttons.js" as B
+import "../src"
+import "../src/Buttons.js" as B
 import "izvor.js" as Izvor
 
 // Jedna vrsta gumba (1.88.0): ista visina, rub i razmak (Buttons.js), sporedne radnje su okrugli ikonski gumbi
@@ -26,10 +26,10 @@ Item {
   }
   function loadRealService() {
     var xhr = new XMLHttpRequest()
-    xhr.open("GET", Qt.resolvedUrl("../Service.qml"), false)
+    xhr.open("GET", Qt.resolvedUrl("../src/Service.qml"), false)
     xhr.send()
     var src = Izvor.strict(xhr.responseText, "Service.qml").replace("Island { otok: root }", "Item {}").text
-    var svc = Qt.createQmlObject(src, root, Qt.resolvedUrl("../Service.qml"))
+    var svc = Qt.createQmlObject(src, root, Qt.resolvedUrl("../src/Service.qml"))
     if (!svc) throw new Error("Service.qml se ne može učitati (QML_XHR_ALLOW_FILE_READ=1)")
     svc.demo = true  // nikad prava obavijest ni otvaranje prozora
     return svc

@@ -4,8 +4,8 @@ import Quickshell
 import Quickshell.Hyprland
 import qs.Commons
 import qs.Commons as Commons
-import ".."
-import "../Notes.js" as N
+import "../src"
+import "../src/Notes.js" as N
 import "izvor.js" as Izvor
 
 // Obavijesti sustava u Otoku (stavka 292, sve opcije A): primanje, grupiranje, povijest (50, danas), hitna, Ne ometaj
@@ -115,11 +115,11 @@ Item {
 
   function loadRealService() {
     var xhr = new XMLHttpRequest()
-    xhr.open("GET", Qt.resolvedUrl("../Service.qml"), false)
+    xhr.open("GET", Qt.resolvedUrl("../src/Service.qml"), false)
     xhr.send()
     // Otoci po zaslonima su PanelWindow; ovdje ih nema (kao u tst_poliranje.qml).
     var src = Izvor.strict(xhr.responseText, "Service.qml").replace("Island { otok: root }", "Item {}").text
-    var svc = Qt.createQmlObject(src, root, Qt.resolvedUrl("../Service.qml"))
+    var svc = Qt.createQmlObject(src, root, Qt.resolvedUrl("../src/Service.qml"))
     if (!svc) throw new Error("Service.qml se ne može učitati (QML_XHR_ALLOW_FILE_READ=1)")
     svc.todayView = "rows"  // these tests look at the small cards of the whole width (1.75.0: the view of cards has its own tests in tst_175)
     return svc
@@ -129,14 +129,14 @@ Item {
   property var testScreen: ({ name: "T", width: 1920, height: 1080 })
   function loadIsland(svc) {
     var xhr = new XMLHttpRequest()
-    xhr.open("GET", Qt.resolvedUrl("../Island.qml"), false)
+    xhr.open("GET", Qt.resolvedUrl("../src/Island.qml"), false)
     xhr.send()
     testOtok = svc
     var src = Izvor.strict(xhr.responseText, "Island.qml").replace(/^.*(WlrLayershell|BackgroundEffect)\..*$/mg, "")
       .replace("anchors { top: true; left: true; right: true }", "width: 1920")
       .replace("required property var otok", "property var otok: root.testOtok")
       .replace("required property var modelData", "property var modelData: root.testScreen").text
-    return Qt.createQmlObject(src, root, Qt.resolvedUrl("../Island.qml"))
+    return Qt.createQmlObject(src, root, Qt.resolvedUrl("../src/Island.qml"))
   }
   function note(app, summary, body, extra) {
     return Object.assign({ id: "x" + Math.random(), app: app, summary: summary, body: body, actions: [], urgency: 1, at: Date.now(),
@@ -554,10 +554,10 @@ Item {
       svc.close()
       // Pripremljene tipke zovu samo naredbe koje Otok ima.
       var xhr = new XMLHttpRequest()
-      xhr.open("GET", Qt.resolvedUrl("../tipke-obavijesti.lua"), false); xhr.send()
+      xhr.open("GET", Qt.resolvedUrl("../src/tipke-obavijesti.lua"), false); xhr.send()
       var lua = xhr.responseText
       xhr = new XMLHttpRequest()
-      xhr.open("GET", Qt.resolvedUrl("../Service.qml"), false); xhr.send()
+      xhr.open("GET", Qt.resolvedUrl("../src/Service.qml"), false); xhr.send()
       var methods = lua.match(/ipc = "otok\.([A-Za-z]+)"/g).map(function(m) { return m.replace(/.*otok\.|"/g, "") })
       compare(methods.length, 6, "svih 6 tipki iz utilities.lua")
       methods.forEach(function(m) { verify(xhr.responseText.indexOf("function " + m + "(): string") >= 0, "Otok ima IPC " + m) })

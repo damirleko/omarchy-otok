@@ -3,7 +3,7 @@ import QtTest
 import Quickshell
 import Quickshell.Wayland
 import qs.Commons
-import ".."
+import "../src"
 import "izvor.js" as Izvor
 
 // 1.112.0: a job that made a pull request turns its drop into the sign of it, and jobs that are done together are one drop
@@ -13,11 +13,11 @@ Item {
   width: 400
   height: 200
 
-  function read(f) { var x = new XMLHttpRequest(); x.open("GET", Qt.resolvedUrl("../" + f), false); x.send(); return x.responseText }
+  function read(f) { var x = new XMLHttpRequest(); x.open("GET", Qt.resolvedUrl("../src/" + f), false); x.send(); return x.responseText }
   function find(item, name, out) { out = out || []; if (!item) return out; if (item.objectName === name) out.push(item); var k = item.children || []; for (var i = 0; i < k.length; i++) find(k[i], name, out); return out }
   function shown(item, name) { return find(item, name).filter(function(x) { return x.visible && x.opacity > 0.01 }) }
   function service() {
-    var s = Qt.createQmlObject(Izvor.strict(read("Service.qml"), "Service.qml").replace("Island { otok: root }", "Item {}").text, root, Qt.resolvedUrl("../Service.qml"))
+    var s = Qt.createQmlObject(Izvor.strict(read("Service.qml"), "Service.qml").replace("Island { otok: root }", "Item {}").text, root, Qt.resolvedUrl("../src/Service.qml"))
     s.addMini({ withClock: true, screenName: "DP-1", calendarOpen: false, clock: null,
       spout: function() { return Qt.point(100, 26) }, box: function() { return Qt.rect(80, 0, 100, 26) } })
     return s
@@ -163,7 +163,7 @@ Item {
     // ---- what is drawn
 
     function ball() {
-      var d = Qt.createQmlObject(read("AgentDrop.qml"), root, Qt.resolvedUrl("../AgentDrop.qml"))
+      var d = Qt.createQmlObject(read("AgentDrop.qml"), root, Qt.resolvedUrl("../src/AgentDrop.qml"))
       d.done = true
       d.rootY = 24
       d.at = 440

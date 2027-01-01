@@ -2,7 +2,7 @@ import QtQuick
 import QtTest
 import Quickshell
 import qs.Commons
-import ".."
+import "../src"
 import "izvor.js" as Izvor
 
 // 1.98.0: as the overview opens its cards come in from the top (fade, 16 px up into place) and the bars of the limits fill.
@@ -12,7 +12,7 @@ Item {
   width: 1100
   height: 950
 
-  function read(f) { var x = new XMLHttpRequest(); x.open("GET", Qt.resolvedUrl("../" + f), false); x.send(); return x.responseText }
+  function read(f) { var x = new XMLHttpRequest(); x.open("GET", Qt.resolvedUrl("../src/" + f), false); x.send(); return x.responseText }
   function find(item, name, out) { out = out || []; if (!item) return out; if (item.objectName === name) out.push(item); var k = item.children || []; for (var i = 0; i < k.length; i++) find(k[i], name, out); return out }
   function shown(item, name) { return find(item, name).filter(function(x) { return x.visible }) }
 
@@ -24,7 +24,7 @@ Item {
       .replace("anchors { top: true; left: true; right: true }", "width: 1100")
       .replace("required property var otok", "property var otok: root.testOtok")
       .replace("required property var modelData", "property var modelData: root.testScreen").text
-    return Qt.createQmlObject(src, root, Qt.resolvedUrl("../Island.qml"))
+    return Qt.createQmlObject(src, root, Qt.resolvedUrl("../src/Island.qml"))
   }
 
   function task(n, title) {
@@ -56,7 +56,7 @@ Item {
     // The island with the overview asked for but not on the screen yet (its window is not there).
     function setup(opts) {
       opts = opts || {}
-      var s = Qt.createQmlObject(Izvor.strict(read("Service.qml"), "Service.qml").replace("Island { otok: root }", "Item {}").text, root, Qt.resolvedUrl("../Service.qml"))
+      var s = Qt.createQmlObject(Izvor.strict(read("Service.qml"), "Service.qml").replace("Island { otok: root }", "Item {}").text, root, Qt.resolvedUrl("../src/Service.qml"))
       s.demo = true
       s.listKind = opts.list || "linear"
       s.limits = limits(21)

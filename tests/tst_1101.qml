@@ -3,7 +3,7 @@ import QtTest
 import Quickshell
 import qs.Commons
 import qs.Commons as Commons
-import ".."
+import "../src"
 
 // 1.101.0: the limit cards after they grew in 1.100.0. The big card's 5h is the main one (a big percent over a thick bar), the week
 // under it is smaller; an account with one limit has that one as the main, in the middle of the card. The small cards have a

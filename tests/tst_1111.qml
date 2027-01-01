@@ -2,7 +2,7 @@ import QtQuick
 import QtTest
 import Quickshell
 import qs.Commons
-import ".."
+import "../src"
 import "izvor.js" as Izvor
 
 // 1.111.0: the gap over Zapiši holds small cards of the list that is not chosen above (Linear under the PRs, PRs under Linear),
@@ -13,7 +13,7 @@ Item {
   width: 1000
   height: 1100
 
-  function read(f) { var x = new XMLHttpRequest(); x.open("GET", Qt.resolvedUrl("../" + f), false); x.send(); return x.responseText }
+  function read(f) { var x = new XMLHttpRequest(); x.open("GET", Qt.resolvedUrl("../src/" + f), false); x.send(); return x.responseText }
   function find(item, name, out) { out = out || []; if (!item) return out; if (item.objectName === name) out.push(item); var k = item.children || []; for (var i = 0; i < k.length; i++) find(k[i], name, out); return out }
   function shown(item, name) { return find(item, name).filter(function(x) { return x.visible }) }
 
@@ -40,7 +40,7 @@ Item {
       .replace("anchors { top: true; left: true; right: true }", "width: 1000")
       .replace("required property var otok", "property var otok: root.testOtok")
       .replace("required property var modelData", "property var modelData: root.testScreen").text
-    return Qt.createQmlObject(src, root, Qt.resolvedUrl("../Island.qml"))
+    return Qt.createQmlObject(src, root, Qt.resolvedUrl("../src/Island.qml"))
   }
   Component { id: overviewComp; Overview { width: 940; rows: []; fresh: ({}); more: 0; live: true } }
 
@@ -53,7 +53,7 @@ Item {
     // opts: list ("prs" | "linear"), tasks (number), prs (number), amp (false: no gap).
     function open(opts) {
       opts = opts || {}
-      var s = Qt.createQmlObject(Izvor.strict(read("Service.qml"), "Service.qml").replace("Island { otok: root }", "Item {}").text, root, Qt.resolvedUrl("../Service.qml"))
+      var s = Qt.createQmlObject(Izvor.strict(read("Service.qml"), "Service.qml").replace("Island { otok: root }", "Item {}").text, root, Qt.resolvedUrl("../src/Service.qml"))
       s.demo = true
       s.listKind = opts.list || "prs"
       s.limits = [limit("max", "5h", 21, true), limit("max", "tj", 40, true), limit("pro", "5h", 30, false), limit("pro", "tj", 10, false)]
@@ -305,7 +305,7 @@ Item {
       // Short numbers leave room beside them; a real one (#212) does not, and the picture goes to the corner.
       ;[0, 210].forEach(function(base) {
       var x = open({ list: "linear", author: "karlocicko", base: base })
-      x.v.avatarCache = String(Qt.resolvedUrl("../assets/Doktor.png")).replace("file://", "")
+      x.v.avatarCache = String(Qt.resolvedUrl("../src/assets/Doktor.png")).replace("file://", "")
       tryVerify(function() { return x.v.karloAvatar !== "" }, 3000)
       var list = under(x, "underPr"), c = list[1]
       var face = shown(c, "prFace")

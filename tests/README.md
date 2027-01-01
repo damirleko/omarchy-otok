@@ -1,7 +1,7 @@
 # Testovi otoka (damir.otok)
 
-Testovi za dodatak `damir.otok`. Podrazumijevano testiraju kopiju u roditeljskoj mapi
-repozitorija (ako je tamo `watch.py`), inače instaliranu kopiju u `~/.config/omarchy/plugins/damir.otok`.
+Testovi za dodatak `damir.otok` (kod je u `src/`). Podrazumijevano testiraju kopiju u roditeljskoj mapi
+repozitorija (ako je tamo `src/watch.py`), inače instaliranu kopiju u `~/.config/omarchy/plugins/damir.otok`.
 
 ## Svi testovi odjednom
 
@@ -29,14 +29,14 @@ Prije i poslije svake promjene otoka:
 
 ```bash
 python3 -m unittest discover -s tests -v
-/usr/lib/qt6/bin/qmllint Overview.qml LimitCard.qml LimitRing.qml Drops.qml AnswerField.qml IslandRow.qml Service.qml \
-  AmpIcon.qml AgentDrop.qml Fleet.qml ActivityCard.qml ActivityStrip.qml MusicInfo.qml MusicKey.qml Doing.qml
+/usr/lib/qt6/bin/qmllint src/Overview.qml src/LimitCard.qml src/LimitRing.qml src/Drops.qml src/AnswerField.qml src/IslandRow.qml src/Service.qml \
+  src/AmpIcon.qml src/AgentDrop.qml src/Fleet.qml src/ActivityCard.qml src/ActivityStrip.qml src/MusicInfo.qml src/MusicKey.qml src/Doing.qml
 QML_XHR_ALLOW_FILE_READ=1 QT_QPA_PLATFORM=offscreen \
   /usr/lib/qt6/bin/qmltestrunner -import tests/mock_qs -input tests/tst_poliranje.qml
 QT_QPA_PLATFORM=offscreen /usr/lib/qt6/bin/qmltestrunner -input tests/tst_ampicon.qml
 QML_XHR_ALLOW_FILE_READ=1 QT_QPA_PLATFORM=offscreen \
   /usr/lib/qt6/bin/qmltestrunner -import tests/mock_qs -input tests/tst_slijep.qml
-/usr/lib/qt6/bin/qmllint Notes.qml NoteCard.qml Island.qml LiveFace.qml BarWidget.qml UseTip.qml Code.qml Tip.qml
+/usr/lib/qt6/bin/qmllint src/Notes.qml src/NoteCard.qml src/Island.qml src/LiveFace.qml src/BarWidget.qml src/UseTip.qml src/Code.qml src/Tip.qml
 QML_XHR_ALLOW_FILE_READ=1 QT_QPA_PLATFORM=offscreen \
   /usr/lib/qt6/bin/qmltestrunner -import tests/mock_qs -input tests/tst_obavijesti.qml
 QML_XHR_ALLOW_FILE_READ=1 QT_QPA_PLATFORM=offscreen \
@@ -115,7 +115,7 @@ python3 -I tests/snimke.py
 - `tst_1102_crta.qml` (1.102.0, koliko kartica još stoji; pravi `Service.qml`, `Island.qml`, `IslandRow.qml`): miš zaustavlja vrijeme samo GitHubovoj i Linearovoj kartici (i onoj bez crte), a limit, pitanje i obavijest traju kao prije; crta unutar kartice (24 od rubova, 4 od dna, zaobljena, najmanje točka), ista i u dijelovima na skupnoj Karlovoj; mjeri se samo dok se crta vidi, dva prelaska se zbrajaju, najmanje 1 s nakon odlaska; crta puna dok se kartica ne otvori, ne raste, prazna na isteku, puna uz smanjeno kretanje; skupne kartice bez crte; pilula koja nema što otvoriti drži karticu.
 - `tst_1102_let.qml` (1.102.0, odleti uz sat; pravi `TrailFlight.qml`, `PillEnd.qml`, `BarWidget.qml` uz sat): leti samo istek, broj i boja tek na kraju i samo broj poskoči (i ne odreže se); bez leta dok se skuplja novi događaj ili druga kartica čeka; slika kreće kao na kartici (main 30), a drukčija se pojavi u 100 ms; Linear leti s logom; kuglica 28 na 62 i 14 na mjestu slike; prva nepogledana otvori prazno mjesto; klik i × ne lete; novi događaj, zaključavanje, kalendar i otvaranje prekidaju let; drugi zaslon odmah ima broj; bez leta uz smanjeno kretanje, bez sata i za PR koji nije u tragu.
 - `tst_1102_greska.qml` (1.102.0, greška se zatrese): jednom po grešci i zaslonu, dvije zaredom jednom, ne dok je kartica greške gore, pod Linearovom karticom tek kad pilula pocrveni; prsten u crveno 80 ms, ostalo 240, opet nakon zatvaranja; stare greške nakon restarta, pitanje, pali PR, zaključavanje, miš na piluli i smanjeno kretanje ne tresu.
-- `tst_1103_teme.qml` (1.103.0, teme i postavke; pravi `theme/Theme.qml`, `Service.qml`, `Overview.qml`, `Settings.qml`): tema „Otok” ima iste vrijednosti kao 1.102.1 na tamnoj i svijetloj temi; „Omarchy boje” iz palete, ključ koji nedostaje dobije današnju boju, na svijetloj barem 4,5:1; nova Omarchy tema čita se odmah; izbor u `prefs.json` (`theme`, zadano se ne piše, nepoznato i stari zapis su „Otok”, klik prije čitanja ne gazi ostalo); zupčanik otvara postavke iste veličine, klik na pločicu mijenja otok, Esc i zatvaranje pregleda, tipkovnica (Ctrl+, brojevi, strelice, Enter), novo pitanje ne uzima tipke.
+- `tst_1103_teme.qml` (1.103.0, teme i postavke; pravi `src/theme/Theme.qml`, `Service.qml`, `Overview.qml`, `Settings.qml`): tema „Otok” ima iste vrijednosti kao 1.102.1 na tamnoj i svijetloj temi; „Omarchy boje” iz palete, ključ koji nedostaje dobije današnju boju, na svijetloj barem 4,5:1; nova Omarchy tema čita se odmah; izbor u `prefs.json` (`theme`, zadano se ne piše, nepoznato i stari zapis su „Otok”, klik prije čitanja ne gazi ostalo); zupčanik otvara postavke iste veličine, klik na pločicu mijenja otok, Esc i zatvaranje pregleda, tipkovnica (Ctrl+, brojevi, strelice, Enter), novo pitanje ne uzima tipke.
 - `tst_1106_oblacic.qml` (1.106.0, oblačić s detaljima retka traga; pravi `Service.qml`, `Island.qml`, `TrailCard.qml`, `TrailTip.qml`): dolazi nakon 0,3 s desno od kartice u visini retka, drugi redak počinje odgodu iznova, odlazak miša i zatvaranje kartice ga miču odmah; prati redak pod mirnim mišem (kotačić, novi redak), a redak ostaje istaknut; vrijeme (danas, jučer, datum), množina datoteka, redci bez podataka kojih nema; provjere i sukob samo za otvoren PR i iz svježeg popisa; Linearov zadatak i komentar; ne izlazi sa zaslona.
 - `tst_1115.qml` (1.115.0, lijevi klik su odvojene kapljice; pravi `Service.qml`, `Island.qml`, `Drops.qml`, pravi klikovi): 0, 1, 2, 4, 5, 6 i natrag, „+N”, pitanja nikad iza broja, redoslijed, prva veća, dvije u redu kad stanu, dug naslov, agent dođe, pita, završi i padne dok je otvoreno, klik na svaku vrstu, razmak zatvara, maska i zamućenje samo iza kapljica i samo dok su otvorene, upisani odgovor ostaje, drugo pitanje zatvara prvo, dozvola je današnji redak u širokoj kapljici, kapljice izlaze iz pilule (ne uz `reduceMotion`). Popis redaka (kartica na prelazak mišem) ostaje u starim testovima, koji ga sada otvaraju kao miš (`looking`).
 - `tst_obavijesti.qml`: obavijesti sustava (stavka 292): primanje (riječi, gumbi, hitnost, replaces_id, povlačenje,

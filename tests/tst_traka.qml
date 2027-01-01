@@ -1,8 +1,8 @@
 import QtQuick
 import QtTest
 import Quickshell
-import ".."
-import "../Bar.js" as Bar
+import "../src"
+import "../src/Bar.js" as Bar
 import "izvor.js" as Izvor
 
 // Otok 1.61.0: nakon ponovnog uključivanja dodatka pilula se vraća uz sat (Bar.clockMove odlučuje, Service.besideClock izvodi).
@@ -16,10 +16,10 @@ Item {
 
   function loadRealService() {
     var xhr = new XMLHttpRequest()
-    xhr.open("GET", Qt.resolvedUrl("../Service.qml"), false)
+    xhr.open("GET", Qt.resolvedUrl("../src/Service.qml"), false)
     xhr.send()
     var src = Izvor.strict(xhr.responseText, "Service.qml").replace("Island { otok: root }", "Item {}").text
-    var svc = Qt.createQmlObject(src, root, Qt.resolvedUrl("../Service.qml"))
+    var svc = Qt.createQmlObject(src, root, Qt.resolvedUrl("../src/Service.qml"))
     if (!svc) throw new Error("Service.qml se ne može učitati (QML_XHR_ALLOW_FILE_READ=1)")
     return svc
   }

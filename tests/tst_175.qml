@@ -3,8 +3,8 @@ import QtTest
 import Quickshell
 import qs.Commons
 import qs.Commons as Commons
-import ".."
-import "../Notes.js" as N
+import "../src"
+import "../src/Notes.js" as N
 import "izvor.js" as Izvor
 
 // 1.75.0: dva prikaza otvorenih PR-ova (velika i male kartice, ili samo male), izbor se pamti. Overview, mock otoka i pravi Service.
@@ -17,20 +17,20 @@ Item {
   property var testScreen: ({ name: "DP-1", width: 1920, height: 1080 })
   property var fakeBar: null
 
-  function read(f) { var x = new XMLHttpRequest(); x.open("GET", Qt.resolvedUrl("../" + f), false); x.send(); return x.responseText }
+  function read(f) { var x = new XMLHttpRequest(); x.open("GET", Qt.resolvedUrl("../src/" + f), false); x.send(); return x.responseText }
   // demo: no processes of its own; without it the service starts the watchers (mocks here) and asks inbox.py.
   function service(demo) {
     // Besides: the runs of inbox.py are kept in `ran`, for a test to end them.
     var src = Izvor.strict(read("Service.qml"), "Service.qml").replace("Island { otok: root }", "Item {}").replace("property int inboxCalls: 0", "property int inboxCalls: 0; property var ran: []")
       .replace(".concat(args); p.running = true }", ".concat(args); p.running = true; root.ran = root.ran.concat([p]) }").text
-    var s = Qt.createQmlObject(src, root, Qt.resolvedUrl("../Service.qml"))
+    var s = Qt.createQmlObject(src, root, Qt.resolvedUrl("../src/Service.qml"))
     s.demo = demo !== false
     return s
   }
   function island(svc) {
     testOtok = svc
     return Qt.createQmlObject(Izvor.strict(read("Island.qml"), "Island.qml").replace(/^.*(WlrLayershell|BackgroundEffect)\..*$/mg, "").replace("anchors { top: true; left: true; right: true }", "width: 1920")
-      .replace("required property var otok", "property var otok: root.testOtok").replace("required property var modelData", "property var modelData: root.testScreen").text, root, Qt.resolvedUrl("../Island.qml"))
+      .replace("required property var otok", "property var otok: root.testOtok").replace("required property var modelData", "property var modelData: root.testScreen").text, root, Qt.resolvedUrl("../src/Island.qml"))
   }
   function bar(svc) {
     fakeBar = { shell: { serviceFor: function() { return svc } } }
@@ -38,7 +38,7 @@ Item {
       .replace("property string moduleName2\n", "\n").replace('moduleName: "damir.otok"', "")
       .replace(/readonly property string screenName:.*$/m, 'readonly property string screenName: "DP-1"').replace("id: root", "id: bw").replace(/\broot\./g, "bw.").replace(/target: root\b/g, "target: bw").replace(/bw\.fakeBar/g, "root.fakeBar")
       .replace(/(add|remove)Mini\(root\)/g, "$1Mini(bw)").replace(/: root\b(?!\.)/g, ": bw").text
-    return Qt.createQmlObject(src, root, Qt.resolvedUrl("../BarWidget.qml"))
+    return Qt.createQmlObject(src, root, Qt.resolvedUrl("../src/BarWidget.qml"))
   }
   function find(item, name, out) { out = out || []; if (!item) return out; if (item.objectName === name) out.push(item); var k = item.children || []; for (var i = 0; i < k.length; i++) find(k[i], name, out); return out }
   function findByName(item, name) { var r = find(item, name); return r.length ? r[0] : null }
@@ -173,7 +173,7 @@ Item {
   function jots(n) { var out = []; for (var i = 0; i < n; i++) out.push({ id: "n" + i, text: "bilješka " + i, at: "2025-12-13 22:40" }); return out }
   function loadRealService() {
     var src = Izvor.strict(read("Service.qml"), "Service.qml").replace("Island { otok: root }", "Item {}").text
-    return Qt.createQmlObject(src, root, Qt.resolvedUrl("../Service.qml"))
+    return Qt.createQmlObject(src, root, Qt.resolvedUrl("../src/Service.qml"))
   }
   function prefsOf(svc) {
     for (var i = 0; i < svc.data.length; i++)

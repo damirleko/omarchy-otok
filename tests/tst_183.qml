@@ -3,7 +3,7 @@ import QtTest
 import Quickshell
 import qs.Commons
 import qs.Commons as Commons
-import ".."
+import "../src"
 import "izvor.js" as Izvor
 
 // 1.83.0: a click on a task shows its details in place of Linear's list (the big card spread over it, the height of the list): the description,
@@ -13,11 +13,11 @@ Item {
   width: 1000
   height: 900
 
-  function read(f) { var x = new XMLHttpRequest(); x.open("GET", Qt.resolvedUrl("../" + f), false); x.send(); return x.responseText }
+  function read(f) { var x = new XMLHttpRequest(); x.open("GET", Qt.resolvedUrl("../src/" + f), false); x.send(); return x.responseText }
   function service() {
     var src = Izvor.strict(read("Service.qml"), "Service.qml").replace("Island { otok: root }", "Item {}")
       .replace("function linearOpen(task) {", "property var openedIds: []\n  function linearOpen(task) {\n    openedIds = openedIds.concat([task.id])").text
-    return Qt.createQmlObject(src, root, Qt.resolvedUrl("../Service.qml"))
+    return Qt.createQmlObject(src, root, Qt.resolvedUrl("../src/Service.qml"))
   }
   function find(item, name, out) { out = out || []; if (!item) return out; if (item.objectName === name) out.push(item); var k = item.children || []; for (var i = 0; i < k.length; i++) find(k[i], name, out); return out }
   function one(item, name) { var r = find(item, name).filter(function(x) { return x.visible }); return r.length ? r[0] : null }
