@@ -140,7 +140,7 @@ Item {
       verify(ball.width > 300, "počinje kao kartica: " + ball.width)
       tryVerify(function() { return Math.abs(ball.width - 28) < 0.4 && Math.abs(ball.y + ball.height / 2 - 62) < 1.5 }, 4000, "kuglica 28 na 62")
       var spot = b.trailSpot()
-      tryVerify(function() { return Math.abs(ball.width - 14) < 0.2 }, 4000, "na kraju 14")
+      tryVerify(function() { return Math.abs(ball.width - 16) < 0.2 }, 4000, "na kraju 16, koliko je slika na traci 26")
       spot = b.trailSpot()
       verify(Math.abs(ball.x + ball.width / 2 - spot.x) < 2 && Math.abs(ball.y + ball.height / 2 - spot.y) < 3, "na mjestu slike: " + ball.x + " " + ball.y + " / " + spot)
     }

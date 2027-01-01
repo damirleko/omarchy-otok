@@ -240,7 +240,7 @@ Item {
       compare(c.width, 21)
       compare(c.height, 21)
       fuzzyCompare(q.x, p.x - 13, 0.01)  // whole pixels, so that the sign is sharp
-      fuzzyCompare(q.y, p.y - 3, 0.01)
+      fuzzyCompare(q.y, p.y - 2, 0.01)  // the pill of 1.114.0 starts 2 px down: the circle stops at the top of the screen
       verify(Qt.colorEqual(c.color, "#000000"))
       var red = c.children[0]
       compare(red.width, 18)
