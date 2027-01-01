@@ -193,14 +193,9 @@ Item {
         readonly property var task: entry ? entry.job : ({})
         objectName: "linearLine"
         width: lines.width; height: Style.space(26)
-        Rectangle {
+        HoverGround {
           anchors { fill: parent; leftMargin: -Style.space(6); rightMargin: -Style.space(4) }
-          radius: Theme.radius(Style.space(12))
-          color: Theme.fill(Theme.fg(0.07))
-          border.width: Theme.edgeWidth(0, false)
-          border.color: Theme.edge("transparent", true, false)
-          opacity: lineMouse.containsMouse ? 1 : 0
-          Behavior on opacity { NumberAnimation { duration: Style.duration(160); easing.type: Easing.OutCubic } }
+          on: lineMouse.containsMouse
         }
         LinearSign { objectName: "linearLinePrio"; kind: "prio"; level: Number(line.task.priority) || 0; size: Style.space(18); anchors.verticalCenter: parent.verticalCenter; reveal: card.reveal; glow: card.glow }
         Plain {
