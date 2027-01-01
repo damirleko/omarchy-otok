@@ -54,6 +54,9 @@ BarWidget {
 
   // ---- sizes
 
+  PillSize { id: size; bar: root.barSize }
+  readonly property int trailSize: size.sign  // how large the picture of the trail is (TrailFlight.qml lands on it)
+
   // Under the mouse it stands still.
   property var face: null
   Binding { target: root; property: "face"; when: !!root.otok && !root.otok.opening && !root.otok.looking && !hit.hovered && !trailHit.hovered && !root.otok.startComing; value: root.otok ? root.otok.face : null; restoreMode: Binding.RestoreNone }
@@ -126,7 +129,7 @@ BarWidget {
     // A SpringAnimation does not move in a sequence, it jumps (measured), so this swings back past 1 instead.
     NumberAnimation { target: root; property: "squeeze"; to: 1; duration: Style.duration(320); easing.type: Easing.OutBack; easing.overshoot: 1.2 }
   }
-  component Press: Scale { origin.y: Style.space(10); xScale: root.squeeze; yScale: root.squeeze }
+  component Press: Scale { origin.y: size.pill / 2; xScale: root.squeeze; yScale: root.squeeze }
 
   property var joined: null
   function join() {
@@ -152,7 +155,7 @@ BarWidget {
     x: root.withClock ? -root.side : Style.space(6)
     y: Math.round((root.barSize - height) / 2)
     width: root.side + root.clockWidth + root.room
-    height: Style.space(20)
+    height: size.pill
     radius: Theme.radius(height / 2)
     color: root.otok ? root.otok.capsule : Commons.Color.background  // full black, no line (A, Damir, 14.12.2026.)
     border { width: Theme.edged ? 1 : 0; color: Theme.rim }  // "Omarchy", "Staklo" and "Terminal" have a line
@@ -178,6 +181,7 @@ BarWidget {
   PillFace {
     id: lead
     parent: pill
+    fit: size
     live: !!root.otok && !root.otok.covered
     x: root.beforeSide
     width: root.leadRoom
@@ -190,6 +194,7 @@ BarWidget {
   }
   PillEnd {
     id: tail
+    fit: size
     live: !!root.otok && !root.otok.covered
     width: root.room
     x: (root.withClock ? root.gap : pill.x) + root.side
@@ -213,6 +218,7 @@ BarWidget {
   LiveFace {
     id: before
     parent: pill
+    fit: size
     width: root.beforeSide
     live: root.otok ? root.otok.film : null
     hidden: !!root.otok && root.otok.filmHidden && root.otok.filmAt === root.screenName  // the other screens have no drop
@@ -234,12 +240,12 @@ BarWidget {
     z: 10
     visible: root.filled && !!root.otok && root.otok.micBadge === true
     x: pill.x - Style.space(13)
-    y: pill.y - Style.space(3)
+    y: Math.max(0, pill.y - Style.space(3))  // a tall pill is near the top of the screen
     width: Style.space(18) + 2 * ring
     height: width
     radius: Theme.dot(width)
     color: "#000000"
-    transform: Press { origin.x: pill.x + pill.width / 2 - micBadge.x; origin.y: pill.y + Style.space(10) - micBadge.y }
+    transform: Press { origin.x: pill.x + pill.width / 2 - micBadge.x; origin.y: pill.y + pill.height / 2 - micBadge.y }
     Rectangle {
       anchors { fill: parent; margins: micBadge.ring }
       radius: Theme.dot(width)

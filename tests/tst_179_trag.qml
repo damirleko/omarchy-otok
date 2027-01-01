@@ -576,7 +576,7 @@ Item {
       var a = pill({ trailCount: 1, trailAvatar: "" })
       var ground = find(a, "karloGround")[0], sign = find(a, "karloSign")[0]
       compare(ground.color.a, 0, "bez sive podloge")
-      verify(sign.font.pixelSize >= 12 && sign.font.pixelSize <= 14, "oko 13 px od 14: " + sign.font.pixelSize)
+      verify(sign.font.pixelSize >= ground.width - 2 && sign.font.pixelSize < ground.width, "skoro kao slika: " + sign.font.pixelSize + " od " + ground.width)
       a.destroy()
       var b = pill({ trailCount: 1, trailAvatar: root.avatarFile })
       verify(find(b, "karloGround")[0].color.a > 0, "Karlova slika ima svoju podlogu")

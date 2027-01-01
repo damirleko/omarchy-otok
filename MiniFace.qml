@@ -13,17 +13,22 @@ Rectangle {
   property var d: null  // a line of Service.qml: avatar, worker, tone, sign
   property color cut: Commons.Color.background  // what is behind it: the capsule
   property bool compact: false  // a picture a little smaller, for the second place
+  // In the pill (1.114.0) the face is larger and has no ring: the rhythm tells the state of the first, a dot that of the second.
+  // A PillSize there, null in the drops and the island, which look as before.
+  property var fit: null
+  property bool dotted: compact  // in the pill: the state is also a dot, as the rhythm does not tell it
   readonly property string sign: d && d.sign || ""
   readonly property bool ringed: !!d && d.tone !== undefined
   // Asks d itself, not `ringed`: when d goes away a color can be read before `ringed` is (1.62.1).
   readonly property color ring: d && d.tone !== undefined ? d.tone : "transparent"
   readonly property bool light: cut.hslLightness > 0.5
   readonly property color claudeInk: light ? Qt.darker("#e08a6c", 1.7) : "#e08a6c"
-  width: sign === "amp" ? Math.max(Style.space(28), 2 * Math.ceil(word.implicitWidth / 2) + Style.space(10)) : Style.space(sign ? 20 : compact ? 16 : 18)
-  height: sign ? Style.space(20) : width
+  width: fit ? (sign === "amp" ? Math.max(Math.round(fit.sign * 28 / 22), 2 * Math.ceil(word.implicitWidth / 2)) : fit.sign)
+    : sign === "amp" ? Math.max(Style.space(28), 2 * Math.ceil(word.implicitWidth / 2) + Style.space(10)) : Style.space(sign ? 20 : compact ? 16 : 18)
+  height: fit ? fit.sign : sign ? Style.space(20) : width
   radius: height / 2
-  color: sign ? cut : ring
-  border { width: sign ? 1 : 0; color: ring }
+  color: fit ? "transparent" : sign ? cut : ring
+  border { width: sign && !fit ? 1 : 0; color: ring }
   // Red comes fast, the shake goes with it (1.102.0); every other change is calm.
   function turn(to) { return Style.duration(Qt.colorEqual(to, Theme.urgent) ? 80 : 240) }
   Behavior on color { id: fill; ColorAnimation { duration: face.turn(fill.targetValue) } }
@@ -32,15 +37,18 @@ Rectangle {
   Item {
     visible: face.sign === "claude"
     anchors.centerIn: parent
-    width: Style.space(14); height: width
+    width: face.fit ? face.fit.sign : Style.space(14); height: width
     Repeater {
       model: 4
       Rectangle {
         required property int index
+        // The straight arms stay 2 px on whole pixels; the slanted ones of the large star are thicker, or they look thinner.
+        readonly property bool slanted: !!face.fit && index % 2 === 1
         objectName: "claudeSpoke"
         antialiasing: true
-        x: parent.width / 2 - Style.space(1); y: 0
-        width: Style.space(2); height: parent.height; radius: Style.space(1)
+        x: (parent.width - width) / 2; y: (parent.height - height) / 2
+        width: slanted ? Style.spaceReal(2 + (face.fit.sign - Style.space(14)) / 8) : Style.space(2)
+        height: parent.height - (slanted ? 0.4 : 0); radius: width / 2
         color: face.claudeInk
         rotation: index * 45
       }
@@ -56,13 +64,13 @@ Rectangle {
     color: Commons.Color.popups.text
     textFormat: Text.PlainText
     renderType: Text.NativeRendering
-    font { family: Style.font.family; pixelSize: Style.space(10); bold: true }
+    font { family: Style.font.family; pixelSize: face.fit ? face.fit.word : Style.space(10); bold: true }
   }
 
   ClippingRectangle {
     visible: !face.sign
     anchors.centerIn: parent
-    width: face.width - (face.ringed ? Style.space(3) : 0); height: width; radius: width / 2
+    width: face.width - (face.ringed && !face.fit ? Style.space(3) : 0); height: width; radius: width / 2
     color: Qt.tint(face.cut, Theme.fg(0.14))
     Image {
       anchors.fill: parent
@@ -81,10 +89,20 @@ Rectangle {
     Rectangle {
       visible: !!face.d && face.d.worker === true && !!face.d.avatar
       anchors { right: parent.right; bottom: parent.bottom; margins: Style.space(1) }
-      width: Style.space(6); height: width; radius: width / 2
+      width: face.fit ? Math.round(face.fit.sign * 8 / 22) : Style.space(6); height: width; radius: width / 2
       color: "#D97757"
       border { width: 1; color: face.cut }
     }
-    Plain { anchors.centerIn: parent; visible: !!face.d && !face.d.avatar && logo.status !== Image.Ready; font.pixelSize: Style.font.bodySmall; text: face.d && face.d.mark || "✻"; color: face.d && face.d.mark ? Theme.fg(0.7) : "#D97757" }
+    Plain { anchors.centerIn: parent; visible: !!face.d && !face.d.avatar && logo.status !== Image.Ready; font.pixelSize: face.fit ? face.fit.word : Style.font.bodySmall; text: face.d && face.d.mark || "✻"; color: face.d && face.d.mark ? Theme.fg(0.7) : "#D97757" }
+  }
+  // The state of an agent in the pill: 6 px of its color at the lower right, with a rim of the capsule.
+  Rectangle {
+    objectName: "stateDot"
+    visible: !!face.fit && face.dotted && face.ringed
+    x: face.width - width + Style.space(4); y: face.height - height + Style.space(2)
+    width: Style.space(8); height: width; radius: width / 2
+    color: face.ring
+    border { width: 1; color: face.cut }
+    Behavior on color { id: dotFill; ColorAnimation { duration: face.turn(dotFill.targetValue) } }
   }
 }

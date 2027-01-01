@@ -18,11 +18,14 @@ Item {
   property bool music: false
   property real jolt: 0  // the agent's sign moves aside as it shakes (BarWidget.qml)
   property string art: ""
+  property PillSize fit: PillSize {}
   readonly property bool shown: !!face && !face.idle
+  // The rhythm speaks of the first agent in its color; during a run of tests it is green, and the agent's own color is a dot.
+  readonly property bool toneLost: shown && !!face.line.tone && !Qt.colorEqual(face.line.tone, face.rhythmTone)
   readonly property bool withCover: music && !shown
-  readonly property real rest: withCover ? Style.space(32) : 0  // what is left of it when nothing is told
-  implicitWidth: shown ? now.x + now.needs + Style.space(8) : withCover ? Style.space(32) : 0
-  implicitHeight: Style.space(20)
+  readonly property real rest: withCover ? fit.sign + Style.space(14) : 0  // what is left of it when nothing is told
+  implicitWidth: shown ? now.x + now.needs + Style.space(8) : rest
+  implicitHeight: fit.pill
   clip: true
 
   property var line: null
@@ -39,7 +42,8 @@ Item {
   NumberAnimation { id: turn; target: root; property: "turned"; from: 0; to: 1; duration: Style.duration(280); easing.type: Easing.OutCubic; onFinished: root.before = null }
 
   component Small: Plain { font.pixelSize: Style.font.bodySmall; anchors.verticalCenter: parent.verticalCenter }
-  component Glyph: Small { elide: Text.ElideNone }
+  // Drawn as curves, as the sign of micBadge: the font's own pixels leave coloured edges at scale 1.
+  component Glyph: Small { elide: Text.ElideNone; renderType: Text.CurveRendering }
   component Line: Item {
     id: one
     property var d: null
@@ -51,12 +55,12 @@ Item {
       id: lead
       height: parent.height
       spacing: Style.space(4)
-      Glyph { visible: !!one.d && one.d.pin === true; text: "\u{F0403}"; color: Theme.accent }
-      MiniFace { visible: one.icon === "face"; d: one.d; cut: root.cut; anchors.verticalCenter: parent.verticalCenter; transform: Translate { x: root.jolt } }
-      Glyph { visible: one.icon === "pr"; text: "\u{F04C2}"; font.pixelSize: Style.space(14) }
-      Checks { visible: one.icon === "checks"; live: root.live; width: Style.space(14); anchors.verticalCenter: parent.verticalCenter }
-      Glyph { visible: one.icon === "failed"; text: "\u{F05D6}"; color: Theme.urgent; font.pixelSize: Style.space(14) }
-      LinearSign { objectName: "pillLinear"; visible: one.icon === "linear"; kind: "logo"; tone: LI.ink.card; size: Style.space(15); anchors.verticalCenter: parent.verticalCenter }
+      Glyph { visible: !!one.d && one.d.pin === true; text: "\u{F0403}"; color: Theme.accent; font.pixelSize: root.fit.icon(11) }
+      MiniFace { objectName: "pillMini"; fit: root.fit; dotted: root.toneLost && !!one.d && one.d.id === root.face.line.id; visible: one.icon === "face"; d: one.d; cut: root.cut; anchors.verticalCenter: parent.verticalCenter; transform: Translate { x: root.jolt } }
+      Glyph { visible: one.icon === "pr"; text: "\u{F04C2}"; font.pixelSize: root.fit.icon(14) }
+      Checks { visible: one.icon === "checks"; live: root.live; width: root.fit.icon(14); line: Style.spaceReal(1.8) * root.fit.k; anchors.verticalCenter: parent.verticalCenter }
+      Glyph { visible: one.icon === "failed"; text: "\u{F05D6}"; color: Theme.urgent; font.pixelSize: root.fit.icon(14) }
+      LinearSign { objectName: "pillLinear"; visible: one.icon === "linear"; kind: "logo"; tone: LI.ink.card; size: root.fit.icon(15); anchors.verticalCenter: parent.verticalCenter }
     }
     Small {
       id: name
@@ -72,11 +76,12 @@ Item {
     visible: root.withCover
     x: Style.space(8)
     anchors.verticalCenter: parent.verticalCenter
-    width: Style.space(18); height: width; radius: Theme.radius(Style.space(5))
+    width: root.fit.sign; height: width; radius: Theme.radius(Math.round(Style.space(5) * root.fit.k))
     color: Theme.fg(0.12)
-    Plain { anchors.centerIn: parent; visible: pic.status !== Image.Ready; elide: Text.ElideNone; font.pixelSize: Style.font.bodySmall; text: "\u{F075A}" }
+    Plain { anchors.centerIn: parent; visible: pic.status !== Image.Ready; elide: Text.ElideNone; font.pixelSize: root.fit.icon(11); text: "\u{F075A}" }
     Image { id: pic; anchors.fill: parent; source: root.art; sourceSize.width: 64; sourceSize.height: 64; fillMode: Image.PreserveAspectCrop; asynchronous: true }
   }
-  Line { d: root.before; visible: root.turned < 1; y: -Style.space(16) * root.turned; opacity: 1 - root.turned }
-  Line { id: now; d: root.line; y: Style.space(16) * (1 - root.turned); opacity: root.turned }
+  // The old line leaves upwards as the new one comes from below.
+  Line { d: root.before; visible: root.turned < 1; y: -root.fit.icon(16) * root.turned; opacity: 1 - root.turned }
+  Line { id: now; d: root.line; y: root.fit.icon(16) * (1 - root.turned); opacity: root.turned }
 }

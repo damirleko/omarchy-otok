@@ -28,9 +28,10 @@ Item {
   onTChanged: find()
   Component.onCompleted: { card = otok.flight.card; find() }
 
+  readonly property real tiny: mini && mini.trailSize || Style.space(14)  // the picture by the clock
   readonly property real ball: Style.space(28)
   readonly property real low: Style.space(62)
-  readonly property real wide: two > 0 ? mix(ball, Style.space(14), two) : mix(from.width, ball, one)
+  readonly property real wide: two > 0 ? mix(ball, tiny, two) : mix(from.width, ball, one)
   readonly property real tall: two > 0 ? wide : mix(from.height, ball, one)
   readonly property real cx: two > 0 ? spot.x : mix(from.x + from.width / 2, spot.x, one)
   readonly property real upper: two > 0 ? mix(low, spot.y, two) - tall / 2 : mix(from.y, low - ball / 2, one)

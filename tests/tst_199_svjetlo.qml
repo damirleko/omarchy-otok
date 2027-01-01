@@ -248,7 +248,7 @@ Item {
       ask("a")
       var rings = root.all(b, "glowRing")
       compare(rings.length, 4)
-      compare(glow().reach, 4)
+      compare(glow().reach, 2)  // a pill of 24 on a bar of 28 leaves 2 px
       rings.forEach(function(r) {
         var top = r.mapToItem(b, 0, 0).y
         verify(top >= 0 && top + r.height <= b.barSize, "prsten unutar trake: " + top + " + " + r.height)
