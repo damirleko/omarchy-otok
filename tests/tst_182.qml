@@ -4,6 +4,7 @@ import Quickshell
 import qs.Commons
 import qs.Commons as Commons
 import ".."
+import "izvor.js" as Izvor
 
 // 1.82.0: the state and the importance of a task are changed on the island: the strip of choices, the command that is sent, the pulse until the answer,
 // "Vrati" for 6 s, the real value and the reason when it fails. The real Service (its Processes are mocks that keep what is written) under the real Overview.
@@ -15,11 +16,11 @@ Item {
   function read(f) { var x = new XMLHttpRequest(); x.open("GET", Qt.resolvedUrl("../" + f), false); x.send(); return x.responseText }
   // The times are shortened (6 s of "Vrati", 20 s without an answer, 6 s of a reason) and the opening of Linear is counted.
   function service(demo) {
-    var src = read("Service.qml").replace("Island { otok: root }", "Item {}")
+    var src = Izvor.strict(read("Service.qml"), "Service.qml").replace("Island { otok: root }", "Item {}")
       .replace("readonly property int linearUndoMs: 6000", "readonly property int linearUndoMs: 700")
       .replace("readonly property int linearWaitMs: 20000", "readonly property int linearWaitMs: 900")
       .replace("readonly property int linearNoteMs: 6000", "readonly property int linearNoteMs: 700")
-      .replace("function linearOpen(task) {", "property var openedIds: []\n  function linearOpen(task) {\n    openedIds = openedIds.concat([task.id])")
+      .replace("function linearOpen(task) {", "property var openedIds: []\n  function linearOpen(task) {\n    openedIds = openedIds.concat([task.id])").text
     var s = Qt.createQmlObject(src, root, Qt.resolvedUrl("../Service.qml"))
     s.demo = demo === true
     return s

@@ -4,6 +4,7 @@ import Quickshell
 import qs.Commons
 import qs.Commons as Commons
 import ".."
+import "izvor.js" as Izvor
 
 // 1.85.0: Traži u pregledu, Agent zna zadatak, Grana jednim klikom.
 // Uses real Service.qml, Island.qml (stripped of WlrLayershell/BackgroundEffect), Overview.qml, ActivityCard.qml, LinearChip.qml and Tip.qml.
@@ -20,16 +21,16 @@ Item {
   property var testOtok: null
   property var testScreen: ({ name: "T", width: 1920, height: 1080 })
   function service() {
-    var s = Qt.createQmlObject(read("Service.qml").replace("Island { otok: root }", "Item {}"), root, Qt.resolvedUrl("../Service.qml"))
+    var s = Qt.createQmlObject(Izvor.strict(read("Service.qml"), "Service.qml").replace("Island { otok: root }", "Item {}").text, root, Qt.resolvedUrl("../Service.qml"))
     s.demo = true
     return s
   }
   function loadIsland(s) {
     testOtok = s
-    var src = read("Island.qml").replace(/^.*(WlrLayershell|BackgroundEffect)\..*$/mg, "")
+    var src = Izvor.strict(read("Island.qml"), "Island.qml").replace(/^.*(WlrLayershell|BackgroundEffect)\..*$/mg, "")
       .replace("anchors { top: true; left: true; right: true }", "width: 1920")
       .replace("required property var otok", "property var otok: root.testOtok")
-      .replace("required property var modelData", "property var modelData: root.testScreen")
+      .replace("required property var modelData", "property var modelData: root.testScreen").text
     return Qt.createQmlObject(src, root, Qt.resolvedUrl("../Island.qml"))
   }
 

@@ -4,6 +4,7 @@ import Quickshell
 import qs.Commons
 import ".."
 import "../Notes.js" as N
+import "izvor.js" as Izvor
 
 // 1.112.0: no card for an app whose window Damir looks at, an open card shrinks when he goes to it, and the drop of what is
 // done hands over to the drop of what starts. The pure rule (Notes.js), the real Service and the real Island and AgentDrop.
@@ -23,15 +24,15 @@ Item {
       spout: function() { return Qt.point(960, 26) }, box: function() { return Qt.rect(900, 0, 120, 26) } }
   }
   function service(front) {
-    var s = Qt.createQmlObject(read("Service.qml").replace("Island { otok: root }", "Item {}"), root, Qt.resolvedUrl("../Service.qml"))
+    var s = Qt.createQmlObject(Izvor.strict(read("Service.qml"), "Service.qml").replace("Island { otok: root }", "Item {}").text, root, Qt.resolvedUrl("../Service.qml"))
     s.at = "DP-1"
     s.frontId = front || ""
     return s
   }
   function island(svc) {
     testOtok = svc
-    return Qt.createQmlObject(read("Island.qml").replace(/^.*(WlrLayershell|BackgroundEffect)\..*$/mg, "").replace("anchors { top: true; left: true; right: true }", "width: 1920")
-      .replace("required property var otok", "property var otok: root.testOtok").replace("required property var modelData", "property var modelData: root.testScreen"), root, Qt.resolvedUrl("../Island.qml"))
+    return Qt.createQmlObject(Izvor.strict(read("Island.qml"), "Island.qml").replace(/^.*(WlrLayershell|BackgroundEffect)\..*$/mg, "").replace("anchors { top: true; left: true; right: true }", "width: 1920")
+      .replace("required property var otok", "property var otok: root.testOtok").replace("required property var modelData", "property var modelData: root.testScreen").text, root, Qt.resolvedUrl("../Island.qml"))
   }
 
   Component {

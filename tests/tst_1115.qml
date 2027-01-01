@@ -3,6 +3,7 @@ import QtTest
 import Quickshell
 import qs.Commons
 import ".."
+import "izvor.js" as Izvor
 
 // 1.115.0: a left click on the pill opens separate drops instead of one card (Drops.qml). Real Service and Island, real clicks.
 Item {
@@ -22,17 +23,17 @@ Item {
       spout: function() { return Qt.point(960, 26) }, box: function() { return Qt.rect(900, 0, 120, 26) } }
   }
   function service() {
-    var s = Qt.createQmlObject(read("Service.qml").replace("Island { otok: root }", "Item {}")
+    var s = Qt.createQmlObject(Izvor.strict(read("Service.qml"), "Service.qml").replace("Island { otok: root }", "Item {}")
       .replace('ShellIpc {\n    target: "otok"', 'ShellIpc {\n    id: otokIpc\n    target: "otok"')
       .replace("function openJob(job) {", "property alias ipc: otokIpc\n  function openJob(job) {")
-      .replace("function openJob(job) {", "property int jobsOpened: 0\n  function openJob(job) { jobsOpened++"), root, Qt.resolvedUrl("../Service.qml"))
+      .replace("function openJob(job) {", "property int jobsOpened: 0\n  function openJob(job) { jobsOpened++").text, root, Qt.resolvedUrl("../Service.qml"))
     s.at = "DP-1"
     return s
   }
   function island(svc, screen) {
     testOtok = svc
-    var i = Qt.createQmlObject(read("Island.qml").replace(/^.*(WlrLayershell|BackgroundEffect)\..*$/mg, "").replace("anchors { top: true; left: true; right: true }", "width: 1920")
-      .replace("required property var otok", "property var otok: root.testOtok").replace("required property var modelData", "property var modelData: ({ name: '" + screen + "', width: 1920, height: 900 })"), root, Qt.resolvedUrl("../Island.qml"))
+    var i = Qt.createQmlObject(Izvor.strict(read("Island.qml"), "Island.qml").replace(/^.*(WlrLayershell|BackgroundEffect)\..*$/mg, "").replace("anchors { top: true; left: true; right: true }", "width: 1920")
+      .replace("required property var otok", "property var otok: root.testOtok").replace("required property var modelData", "property var modelData: ({ name: '" + screen + "', width: 1920, height: 900 })").text, root, Qt.resolvedUrl("../Island.qml"))
     i.backingWindowVisible = true
     return i
   }

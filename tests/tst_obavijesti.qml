@@ -6,6 +6,7 @@ import qs.Commons
 import qs.Commons as Commons
 import ".."
 import "../Notes.js" as N
+import "izvor.js" as Izvor
 
 // Obavijesti sustava u Otoku (stavka 292, sve opcije A): primanje, grupiranje, povijest (50, danas), hitna, Ne ometaj
 // i notify.sh bez duplikata. Pravi poslužitelj se ne pokreće: tests/mock_qs ima NotificationServer koji ne uzima
@@ -117,7 +118,7 @@ Item {
     xhr.open("GET", Qt.resolvedUrl("../Service.qml"), false)
     xhr.send()
     // Otoci po zaslonima su PanelWindow; ovdje ih nema (kao u tst_poliranje.qml).
-    var src = xhr.responseText.replace("Island { otok: root }", "Item {}")
+    var src = Izvor.strict(xhr.responseText, "Service.qml").replace("Island { otok: root }", "Item {}").text
     var svc = Qt.createQmlObject(src, root, Qt.resolvedUrl("../Service.qml"))
     if (!svc) throw new Error("Service.qml se ne može učitati (QML_XHR_ALLOW_FILE_READ=1)")
     svc.todayView = "rows"  // these tests look at the small cards of the whole width (1.75.0: the view of cards has its own tests in tst_175)
@@ -131,10 +132,10 @@ Item {
     xhr.open("GET", Qt.resolvedUrl("../Island.qml"), false)
     xhr.send()
     testOtok = svc
-    var src = xhr.responseText.replace(/^.*(WlrLayershell|BackgroundEffect)\..*$/mg, "")
+    var src = Izvor.strict(xhr.responseText, "Island.qml").replace(/^.*(WlrLayershell|BackgroundEffect)\..*$/mg, "")
       .replace("anchors { top: true; left: true; right: true }", "width: 1920")
       .replace("required property var otok", "property var otok: root.testOtok")
-      .replace("required property var modelData", "property var modelData: root.testScreen")
+      .replace("required property var modelData", "property var modelData: root.testScreen").text
     return Qt.createQmlObject(src, root, Qt.resolvedUrl("../Island.qml"))
   }
   function note(app, summary, body, extra) {

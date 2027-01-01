@@ -4,6 +4,7 @@ import Quickshell
 import qs.Commons
 import qs.Commons as Commons
 import ".."
+import "izvor.js" as Izvor
 
 // 1.84.0: "Ploča", Linear's tasks in a column for each state; a task taken by the mouse to another column is given that state with the same command as the
 // strip of 1.82.0 (the pulse, "Vrati", the reason of a failure). The real Service (its Processes are mocks that keep what is written) under the real Overview.
@@ -14,9 +15,9 @@ Item {
 
   function read(f) { var x = new XMLHttpRequest(); x.open("GET", Qt.resolvedUrl("../" + f), false); x.send(); return x.responseText }
   function service() {
-    var src = read("Service.qml").replace("Island { otok: root }", "Item {}")
+    var src = Izvor.strict(read("Service.qml"), "Service.qml").replace("Island { otok: root }", "Item {}")
       .replace("readonly property int linearUndoMs: 6000", "readonly property int linearUndoMs: 700")
-      .replace("readonly property int linearNoteMs: 6000", "readonly property int linearNoteMs: 700")
+      .replace("readonly property int linearNoteMs: 6000", "readonly property int linearNoteMs: 700").text
     return Qt.createQmlObject(src, root, Qt.resolvedUrl("../Service.qml"))
   }
   function find(item, name, out) { out = out || []; if (!item) return out; if (item.objectName === name) out.push(item); var k = item.children || []; for (var i = 0; i < k.length; i++) find(k[i], name, out); return out }

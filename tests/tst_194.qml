@@ -5,6 +5,7 @@ import qs.Commons
 import qs.Commons as Commons
 import ".."
 import "../Buttons.js" as B
+import "izvor.js" as Izvor
 
 // 1.94.0: the signs of the parts (PRs, Linear, the clock of the day, the pen, the gauge) stand in circles as big as a
 // round Chip, and a sign is in the middle of its circle by what is drawn of it.
@@ -25,7 +26,7 @@ Rectangle {
   Rectangle { id: stage; z: 1000; width: 40; height: 40; scale: 8; transformOrigin: Item.TopLeft; color: "black"; visible: false }
 
   function setup(list) {
-    var s = Qt.createQmlObject(read("Service.qml").replace("Island { otok: root }", "Item {}"), root, Qt.resolvedUrl("../Service.qml"))
+    var s = Qt.createQmlObject(Izvor.strict(read("Service.qml"), "Service.qml").replace("Island { otok: root }", "Item {}").text, root, Qt.resolvedUrl("../Service.qml"))
     s.demo = true
     s.listKind = list || "prs"
     s.takeNews({ open: [{ number: 7, title: "Popravak", url: "https://github.com/x/y/pull/7", repo: "y", author: "damirleko", at: Date.now() }],

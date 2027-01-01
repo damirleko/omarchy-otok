@@ -5,6 +5,7 @@ import qs.Commons
 import qs.Commons as Commons
 import ".."
 import "../Buttons.js" as B
+import "izvor.js" as Izvor
 
 // Jedna vrsta gumba (1.88.0): ista visina, rub i razmak (Buttons.js), sporedne radnje su okrugli ikonski gumbi
 // s riječima u oblačiću, s riječima ostaje samo glavna radnja i ponuđeni odgovori.
@@ -27,7 +28,7 @@ Item {
     var xhr = new XMLHttpRequest()
     xhr.open("GET", Qt.resolvedUrl("../Service.qml"), false)
     xhr.send()
-    var src = xhr.responseText.replace("Island { otok: root }", "Item {}")
+    var src = Izvor.strict(xhr.responseText, "Service.qml").replace("Island { otok: root }", "Item {}").text
     var svc = Qt.createQmlObject(src, root, Qt.resolvedUrl("../Service.qml"))
     if (!svc) throw new Error("Service.qml se ne može učitati (QML_XHR_ALLOW_FILE_READ=1)")
     svc.demo = true  // nikad prava obavijest ni otvaranje prozora

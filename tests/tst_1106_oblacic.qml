@@ -3,6 +3,7 @@ import QtTest
 import qs.Commons
 import qs.Commons as Commons
 import ".."
+import "izvor.js" as Izvor
 
 // 1.106.0: oblačić s detaljima retka traga (TrailTip.qml). Pravi Service, Island i TrailCard; lažan samo Quickshell (tests/mock_qs).
 Item {
@@ -20,7 +21,7 @@ Item {
   function shownOf(item, name) { return find(item, name).filter(function(t) { return t.visible }) }
   // Pravi Service kao u traci (ne demo): news.py je "pokrenut".
   function service() {
-    var src = read("Service.qml").replace("Island { otok: root }", "Item {}")
+    var src = Izvor.strict(read("Service.qml"), "Service.qml").replace("Island { otok: root }", "Item {}").text
     var s = Qt.createQmlObject(src, root, Qt.resolvedUrl("../Service.qml"))
     s.at = "DP-1"
     var n = s.data.find(function(o) { return o && o.command && String(o.command[o.command.length - 1]).endsWith("news.py") })
@@ -30,8 +31,8 @@ Item {
   }
   function island(svc) {
     testOtok = svc
-    return Qt.createQmlObject(read("Island.qml").replace(/^.*(WlrLayershell|BackgroundEffect)\..*$/mg, "").replace("anchors { top: true; left: true; right: true }", "width: 1920")
-      .replace("required property var otok", "property var otok: root.testOtok").replace("required property var modelData", "property var modelData: root.testScreen"), root, Qt.resolvedUrl("../Island.qml"))
+    return Qt.createQmlObject(Izvor.strict(read("Island.qml"), "Island.qml").replace(/^.*(WlrLayershell|BackgroundEffect)\..*$/mg, "").replace("anchors { top: true; left: true; right: true }", "width: 1920")
+      .replace("required property var otok", "property var otok: root.testOtok").replace("required property var modelData", "property var modelData: root.testScreen").text, root, Qt.resolvedUrl("../Island.qml"))
   }
   // Redak traga kako ga šalje news.py.
   function trow(kind, n, over) {

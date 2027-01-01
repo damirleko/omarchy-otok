@@ -6,6 +6,7 @@ import qs.Commons as Commons
 import ".."
 import "../Doing.js" as D
 import "../Activities.js" as AC
+import "izvor.js" as Izvor
 
 // 1.78.0: testovi uživo (crta kartice, rezultat 6 s, zeleni prsten u piluli), podagenti (2/4, prsten, opis), poslovi koji još pomažu u redu kartica.
 // Pravi Service, Island, Overview, ActivityCard, IslandRow, Doing, Rhythm; lažni samo gdje piše.
@@ -19,15 +20,15 @@ Item {
 
   function read(f) { var x = new XMLHttpRequest(); x.open("GET", Qt.resolvedUrl("../" + f), false); x.send(); return x.responseText }
   function service(demo) {
-    var src = read("Service.qml").replace("Island { otok: root }", "Item {}")
+    var src = Izvor.strict(read("Service.qml"), "Service.qml").replace("Island { otok: root }", "Item {}").text
     var s = Qt.createQmlObject(src, root, Qt.resolvedUrl("../Service.qml"))
     s.demo = demo !== false
     return s
   }
   function island(svc) {
     testOtok = svc
-    return Qt.createQmlObject(read("Island.qml").replace(/^.*(WlrLayershell|BackgroundEffect)\..*$/mg, "").replace("anchors { top: true; left: true; right: true }", "width: 1920")
-      .replace("required property var otok", "property var otok: root.testOtok").replace("required property var modelData", "property var modelData: root.testScreen"), root, Qt.resolvedUrl("../Island.qml"))
+    return Qt.createQmlObject(Izvor.strict(read("Island.qml"), "Island.qml").replace(/^.*(WlrLayershell|BackgroundEffect)\..*$/mg, "").replace("anchors { top: true; left: true; right: true }", "width: 1920")
+      .replace("required property var otok", "property var otok: root.testOtok").replace("required property var modelData", "property var modelData: root.testScreen").text, root, Qt.resolvedUrl("../Island.qml"))
   }
   function find(item, name, out) { out = out || []; if (!item) return out; if (item.objectName === name) out.push(item); var k = item.children || []; for (var i = 0; i < k.length; i++) find(k[i], name, out); return out }
   function findByName(item, name) { var r = find(item, name); return r.length ? r[0] : null }

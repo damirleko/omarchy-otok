@@ -4,6 +4,7 @@ import Quickshell
 import qs.Commons
 import qs.Commons as Commons
 import ".."
+import "izvor.js" as Izvor
 
 // 1.87.0: a click on the pen of the quick notes chooses what that place shows: the notes, the screenshots, the clipboard,
 // a timer, or nothing (then the list beside it takes the room, and a small pen in its row of icons brings the menu back).
@@ -159,7 +160,7 @@ Item {
       other("Gemini", "5h", 20), other("Gemini", "tj", 77), other("Google", "tj", 50)]
   }
   function loadRealService() {
-    return Qt.createQmlObject(read("Service.qml").replace("Island { otok: root }", "Item {}"), root, Qt.resolvedUrl("../Service.qml"))
+    return Qt.createQmlObject(Izvor.strict(read("Service.qml"), "Service.qml").replace("Island { otok: root }", "Item {}").text, root, Qt.resolvedUrl("../Service.qml"))
   }
   function prefsOf(svc) {
     for (var i = 0; i < svc.data.length; i++)

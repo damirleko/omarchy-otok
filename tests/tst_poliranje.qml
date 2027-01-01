@@ -4,6 +4,7 @@ import Quickshell
 import qs.Commons
 import qs.Commons as Commons
 import ".."
+import "izvor.js" as Izvor
 
 Item {
   id: root
@@ -199,7 +200,7 @@ Item {
         "Neuspješno čitanje ../Service.qml (status=" + xhr.status + "; treba QML_XHR_ALLOW_FILE_READ=1)")
       verify(xhr.responseText.indexOf("function pump()") >= 0, "../Service.qml ne sadrži pump()")
       verify(xhr.responseText.indexOf("Island { otok: root }") >= 0, "../Service.qml ne sadrži očekivani Island { otok: root }")
-      var src = xhr.responseText.replace("Island { otok: root }", "Item {}")
+      var src = Izvor.strict(xhr.responseText, "Service.qml").replace("Island { otok: root }", "Item {}").text
       var svc = Qt.createQmlObject(src, root, Qt.resolvedUrl("../Service.qml"))
       verify(svc !== null, "Instanciranje ../Service.qml nije uspjelo")
       return svc

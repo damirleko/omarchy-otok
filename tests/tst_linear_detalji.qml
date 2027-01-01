@@ -3,6 +3,7 @@ import QtTest
 import Quickshell
 import qs.Commons
 import ".."
+import "izvor.js" as Izvor
 
 // 1.116.0: what only an open task card shows is built when the card is opened, not for every card of the list. The real Service under the real Overview.
 Item {
@@ -12,7 +13,7 @@ Item {
 
   function read(f) { var x = new XMLHttpRequest(); x.open("GET", Qt.resolvedUrl("../" + f), false); x.send(); return x.responseText }
   function service() {
-    var src = read("Service.qml").replace("Island { otok: root }", "Item {}")
+    var src = Izvor.strict(read("Service.qml"), "Service.qml").replace("Island { otok: root }", "Item {}").text
     return Qt.createQmlObject(src, root, Qt.resolvedUrl("../Service.qml"))
   }
   function find(item, name, out) { out = out || []; if (!item) return out; if (item.objectName === name) out.push(item); var k = item.children || []; for (var i = 0; i < k.length; i++) find(k[i], name, out); return out }
