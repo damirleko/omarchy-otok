@@ -68,8 +68,8 @@ Item {
   onWideChanged: jotRow.overview.jotHot = wide ? jotRow : (jotRow.overview.jotHot === jotRow ? null : jotRow.overview.jotHot)
   Component.onDestruction: if (jotRow.overview.jotHot === jotRow) jotRow.overview.jotHot = null
   JotTick {
-    ink: jotRow.overview.signInk.jot
     id: tickChip
+    ink: jotRow.overview.signInk.jot
     x: jotRow.big ? Style.space(9) : Style.space(10)
     y: jotRow.big ? parent.height - height - Style.space(8) : (parent.height - height) / 2
     onClicked: if (jotRow.note) jotRow.overview.otok.tick(jotRow.note)

@@ -60,8 +60,8 @@ TaskBase {
     elide: Text.ElideNone
   }
   LinearButton {
-    otok: tr.overview.otok
     id: rowButton
+    otok: tr.overview.otok
     objectName: "linearRowButton"
     size: tr.button
     x: tr.width - Style.space(9) - tr.prRoom - width

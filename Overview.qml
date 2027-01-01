@@ -1,14 +1,12 @@
 import QtQuick
 import QtQuick.Shapes
 import Quickshell
-import Quickshell.Widgets
 import qs.Commons
 import qs.Commons as Commons
 import "theme"
 import "Notes.js" as N
 import "Timeline.js" as TL
 import "Activities.js" as AC
-import "LinearInk.js" as LI
 import "Buttons.js" as B
 
 // Overview card (1.70.0): on top, over both sides, a card for each thing that goes on (the recording, the music, the agents
@@ -499,7 +497,6 @@ Item {
   readonly property int otherShown: otherMinRest >= 0 ? (view.otok.limitsUsed ? 100 - otherMinRest : otherMinRest) : -1
   implicitHeight: bandH + Math.max(people.implicitHeight, facts.implicitHeight) + foot.height
 
-  function limitLabel(l) { return otok.limitLabel(l) }
   function accountTip(g) {
     var parts = []
     if (g.accountFull || g.account) parts.push(g.accountFull || g.account)
@@ -815,8 +812,8 @@ Item {
           extra: listHead.extra
         }
         Head {
-          soft: view.soft
           id: prsHead
+          soft: view.soft
           width: Style.space(28)
           sign: "\u{F04C2}"; tint: view.linearOn ? view.soft : view.signInk.prs; text: "Otvoreni PR-ovi"
           hue: view.linearOn ? "" : view.signInk.prs
@@ -1175,8 +1172,8 @@ Item {
         readonly property real fieldX: Style.space(B.SIZE + B.GAP) + view.jotExtra * reveal
         JotMenu { x: jotSign.x; reveal: view.jotGone ? (view.jotPick && !prsPart.visible ? 1 : 0) : jotHead.reveal }
         Head {
-          soft: view.soft
           id: jotSign
+          soft: view.soft
           width: Style.space(28)
           sign: view.jotNow.glyph; signSize: Style.space(15); tint: view.signInk.jot; hue: view.signInk.jot; text: view.jotView === "notes" ? "Zapiši" : view.jotNow.words
           tipWords: (view.jotView === "notes" ? "Zapiši" : view.jotNow.words) + " \u00B7 klik bira prikaz"
@@ -1286,8 +1283,8 @@ Item {
         Repeater {
           model: view.jotShots
           ShotCard {
-            otok: view.otok
             id: shotIn
+            otok: view.otok
             property real enterRow: -1
             opacity: view.come(enterRow)
             transform: Translate { y: (1 - view.come(shotIn.enterRow)) * Style.space(16) }
@@ -1710,8 +1707,8 @@ Item {
           extra: Style.space(93)
         }
         Head {
-          soft: view.soft
           id: gauge
+          soft: view.soft
           width: Style.space(28)
           sign: "\u{F04C5}"; tint: view.signInk.limits; hue: view.signInk.limits; text: "Limiti"
           tipWords: "Limiti \u00B7 klik bira prikaz"

@@ -52,8 +52,9 @@ TaskBase {
     maximumLineCount: lc.detail ? 1 : lc.big ? Math.max(1, Math.min(4, Math.floor((lc.height - y - Style.space(44)) / Math.max(1, Math.ceil(lc.overview.bodyBold.height))))) : 2
     text: lc.title
   }
-  PickSign { overview: lc.overview;  // a small card: the state and the pull request at the top of its left column, the identifier under them
+  PickSign {  // a small card: the state and the pull request at the top of its left column, the identifier under them
     id: smallState
+    overview: lc.overview
     objectName: "linearState"
     visible: !lc.big
     task: lc.modelData; host: lc; field: "state"; lv: lc.lv; size: Style.space(12)

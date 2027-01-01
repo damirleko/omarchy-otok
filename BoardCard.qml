@@ -83,8 +83,8 @@ TaskBase {
       text: bc.prSign; font.pixelSize: Style.space(13); color: bc.prInk; elide: Text.ElideNone
     }
     UndoButton {
-      otok: bc.overview.otok; tips: bc.overview
       id: undo
+      otok: bc.overview.otok; tips: bc.overview
       visible: bc.lv.undo !== ""
       task: bc.modelData; field: bc.lv.undo
       x: bc.width - Style.space(8) - width; y: Style.space(6)
