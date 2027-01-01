@@ -92,6 +92,9 @@ Item {
       // 1.123.0: what an agent asks over its own window has no card either, only the pill.
       verify(!shows({ summary: "Claude is waiting for you · repo · “x”", body: "Allow Claude to run ls" }))
       verify(!shows({ summary: "Approval needed" }))
+      verify(!shows({ summary: "Input needed" }))
+      verify(!shows({ summary: "x - Claude needs input" }))
+      verify(!shows({ summary: "❓ Pitanje" }))
       verify(!shows({ summary: "x asked you" }))
       verify(!shows({ body: "❓ Da spojim?" }))
       verify(shows({ headset: { percent: 5, charging: false } }))
@@ -222,6 +225,13 @@ Item {
       verify(!s.shrinking)
       compare(s.shown, null)
       s.destroy()
+    }
+    // 1.123.0: the notification card of a question shrinks like any other once he is in that window: he sees it there.
+    function test_15b_the_card_of_a_question_shrinks_too() {
+      var c = open("", { summary: "x asked you" })
+      c.s.frontId = "orca"
+      tryVerify(function() { return c.s.shrinking })
+      done(c)
     }
     function test_15_a_card_with_another_kind_stays() {
       var c = open("", { hints: { "omarchy-sticky": true } })

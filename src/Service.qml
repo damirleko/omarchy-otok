@@ -1752,7 +1752,7 @@ Item {
   function askOf(j) { return askState[askId(j)] || ({}) }
   function setAsk(j, state) {
     var next = Object.assign({}, askState)
-    next[askId(j)] = state
+    next[askId(j)] = Object.assign({ until: askOf(j).until }, state)
     askState = next
   }
   function heldNow() { return wait.filter(function(j) { return root.askOf(j).s === "held" }) }
@@ -1768,11 +1768,13 @@ Item {
   // when it is answered. Whichever of the two comes second does not call again.
   property int pings: 0
   property double pingAt: 0
-  property int sameMs: 30000                // a notification and a question of one app this close are the same one
+  // A notification and a question of one app this close are the same one. Their words do not tell, so it is short: a later
+  // question that watch.py tells of always calls.
+  property int nearMs: 5000
   readonly property var pinged: ({})        // app -> when its notification called
   readonly property var called: ({})        // app -> when its held question called
   function callFor(j) {
-    var now = Date.now(), told = now - (pinged[j.app] || 0) < sameMs
+    var now = Date.now(), told = now - (pinged[j.app] || 0) < nearMs
     delete pinged[j.app]
     called[j.app] = now
     if (!told) calls++
@@ -1780,18 +1782,28 @@ Item {
   function noteCall(note) {
     if (!N.needsDamir(note)) return
     var app = N.program(frontId), now = Date.now()  // a silent one is of the program in front
-    if (heldNow().some(function(j) { return j.app === app }) || now - (called[app] || 0) < sameMs || now - (pinged[app] || 0) < sameMs) return
+    if (heldNow().some(function(j) { return j.app === app }) || now - (called[app] || 0) < nearMs || now - (pinged[app] || 0) < nearMs) return
     pinged[app] = now
     pingAt = now
     pings++
   }
+  // What it was before its words came (watch.py sees "waiting" before ask.py's file): the same question. A permission
+  // changes its key too. Only a bare one that has just come and had no words before it (`until`) hands its state on:
+  // anything else is a new question, and in doubt it calls.
+  readonly property var worded: ({})  // bare id -> a question with words was seen for it
+  function bareId(j) { return (j.perm ? j.key.slice(0, j.key.length - j.perm.id.length - 1) : j.key) + " " }
   function trackAsks() {
     var next = {}
     wait.forEach(function(j) {
-      var id = askId(j)
-      if (askState[id]) next[id] = askState[id]
-      else if (away(j)) next[id] = { s: "seen" }
-      else { next[id] = { s: "held", at: Date.now() }; callFor(j) }
+      var id = askId(j), bare = bareId(j), now = Date.now(), was = askState[id]
+      if (!was && id !== bare && askState[bare] && askState[bare].until > now) was = Object.assign({}, askState[bare], { until: 0 })
+      if (was) next[id] = was
+      else {
+        next[id] = away(j) ? { s: "seen" } : { s: "held", at: now }
+        if (id === bare && !worded[bare]) next[id].until = now + nearMs
+        if (next[id].s === "held") callFor(j)
+      }
+      if (id !== bare) worded[bare] = true
     })
     // While watch.py is away the list is empty: what was held is not forgotten.
     askState = snapped ? next : Object.assign({}, askState, next)
@@ -1838,6 +1850,16 @@ Item {
     add(p, "alert", jobs, Date.now())
     pending = p
     pump()
+  }
+  // Held ones that stood on the card of another agent (Island.qml): seen, no card of their own.
+  function sawAsks(jobs) {
+    var held = heldNow().filter(function(w) { return jobs.some(function(a) { return a.key === w.key }) })
+    if (!held.length) return
+    carded(held)
+    if (!pending.alert) return
+    var p = Object.assign({}, pending), left = p.alert.jobs.filter(function(a) { return !held.some(function(h) { return h.key === a.key }) })
+    if (left.length) p.alert = { jobs: left, at: p.alert.at }; else delete p.alert
+    pending = p
   }
   // A card for them is open: each had it, and notify() does not bring it once more for one that was held.
   function carded(jobs) {

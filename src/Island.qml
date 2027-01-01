@@ -136,7 +136,7 @@ PanelWindow {
   // How high it was when the mouse came: the wider card of a long question is never lower, or the mouse could fall off
   // its edge, and it would close and open without end.
   property real calmHeight: 0
-  onRowsChanged: calmHeight = 0
+  onRowsChanged: { calmHeight = 0; if (seenRest.running || (whole && alerting)) seenRest.restart() }
   function take() { if (!wanted || filled === otok.shown) return false; fill(); return true }
   function identify(r) { r.id = r.kind.indexOf("linear") === 0 ? "linear" : r.group ? "older" + (r.big ? "!" : "") : r.kind + (r.big ? "!" : "") + r.jobs.map(function(j) { return j.key }).join() }
   // The one place that cuts a list of rows. What is new comes under the question with its answers open, never between the
@@ -377,6 +377,19 @@ PanelWindow {
   // Open to the end: from now on the time of the card runs (Service.cardWhole).
   readonly property bool whole: wanted && out && (!drips || flow >= 800)
   onWholeChanged: if (whole) otok.cardWhole()
+  // A question held for its window (1.123.0) that stood on this card was seen: it brings no card of its own later. Only
+  // rows that are in view, and only after they had the time to be read in.
+  Timer { id: seenRest; interval: 500; running: win.whole && win.alerting; onTriggered: win.saw() }
+  function saw() {
+    if (!whole || !alerting) return
+    var jobs = []
+    for (var i = 0; i < list.count; i++) {
+      var r = list.itemAt(i)
+      if (r && (r.kind === "need" || r.kind === "error") && !r.older && rowsColumn.y + r.y >= scroll.contentY - 1
+          && rowsColumn.y + r.y + r.height <= scroll.contentY + pill.openHeight + 1) jobs = jobs.concat(r.jobs)
+    }
+    otok.sawAsks(jobs)
+  }
 
   Drop {
     id: drop
@@ -572,6 +585,7 @@ PanelWindow {
       contentHeight: win.all ? overview.height : rowsColumn.implicitHeight
       readonly property bool over: contentHeight > pill.mostHeight + 1
       interactive: over
+      onContentYChanged: if (win.whole && win.alerting) seenRest.restart()
       boundsBehavior: Flickable.StopAtBounds
       onContentHeightChanged: returnToBounds()
       // Nothing is drawn under the two buttons that stay in view (stuck).

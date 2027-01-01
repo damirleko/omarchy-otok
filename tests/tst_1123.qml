@@ -50,6 +50,8 @@ Item {
   function job(key) { return { key: key, app: "terminal", name: "Claude", avatar: "", text: key, said: "", since: Date.now() - 120000, ms: 120000, pids: [] } }
   function setWait(s, l) { s.rawWait = l; s.applyWait() }
 
+  property var testOtok: null
+  property var testScreen: ({ name: "DP-1", width: 1920, height: 1080 })
   TestCase {
     name: "Fokus1123"
     when: windowShown
@@ -254,6 +256,116 @@ Item {
     function note(id, over) {
       return Object.assign({ id: id, app: "Claude", entry: "com.anthropic.Claude", summary: "Claude is waiting for you", body: "", urgency: 1,
         at: Date.now(), actions: [], group: "claude", icon: "" }, over || {})
+    }
+    function island(svc) {
+      testOtok = svc
+      svc.at = "DP-1"
+      var src = Izvor.strict(root.read("Island.qml"), "Island.qml").replace(/^.*(WlrLayershell|BackgroundEffect)\..*$/mg, "")
+        .replace("anchors { top: true; left: true; right: true }", "width: 1920")
+        .replace("required property var otok", "property var otok: root.testOtok")
+        .replace("required property var modelData", "property var modelData: root.testScreen").text
+      var isl = Qt.createQmlObject(src, root, Qt.resolvedUrl("../src/Island.qml"))
+      isl.height = 1080
+      tryVerify(function() { return isl.up === true && isl.rows.length > 0 }, 2000)
+      isl.out = true  // the mock window never says it is on screen
+      return isl
+    }
+
+    function test_21_seen_on_the_card_of_another_agent() {
+      var a = need("a"), c = need("c", { app: "orca" })
+      read([a], [a])
+      wait(100)
+      read([a, c], [c])
+      tryVerify(function() { return card() === "c" }, 1500)
+      compare(s.heldJobs.length, 1, "not seen before the card is drawn")
+      var isl = island(s)
+      tryVerify(function() { return isl.rows.length === 2 }, 1500)
+      tryVerify(function() { return s.heldJobs.length === 0 }, 3000, "it was on that card")
+      isl.destroy()
+      s.close()
+      wait(200)
+      front("signal")
+      wait(400)
+      compare(card(), "", "no card of its own after that")
+    }
+    function test_22_not_seen_if_the_card_is_gone_at_once() {
+      var a = need("a"), c = need("c", { app: "orca" })
+      read([a], [a])
+      wait(100)
+      read([a, c], [c])
+      tryVerify(function() { return card() === "c" }, 1500)
+      var isl = island(s)
+      s.close()
+      wait(1000)
+      compare(s.heldJobs.length, 1)
+      isl.destroy()
+    }
+    function test_23_a_notification_does_not_swallow_a_later_question() {
+      s.nearMs = 200
+      s.active = [root.job("w")]
+      wait(300)
+      s.noteCame(note("1"))
+      compare(s.pings, 1)
+      wait(300)
+      var a = need("a")
+      read([a], [a])
+      compare(s.calls, 1, "a question that watch.py tells of shakes")
+    }
+    function test_24_filled_in_later_it_is_the_same_question() {
+      var bare = need("cc:s:5", { ask: undefined, to: undefined, options: undefined, text: "posao" })
+      read([bare], [bare])
+      compare(s.calls, 1)
+      read([need("cc:s:5")])
+      compare(s.calls, 1, "ask.py's file came later")
+      compare(s.heldJobs.length, 1)
+      read([])
+      var other = need("cc:t:6", { ask: undefined, to: undefined, options: undefined })
+      read([other], [other])
+      compare(s.calls, 2)
+      var perm = need("cc:t:6:i9", { to: "ask:i9", perm: { id: "i9", kind: "bash", rows: ["ls"], diff: [], fits: false, why: "long" } })
+      read([perm], [perm])
+      compare(s.calls, 2, "a permission changes the key too")
+    }
+    function perm(id) { return need("cc:s:5:" + id, { to: "ask:" + id, perm: { id: id, kind: "bash", rows: ["ls"], diff: [], fits: false, why: "long" } }) }
+    function bare() { return need("cc:s:5", { ask: undefined, to: undefined, options: undefined, text: "posao" }) }
+    function test_26_a_new_permission_does_not_take_the_state_of_a_bare_one_after_another() {
+      read([perm("i1")], [perm("i1")])
+      read([bare()])
+      var before = s.calls
+      var at = Date.now()
+      read([perm("i2")], [perm("i2")])
+      compare(s.calls, before + 1, "a new one shakes")
+      compare(s.heldJobs.length, 1)
+      verify(s.askOf(s.heldJobs[0]).at >= at && !s.askOf(s.heldJobs[0]).again, "its repeat starts anew")
+    }
+    function test_27_a_late_question_does_not_inherit_the_card_of_the_bare_one() {
+      s.nearMs = 200
+      front("signal")
+      read([bare()], [bare()])
+      tryVerify(function() { return card() === "cc:s:5" }, 1500)
+      s.close()
+      wait(300)
+      front("com.anthropic.Claude")
+      read([perm("i2")], [perm("i2")])
+      wait(100)
+      compare(s.calls, 1)
+      compare(s.heldJobs.length, 1)
+    }
+    function test_25_going_to_the_window_of_a_card_that_is_open() {
+      front("signal")
+      var a = need("a")
+      read([a], [a])
+      tryVerify(function() { return card() === "a" }, 1500)
+      front("com.anthropic.Claude")
+      wait(1000)
+      compare(card(), "a", "the card stays its time")
+      compare(s.calls, 0)
+      compare(s.holding, false)
+      s.close()
+      wait(200)
+      front("signal")
+      wait(300)
+      compare(card(), "", "and does not come again")
     }
     function test_17_a_notification_alone_calls_once_and_leaves_nothing() {
       s.repeatMs = 200
