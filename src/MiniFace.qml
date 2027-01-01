@@ -17,6 +17,7 @@ Rectangle {
   // A PillSize there, null in the drops and the island, which look as before.
   property var fit: null
   property bool dotted: compact  // in the pill: the state is also a dot, as the rhythm does not tell it
+  property color heat: "transparent"  // tints the drawn sign (1.123.0)
   readonly property string sign: d && d.sign || ""
   readonly property bool ringed: !!d && d.tone !== undefined
   // Asks d itself, not `ringed`: when d goes away a color can be read before `ringed` is (1.62.1).
@@ -50,7 +51,7 @@ Rectangle {
         width: slanted ? Style.spaceReal(2 + (face.fit.sign - Style.space(14)) / 8) : Style.space(2)
         // A slanted arm of the same length looks longer than a straight one, so it is a little shorter.
         height: parent.height - (slanted ? 0.4 : 0); radius: width / 2
-        color: face.claudeInk
+        color: Qt.tint(face.claudeInk, face.heat)
         rotation: index * 45
       }
     }
@@ -62,7 +63,7 @@ Rectangle {
     width: Math.ceil(implicitWidth); height: Math.ceil(implicitHeight)
     x: Math.round((parent.width - width) / 2); y: Math.round((parent.height - height) / 2)
     text: "amp"
-    color: Commons.Color.popups.text
+    color: Qt.tint(Commons.Color.popups.text, face.heat)
     textFormat: Text.PlainText
     renderType: Text.NativeRendering
     font { family: Style.font.family; pixelSize: face.fit ? face.fit.word : Style.space(10); bold: true }

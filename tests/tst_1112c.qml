@@ -230,8 +230,9 @@ Item {
       var programs = [["Claude", "com.anthropic.Claude"], ["Orca", "orca-ide"], ["T3 Code", "com.t3tools.T3Code"], ["Amp", "amp-desktop"]]
       programs.forEach(function(p) {
         var n = root.note({ app: p[0], entry: p[1], summary: "otok", body: "Želiš li da ostane? \n " })
-        verify(!N.focusSilent(n, p[1]), p[0] + " body")
-        verify(!N.focusSilent(root.note({ app: p[0], entry: p[1], summary: "Da spojim?" }), p[1]), p[0] + " title")
+        verify(N.needsDamir(n), p[0] + " body")
+        verify(N.needsDamir(root.note({ app: p[0], entry: p[1], summary: "Da spojim?" })), p[0] + " title")
+        verify(N.focusSilent(n, p[1]), p[0] + " over its own window: no card (1.123.0)")
       })
       verify(N.focusSilent(root.note({ app: "Signal", entry: "", summary: "Marko", body: "Kada dolaziš?" }), "signal"), "a chat is not an agent")
       verify(N.focusSilent(root.note({ body: "Je li? Gotovo." }), "orca"))
