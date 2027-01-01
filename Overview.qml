@@ -499,64 +499,6 @@ Item {
   readonly property int otherShown: otherMinRest >= 0 ? (view.otok.limitsUsed ? 100 - otherMinRest : otherMinRest) : -1
   implicitHeight: bandH + Math.max(people.implicitHeight, facts.implicitHeight) + foot.height
 
-  // The quiet sign of an empty list (Linear's logo or the sign of PRs, pale), its words only in the bubble on the mouse.
-  component EmptyMark: Item {
-    id: mark
-    property bool shown: false
-    property bool logo: false
-    property string glyph: ""
-    property string name: ""
-    property string tipText: ""
-    property string words: ""  // said on the place of the list too (why it is empty), not only in the bubble
-    visible: shown
-    width: parent.width
-    height: Style.space(32)
-    Accessible.role: Accessible.StaticText
-    Accessible.name: mark.name
-    LinearSign {
-      visible: mark.logo
-      anchors.verticalCenter: parent.verticalCenter
-      x: mark.words !== "" ? Style.space(10) : (parent.width - width) / 2
-      kind: "logo"
-      size: Style.space(16)
-      tone: Theme.fg(0.28)
-    }
-    Small {
-      objectName: "emptyWords"
-      visible: mark.words !== ""
-      x: Style.space(34); width: parent.width - x - Style.space(10)
-      anchors.verticalCenter: parent.verticalCenter
-      color: view.soft
-      text: mark.words
-    }
-    Small {
-      visible: !mark.logo
-      anchors.verticalCenter: parent.verticalCenter
-      x: mark.words !== "" ? Style.space(10) : (parent.width - width) / 2
-      font.pixelSize: Style.space(18)
-      text: mark.glyph
-      color: Theme.fg(0.28)
-      elide: Text.ElideNone
-      Accessible.ignored: true
-    }
-    MouseArea { id: markMouse; anchors.fill: parent; hoverEnabled: true }
-    Tip {
-      open: markMouse.containsMouse && mark.visible
-      anchors { horizontalCenter: parent.horizontalCenter; top: parent.bottom; topMargin: Style.space(2) }
-      text: mark.tipText
-    }
-  }
-  component Small: Plain { font.pixelSize: Style.font.bodySmall }
-  // The words of `of` at the width they have with nothing else shown, not drawn: whether they are cut says whether the bubble has them whole.
-  component CutMeasure: Plain {
-    required property Text of
-    visible: false
-    width: of.width
-    font: of.font
-    wrapMode: of.wrapMode
-    maximumLineCount: of.maximumLineCount
-    text: of.text
-  }
   function limitLabel(l) { return otok.limitLabel(l) }
   function accountTip(g) {
     var parts = []
@@ -670,262 +612,6 @@ Item {
   })
   // Linear's own colors (1.80.0), as the sketch has them: the lilac of its logo, the orange of an urgent task, the ground of the round button.
   readonly property var linearInk: Theme.linear
-  component Head: Item {
-    id: head
-    property string text
-    property string end
-    property string sign
-    property color tint: view.soft  // the color of the sign
-    property real signSize: Style.space(16)  // of a sign of its own
-    property string hue: ""  // the circle's ground and edge in the sign's color, as a Chip with a hue
-    property bool off: false  // the sign of the list that is not shown: a grey circle
-    property string shape: ""  // Amp's icon in place of the sign: "orb" or "cube"
-    property var jobs: []  // the icon is the first one's
-    property string iconName: ""
-    // 1.75.0: the sign of PRs and of the day is a button that changes the view of its list; a part that has no such choice leaves it off.
-    property bool button: false
-    property string buttonName: ""
-    property string tipWords: ""  // the words of the bubble when they are not the name and "klik mijenja prikaz"
-    readonly property string tipText: tipWords !== "" ? tipWords : button ? text + " \u00B7 klik mijenja prikaz" : text
-    property bool shut: false  // clicked: the bubble stays shut until the mouse has left
-    signal clicked()
-    // A part with a sign of its own has no title: the sign says what it is, and its words are in the tip and for the reader of the screen.
-    readonly property bool signOnly: shape === "" && sign !== ""
-    width: parent.width
-    height: Style.space(26)
-    Accessible.role: Accessible.Heading
-    Accessible.name: text
-    Glyph {
-      id: signed
-      objectName: "headSign"
-      centered: head.signOnly
-      midX: Style.space(B.SIZE) / 2
-      width: head.signOnly ? implicitWidth : Style.space(20)
-      font.pixelSize: head.signOnly ? head.signSize : Style.font.bodySmall
-      text: head.sign
-      color: head.signOnly ? head.tint : view.soft
-      Accessible.ignored: true  // the Head says its name, the glyph is only a picture
-      HoverHandler { id: headAim; enabled: head.signOnly }
-      Tip {
-        objectName: "headTip"
-        open: (headAim.hovered || headButton.containsMouse) && !head.shut
-        x: Style.space(B.SIZE + 4) - parent.x  // beside the circle
-        y: (parent.height - height) / 2
-        text: head.tipText
-      }
-    }
-    // The sign's circle, as big as a round Chip.
-    Rectangle {
-      id: headCircle
-      objectName: "prsHeadCircle"
-      visible: head.button
-      y: (parent.height - height) / 2
-      width: Style.space(B.SIZE); height: width; radius: Theme.radius(width / 2)
-      z: -1
-      color: Theme.fill(head.hue !== "" ? Util.alpha(head.hue, headButton.containsMouse ? B.WASH_HOVER : B.WASH)
-        : Theme.fg(headButton.containsMouse ? 0.16 : head.off ? B.GREY : 0.03))
-      border.width: 1
-      border.color: Theme.edge(head.hue !== "" ? Util.alpha(head.hue, B.EDGE) : Theme.stroke(head.off ? B.GREY_LINE : B.LINE), headButton.containsMouse, false, head.hue)
-      scale: headButton.pressed ? 0.96 : 1
-      Behavior on color { ColorAnimation { duration: Style.duration(140) } }
-      Behavior on scale { NumberAnimation { duration: Style.duration(120); easing.type: Easing.OutCubic } }
-    }
-    MouseArea {
-      id: headButton
-      objectName: head.buttonName
-      enabled: head.button
-      anchors.fill: headCircle
-      hoverEnabled: true
-      cursorShape: Qt.PointingHandCursor
-      Accessible.role: Accessible.Button
-      Accessible.name: head.tipText
-      Accessible.onPressAction: head.clicked()
-      onContainsMouseChanged: if (!containsMouse) head.shut = false
-      onClicked: { head.shut = true; head.clicked() }
-    }
-    AmpIcon {
-      objectName: parent.iconName
-      visible: parent.shape !== ""
-      anchors.verticalCenter: signed.verticalCenter
-      width: Style.space(13)
-      shape: parent.shape || "orb"
-      thread: parent.jobs.length ? parent.jobs[0].chat || "" : ""
-    }
-    Small { visible: !head.signOnly; anchors { left: signed.right; verticalCenter: parent.verticalCenter } text: parent.text; font.bold: true }
-    Small { anchors { right: parent.right; verticalCenter: parent.verticalCenter } text: parent.end; color: view.soft }
-  }
-  // The capsule that the views open in, beside the icon: a line stands between the two.
-  component Capsule: Rectangle {
-    property real reveal: 0
-    property real extra: 0
-    visible: reveal > 0
-    y: (parent.height - height) / 2
-    // As high as the sign's circle and starting on it; the views end where they did beside a circle of 26.
-    width: Style.space(B.SIZE) + (extra - Style.space(2)) * reveal; height: Style.space(B.SIZE); radius: Theme.radius(height / 2)
-    color: Theme.fill(Theme.fg(0.08))
-    border { width: Theme.hem; color: Theme.hemColor }
-    Rectangle {
-      opacity: parent.reveal
-      x: Style.space(31); y: Style.space(8)
-      width: 1; height: Style.space(12)
-      color: Theme.fg(0.22)
-    }
-  }
-  // One view in a capsule: its shape in a circle, its name in the bubble.
-  component ViewPick: Item {
-    id: pick
-    property string name  // "cards", "board", "rows" or "rings"; or a sign of its own (`glyph`, 1.87.0)
-    property string words
-    property string glyph: ""
-    property bool current: false
-    property bool open: false  // the capsule is open: the place takes clicks
-    readonly property color shapeInk: Theme.fg(current || pickMouse.containsMouse ? 0.95 : 0.55)
-    signal chosen()
-    width: Style.space(26); height: Style.space(26)
-    Accessible.role: Accessible.Button
-    Accessible.name: words
-    Accessible.onPressAction: pick.chosen()
-    Rectangle {
-      anchors.centerIn: parent
-      width: Style.space(24); height: width; radius: Theme.radius(width / 2)
-      color: Theme.fill(Theme.fg(pick.current ? 0.16 : pickMouse.containsMouse ? 0.12 : 0))
-      border { width: Theme.edgeWidth(pick.current ? 1.5 : 0, pick.current); color: Theme.edge(Theme.stroke(0.55), pickMouse.containsMouse, pick.current) }
-      Behavior on color { ColorAnimation { duration: Style.duration(140) } }
-    }
-    Row {  // the board (1.84.0): three columns, the middle one shorter
-      anchors.centerIn: parent
-      spacing: Style.space(2)
-      Repeater {
-        model: pick.name === "board" ? [10, 7, 10] : []
-        Rectangle {
-          required property int modelData
-          anchors.top: parent.top
-          width: Style.space(3); height: Style.space(modelData); radius: Style.space(1)
-          color: pick.shapeInk
-        }
-      }
-    }
-    Column {  // the shape of the view: cards are two bars, rows are three lines
-      anchors.centerIn: parent
-      spacing: Style.space(2)
-      Repeater {
-        model: pick.name === "cards" ? [6, 4] : pick.name === "rows" ? [2, 2, 2] : []
-        Rectangle {
-          required property int modelData
-          width: Style.space(12); height: Style.space(modelData); radius: pick.name === "cards" ? Style.space(2) : height / 2
-          color: pick.shapeInk
-        }
-      }
-    }
-    Plain {  // a sign (1.87.0: the menu of the pen)
-      visible: pick.glyph !== ""
-      anchors.centerIn: parent
-      elide: Text.ElideNone
-      font.pixelSize: Style.space(15)
-      color: pick.shapeInk
-      text: pick.glyph
-    }
-    Rectangle {  // rings (1.86.0)
-      visible: pick.name === "rings"
-      anchors.centerIn: parent
-      width: Style.space(12); height: width; radius: width / 2
-      color: "transparent"
-      border { width: Style.space(2.5); color: pick.shapeInk }
-    }
-    MouseArea {
-      id: pickMouse
-      objectName: pick.objectName + "Mouse"
-      anchors.fill: parent
-      enabled: pick.open
-      hoverEnabled: true
-      cursorShape: Qt.PointingHandCursor
-      onClicked: pick.chosen()
-    }
-    Tip {
-      open: pickMouse.containsMouse
-      anchors { horizontalCenter: parent.horizontalCenter; top: parent.bottom; topMargin: Style.space(2) }
-      text: pick.words
-    }
-  }
-  // The sign of Linear beside the sign of the PRs (1.80.0): a pill that holds Linear's logo, lit while the list of tasks is the shown one. Its words are in the tip.
-  component LinearTab: Item {
-    id: tab
-    property bool on: false
-    property bool bad: false  // the key of Linear is missing or refused: a small orange dot on the mark
-    property string tipText: ""
-    property bool shut: false
-    signal clicked()
-    width: Style.space(B.SIZE)
-    height: width
-    y: (parent.height - height) / 2
-    Accessible.role: Accessible.Button
-    Accessible.name: "Linear"
-    Accessible.onPressAction: tab.clicked()
-    Rectangle {
-      objectName: "linearPill"
-      anchors.centerIn: parent
-      width: Style.space(B.SIZE); height: width; radius: Theme.radius(width / 2)
-      color: Theme.fill(tab.on ? Util.alpha(view.linearInk.lilac, tabMouse.containsMouse ? B.WASH_HOVER : B.WASH) : Theme.fg(tabMouse.containsMouse ? 0.16 : B.GREY))
-      border.width: 1
-      border.color: Theme.edge(tab.on ? Util.alpha(view.linearInk.lilac, B.EDGE) : Theme.stroke(B.GREY_LINE), tabMouse.containsMouse, false, tab.on ? view.linearInk.lilac : "")
-      scale: tabMouse.pressed ? 0.96 : 1
-      Behavior on color { ColorAnimation { duration: Style.duration(140) } }
-      Behavior on scale { NumberAnimation { duration: Style.duration(120); easing.type: Easing.OutCubic } }
-      LinearSign {
-        objectName: "linearLogo"
-        anchors.centerIn: parent
-        kind: "logo"
-        size: Style.space(12)
-        tone: tab.on ? view.linearInk.lilac : Theme.fg(0.5)
-      }
-      Rectangle {
-        objectName: "linearDot"
-        visible: tab.bad
-        x: parent.width - width - Style.space(1); y: Style.space(1)
-        width: Style.space(7); height: width; radius: Theme.dot(width)
-        color: view.signInk.notes
-        border { width: 1; color: Util.alpha(Theme.ground, 0.9) }
-      }
-    }
-    MouseArea {
-      id: tabMouse
-      objectName: "linearHeadButton"
-      anchors.fill: parent
-      hoverEnabled: true
-      cursorShape: Qt.PointingHandCursor
-      onContainsMouseChanged: if (!containsMouse) tab.shut = false
-      onClicked: { tab.shut = true; tab.clicked() }
-    }
-    Tip {
-      open: tabMouse.containsMouse && !tab.shut && tab.tipText !== ""
-      anchors { left: parent.right; leftMargin: Style.space(2); verticalCenter: parent.verticalCenter }
-      text: tab.tipText
-    }
-  }
-  // The views of a capsule in their places beside its icon, whose circle starts at `from`; `prefix` begins their object names.
-  component ViewPicks: Repeater {
-    id: picks
-    property string prefix
-    property real from: 0
-    property real reveal: 0
-    property string current
-    property bool open: false
-    signal chosen(string name)
-    ViewPick {
-      required property var modelData
-      required property int index
-      objectName: picks.prefix + name.charAt(0).toUpperCase() + name.slice(1)
-      name: modelData.name
-      words: modelData.words
-      glyph: modelData.glyph || ""
-      current: picks.current === name
-      open: picks.open
-      x: picks.from + Style.space(26) + Style.space(8 + 28 * index) * picks.reveal
-      visible: picks.reveal > 0
-      opacity: picks.reveal
-      onChosen: picks.chosen(name)
-    }
-  }
   // The menu of the pen (1.87.0): the capsule with the five things the place of the quick notes can show, as the views of the
   // limits; the one that is on is lit, the name is in the bubble, a click changes it at once and the menu closes (1.89.0). `prefix` names the copy: "jot" beside the
   // pen of the place, "jotBack" in the row of the list while the place is gone.
@@ -950,112 +636,6 @@ Item {
     tall: view.areaH
     opacity: enterRow < 0 ? 1 : Math.max(0, Math.min(1, (view.enterMs - 70) / 240))
     fill: enterRow < 0 ? 1 : view.enterPart(200, 320)
-  }
-  // One screenshot (1.87.0): the picture cut to its card; a click copies it, a right click opens it. Its time is in the bubble.
-  component ShotCard: Item {
-    id: sc
-    objectName: "shotCard"
-    property var shot: null
-    property bool big: false
-    property bool copied: false
-    z: shotMouse.containsMouse ? 20 : 0
-    readonly property real corner: Theme.radius(Style.space(big ? 16 : 14))
-    readonly property string at: shot && shot.at ? Qt.formatTime(new Date(shot.at), "HH:mm") : ""
-    readonly property string path: shot ? String(shot.path) : ""
-    Accessible.role: Accessible.Button
-    Accessible.name: "Slika zaslona " + at
-    ClippingRectangle {
-      anchors.fill: parent
-      radius: sc.corner
-      color: Theme.fg(0.06)
-      Image {
-        objectName: "shotImage"
-        anchors.fill: parent
-        source: sc.path !== "" ? "file://" + sc.path : ""
-        fillMode: Image.PreserveAspectCrop
-        asynchronous: true
-        cache: false
-        sourceSize.width: Math.ceil(sc.width * 2)
-      }
-    }
-    Rectangle {
-      anchors.fill: parent
-      radius: sc.corner
-      color: "transparent"
-      border.width: Theme.edgeWidth(shotMouse.containsMouse ? 2 : 1, false)
-      border.color: Theme.edge(shotMouse.containsMouse ? Theme.accent : Theme.stroke(0.12), shotMouse.containsMouse, false)
-    }
-    MouseArea {
-      id: shotMouse
-      anchors.fill: parent
-      hoverEnabled: true
-      acceptedButtons: Qt.LeftButton | Qt.RightButton
-      cursorShape: Qt.PointingHandCursor
-      onContainsMouseChanged: if (!containsMouse) sc.copied = false
-      onClicked: function(mouse) {
-        if (mouse.button === Qt.RightButton) view.otok.openShot(sc.path)
-        else { view.otok.copyShot(sc.path); sc.copied = true }
-      }
-    }
-    Tip {
-      open: shotMouse.containsMouse
-      anchors { horizontalCenter: parent.horizontalCenter; bottom: parent.bottom; bottomMargin: Style.space(6) }
-      text: sc.copied ? "Kopirano" : (sc.at !== "" ? sc.at + " \u00B7 " : "") + "klik kopira"
-    }
-  }
-  // One copied text (1.87.0): one line, cut at the end, how long ago on the right; a click copies it again (the whole text).
-  component ClipRow: Item {
-    id: cr
-    objectName: "clipRow"
-    property var entry: null  // not `clip`: that is Item's own
-    property bool copied: false
-    width: parent ? parent.width : 0
-    height: Style.space(30)
-    Accessible.role: Accessible.Button
-    Accessible.name: "Kopiraj ponovno"
-    Rectangle {
-      objectName: "clipTile"
-      anchors.fill: parent
-      radius: Theme.radius(Style.space(6))  // a row as the rows of PRs and tasks, not a pill
-      color: Theme.fill(Theme.fg(clipMouse.containsMouse ? 0.12 : 0.06))
-      border.width: 1
-      border.color: Theme.edge(Theme.stroke(clipMouse.containsMouse ? 0.3 : 0.12), clipMouse.containsMouse, false)
-    }
-    Plain {
-      objectName: "clipText"
-      x: Style.space(12)
-      anchors.verticalCenter: parent.verticalCenter
-      width: parent.width - x - Style.space(48)
-      font.pixelSize: Style.font.bodySmall
-      wrapMode: Text.NoWrap
-      maximumLineCount: 1
-      elide: Text.ElideRight
-      text: cr.entry ? String(cr.entry.text).replace(/\s+/g, " ").trim().slice(0, 300) : ""  // the row shows the start only
-    }
-    Small {
-      objectName: "clipTime"
-      anchors { right: parent.right; rightMargin: Style.space(12); verticalCenter: parent.verticalCenter }
-      visible: !clipMouse.containsMouse
-      elide: Text.ElideNone
-      color: view.soft
-      text: cr.entry ? view.ago(cr.entry.at) : ""
-    }
-    Plain {
-      anchors { right: parent.right; rightMargin: Style.space(11); verticalCenter: parent.verticalCenter }
-      visible: clipMouse.containsMouse
-      elide: Text.ElideNone
-      font.pixelSize: Style.font.body
-      color: cr.copied ? view.signInk.done : Theme.accent
-      text: cr.copied ? "\u{F012C}" : "\u{F018F}"
-    }
-    MouseArea {
-      id: clipMouse
-      anchors.fill: parent
-      hoverEnabled: true
-      cursorShape: Qt.PointingHandCursor
-      onContainsMouseChanged: if (!containsMouse) cr.copied = false
-      onClicked: { if (cr.entry) view.otok.copyClip(cr.entry.text); cr.copied = true }
-    }
   }
   // What an empty area of the quick notes' place says (1.87.0).
   component Hint: Small { anchors.centerIn: parent; color: view.soft }
@@ -1091,38 +671,6 @@ Item {
     implicitHeight: body.implicitHeight + Style.space(10) - trim
     Hair { objectName: "partRule"; visible: !parent.first; x: view.pad; y: Style.space(9); width: parent.width - 2 * x }
     Column { id: body; x: view.pad + Style.space(2); y: Style.space(10); width: parent.width - 2 * x; topPadding: Style.space(11); bottomPadding: Style.space(10) }
-  }
-  // The ring of a note: an empty ring in the yellow of the notes (dim), a check in it and the full color while the mouse is on it.
-  // Its place to click is 28 x 28 whatever the ring is.
-  component JotTick: Item {
-    id: tick
-    objectName: "jotTick"
-    readonly property bool hovered: tickMouse.containsMouse
-    signal clicked()
-    width: Style.space(28); height: Style.space(28)
-    Accessible.name: "Gotovo"  // only the name for the reader of the screen; the word is drawn in the card
-    Rectangle {
-      id: jotRing
-      objectName: "jotRing"
-      anchors.centerIn: parent
-      width: Style.space(22); height: width; radius: Theme.radius(width / 2)
-      color: "transparent"
-      border.width: Style.space(2.5)
-      border.color: Util.alpha(view.signInk.jot, tick.hovered ? 1 : 0.62)
-      Behavior on border.color { ColorAnimation { duration: Style.duration(120) } }
-      Plain {
-        id: jotCheck
-        objectName: "jotCheck"
-        anchors.centerIn: parent
-        elide: Text.ElideNone
-        font.pixelSize: Style.font.body
-        color: view.signInk.jot
-        opacity: tick.hovered ? 1 : 0
-        Behavior on opacity { NumberAnimation { duration: Style.duration(120) } }
-        text: "\u{F012C}"
-      }
-    }
-    MouseArea { id: tickMouse; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: tick.clicked() }
   }
   // One quick note as a card like the cards of the limits (1.74.0). The newest is the big card (202 x 162, the yellow of the notes,
   // bold words in up to four lines, the ring below); the others are small (36, gray, the ring where the ring of a limit is, one
@@ -1189,83 +737,12 @@ Item {
     onWideChanged: view.jotHot = wide ? jotRow : (view.jotHot === jotRow ? null : view.jotHot)
     Component.onDestruction: if (view.jotHot === jotRow) view.jotHot = null
     JotTick {
+      ink: view.signInk.jot
       id: tickChip
       x: jotRow.big ? Style.space(9) : Style.space(10)
       y: jotRow.big ? parent.height - height - Style.space(8) : (parent.height - height) / 2
       onClicked: if (jotRow.note) view.otok.tick(jotRow.note)
     }
-  }
-  // The card of the upper lists (1.75.0), small (gray) or big (the color of its kind): its ground, its mouse and its bubble; what stands
-  // in it is the card's own (a PR below, the day). The colors are the theme's, a ground and an edge that grow while the
-  // mouse is on it or its steps are open. The ground of the big PR card grows stronger on news of it (1.76.0, `heat`).
-  component ListCard: Item {
-    id: card
-    property real enterRow: -1
-    readonly property real come: view.come(enterRow)
-    property bool away: false  // 1.99.0: the details are on their way out of it, or back into it
-    opacity: away ? 0 : come
-    property real groundW: width   // 1.99.0: the ground and what it shows may be smaller than the card (the details while they grow)
-    property real groundH: height
-    property real contentOpacity: 1
-    property alias slide: shift.x  // to the side, for a card that leaves
-    transform: Translate { id: shift; y: (1 - card.come) * Style.space(16) }  // drawn lower, the layout does not move
-    property bool big: false
-    property color ink: view.signInk.prs  // the color of the kind, for the big card
-    property bool lit: false  // open: it looks as if the mouse were on it
-    property real round: Theme.radius(Style.space(big ? 16 : 14))  // the radius of its ground
-    property real heat: 0  // the big card's ground grows stronger (a conflict that just came, a merge)
-    property string tipWords: ""  // what its bubble says (the overview's own bubble)
-    property bool bare: false  // no card: a line of the list that only stands there (a quiet of 3 h or more)
-    property real hitHeight: -1  // the mouse is on this much of the top of it (the steps of an open job have their own); -1: all
-    readonly property bool hovered: cardMouse.containsMouse
-    readonly property bool cardTip: true
-    property bool tipInside: false  // 1.83.0: its bubble stays inside it, over its foot (the big card of Linear: above it are the signs of the lists)
-    readonly property bool on: hovered || lit
-    default property alias content: inner.data
-    signal clicked()
-    signal rightClicked()
-    signal moved()
-    Rectangle {
-      objectName: "cardGround"
-      visible: !card.bare
-      width: card.groundW
-      height: card.groundH
-      radius: card.round
-      color: Theme.fill(card.big ? Util.alpha(card.ink, (card.on ? 0.16 : 0.11) + 0.17 * card.heat) : Theme.fg(card.on ? 0.12 : 0.07))
-      border.width: 1
-      border.color: Theme.edge(card.big ? Util.alpha(card.ink, card.on ? 0.50 : 0.36) : Theme.stroke(card.on ? 0.20 : 0.12), card.on, false, card.big ? card.ink : "")
-      Behavior on color { ColorAnimation { duration: Style.duration(140) } }
-      Behavior on border.color { ColorAnimation { duration: Style.duration(140) } }
-    }
-    // Under what stands in it, so a button in the card (a cross, a step) gets its own clicks.
-    MouseArea {
-      id: cardMouse
-      enabled: !card.bare
-      width: card.groundW
-      height: card.hitHeight >= 0 ? card.hitHeight : card.groundH
-      hoverEnabled: true
-      cursorShape: Qt.PointingHandCursor
-      acceptedButtons: Qt.LeftButton | Qt.RightButton
-      onPositionChanged: function(m) { if (view.mouseMoved(cardMouse, m)) card.moved() }
-      onClicked: function(e) { if (e.button === Qt.RightButton) card.rightClicked(); else card.clicked() }
-    }
-    Item { id: inner; width: card.groundW; height: card.groundH; opacity: card.contentOpacity; clip: card.groundW < card.width || card.groundH < card.height }
-    onHoveredChanged: view.tipHover(card, tipWords)
-    onMoved: view.tipMove(card, tipWords)
-    onTipWordsChanged: if (view.tipRow === card && tipWords) view.tipText = tipWords
-    Component.onDestruction: view.tipOff(card)
-  }
-  // The ring of checks that run (1.76.0): full as far as the checks that are done; one check, or a number GitHub did not say, is a
-  // short arc that turns (still with Style.reduceMotion).
-  component PrRing: Gauge {
-    id: ring
-    property real done: 0
-    property real total: 0
-    readonly property bool spin: total <= 1
-    onSpinChanged: if (!spin) rotation = 0  // the arc stopped where it was turned: a ring that fills starts from the top
-    pct: spin ? 28 : 100 * Math.min(1, done / total)
-    Behavior on pct { enabled: !ring.spin && !Style.reduceMotion; NumberAnimation { duration: 350; easing.type: Easing.OutCubic } }
-    NumberAnimation on rotation { running: ring.spin && !Style.reduceMotion && view.live; from: 0; to: 360; duration: 1100; loops: Animation.Infinite }
   }
   // Karlo's picture: the trail's (news.py caches it) or, when the trail has none, the standing cache file; "" while neither loads, so that
   // his name stays. The two probes are never shown.
@@ -1275,362 +752,6 @@ Item {
   Image { id: trailProbe; visible: false; cache: false; width: 1; height: 1; sourceSize: Qt.size(1, 1); source: view.trailAvatar.charAt(0) === "/" ? "file://" + view.trailAvatar : "" }
   Image { id: cacheProbe; visible: false; cache: false; width: 1; height: 1; sourceSize: Qt.size(1, 1); source: view.avatarCache.charAt(0) === "/" ? "file://" + view.avatarCache : "" }
   Timer { interval: 30000; repeat: true; running: view.live && cacheProbe.status === Image.Error; onTriggered: { var u = cacheProbe.source; cacheProbe.source = ""; cacheProbe.source = u } }  // the file may come after the island opened
-  // A small tag with the author or the repository.
-  component Tag: Rectangle {
-    property alias text: tagLabel.text
-    readonly property real natural: Math.min(tagLabel.implicitWidth + Style.space(8), Style.space(96))
-    objectName: "prTagBox"
-    width: natural
-    radius: Theme.radius(Style.space(4))
-    color: Theme.fill(Theme.fg(0.07))
-    border.width: Theme.edgeWidth(0, false)
-    border.color: Theme.edge("transparent", false, false)
-    Plain {
-      id: tagLabel
-      anchors { left: parent.left; right: parent.right; leftMargin: Style.space(4); rightMargin: Style.space(4); verticalCenter: parent.verticalCenter }
-      font.pixelSize: Style.font.caption
-      color: view.soft
-    }
-  }
-  // What a PR is, for its card and for its row (1.81.0): the readings of it, the words of its bubble, and what a click does.
-  component PrBase: ListCard {
-    required property var modelData
-    readonly property string author: modelData.author || ""  // empty for Damir's own
-    readonly property string kind: modelData.kind || ""
-    readonly property string number: "#" + String(modelData.url || "").split("/").pop()
-    readonly property string tag: author || view.prRepo(modelData)
-    readonly property bool draft: view.prDraft(modelData)
-    readonly property bool conflict: modelData.conflict === true
-    readonly property int comments: Math.max(0, Math.floor(Number(modelData.comments) || 0))
-    readonly property int total: Math.max(0, Math.floor(Number(modelData.total) || 0))
-    readonly property int done: Math.max(0, Math.min(total, Math.floor(Number(modelData.done) || 0)))
-    readonly property string mark: kind === "prmerged" ? "merged" : draft ? "draft" : kind === "prfail" ? "fail" : kind === "prwait" ? "wait"
-      : conflict ? "conf" : comments > 0 && !author ? "comm" : kind === "prdone" ? "ok" : "none"
-    readonly property bool ring: mark === "wait" && !author  // Damir's own PR whose checks run: a ring in place of the sign
-    readonly property bool red: kind === "prfail" && !author && !view.seenHere[modelData.url]  // Damir's own, failing, not seen yet
-    readonly property string checks: ({ prfail: "Provjere su pale", prwait: "Provjere traju", prdone: "Provjere su prošle", prmerged: "Spojen" })[kind] || "bez provjera"
-    readonly property string sign: ({ merged: "\u{F062D}", draft: "\u{F4DD}", fail: "\u{F015A}", wait: "\u{F0150}", conf: "\u{F0026}", comm: "\u{F0188}", ok: "\u{F05E1}" })[mark] || "\u{F09DE}"
-    // The conflict has no word (1.80.1): its sign says it, and the bubble has "sukob s mainom".
-    readonly property string word: mark === "merged" ? "spojeno" : author ? ""
-      : mark === "comm" ? comments + " " + N.plural(comments, "komentar", "komentara", "komentara") : mark === "wait" && total > 1 ? done + " / " + total : ""
-    readonly property color signInk: mark === "merged" ? view.signInk.prs : red ? view.otok.ink(Theme.urgent)
-      : mark === "conf" && !author ? view.otok.ink(Theme.urgent) : mark === "comm" ? view.otok.ink(Theme.warning)
-      : ring || mark === "ok" ? view.otok.ink(Theme.accent) : view.soft
-    // Karlo's round picture in place of his name (1.80.1); without a picture (none cached yet) his name stays.
-    readonly property string face: ["karlo", "karlocicko"].indexOf(author.toLowerCase()) >= 0 ? view.karloAvatar : ""
-    readonly property string stateText: {
-      var s = (face || authorTip ? author + " \u00B7 " : "") + (author ? view.prRepo(modelData) + " \u00B7 " : "") + (modelData.draft === true ? "nacrt \u00B7 " : "") + checks.toLowerCase()
-      return author ? s : s.charAt(0).toUpperCase() + s.slice(1)
-    }
-    // What the bubble adds to it: the conflict, the comments not settled (Damir's own), how far the checks are.
-    readonly property string moreText: [
-      conflict ? "sukob s mainom" : "",
-      comments > 0 && !author ? comments + " " + N.plural(comments, "neriješen komentar", "neriješena komentara", "neriješenih komentara") : "",
-      kind === "prwait" && total > 1 ? done + " od " + total + " provjera gotovo" : ""
-    ].filter(function(t) { return t !== "" }).join("\n")
-    property bool cut: false  // the title is cut, so the bubble has it whole
-    property bool authorTip: false  // the card shows neither Karlo's picture nor a name: the bubble says whose it is
-    // A row has no repository (1.81.0): for Damir's own PRs it is the first line of the bubble.
-    property bool rowTip: false
-    tipWords: (cut ? modelData.text + "\n" : "") + (rowTip && !author ? view.prRepo(modelData) + "\n" : "") + stateText + (moreText ? "\n" + moreText : "")
-    Accessible.name: number + " " + (modelData.text || "") + (word ? " " + word : "")
-    onClicked: view.otok.openPr(modelData)
-    onRightClicked: { view.otok.seenPr(modelData); var s = Object.assign({}, view.seenHere); s[modelData.url] = true; view.seenHere = s }
-  }
-  // One open PR as a card (1.75.0). Small (the number and the repository or author under the title) and the big one (the number, the tag,
-  // the title in up to four lines, the sign of the checks below) stand beside each other; the view of rows is PrRow (1.81.0).
-  // 1.76.0: the sign is the heaviest of what is the matter (checks failed, checks run, a conflict, comments not settled, checks passed),
-  // with its word ("2 komentara", "5 / 7", "spojeno") beside it, in the line under the title of a small card.
-  // Karlo's PR shows no comments, and its conflict is a gray sign without a word.
-  component PrCard: PrBase {
-    id: pc
-    cut: titleMeasure.truncated
-    property bool tall: false  // 1.111.0: the small card under Linear's list: the title in two lines, the number under the sign, nothing else
-    rowTip: tall  // it names no repository
-    authorTip: tall && author !== "" && face === ""
-    // Karlo's picture on a tall card stands after the number; with no room there before the title, in the bottom right corner, which the title leaves free.
-    readonly property bool faceCorner: tall && face !== "" && Style.space(10) + view.boldNumberRoom + Style.space(3 + 14 + 2) > titleX
-    readonly property real tallTop: (height - Style.space(20) - Style.space(2) - numberText.height) / 2  // of the sign with the number under it
-    readonly property real titleX: big ? Style.space(12) : tall ? Math.max(Style.space(50), Style.space(10 + 4) + view.boldNumberRoom) : Style.space(41)
-    readonly property real titleW: big ? width - Style.space(24) : width - titleX - Style.space(tall ? 8 : 11) - (faceCorner ? Style.space(16) : 0)
-    // The motion of the big card, only for the card the overview played it for (Overview: playFx).
-    readonly property bool fxOn: big && view.fxUrl === String(modelData.url)
-    objectName: big ? "prBig" : tall ? "underPr" : "prCard"
-    ink: big ? (red ? Theme.urgent : fxOn && mark === "conf" ? Qt.tint(view.signInk.prs, Util.alpha(Theme.urgent, view.fxHot)) : view.signInk.prs) : view.signInk.prs
-    heat: !big ? 0 : fxOn && mark === "conf" ? view.fxHot : mark === "merged" ? 0.88 : 0
-    // A new big card comes in, the merged one goes (a second after it says so). Never when the overview has only just opened.
-    ParallelAnimation {
-      id: enterAnim
-      NumberAnimation { target: pc; property: "opacity"; from: 0; to: 1; duration: Style.duration(350); easing.type: Easing.OutCubic }
-      NumberAnimation { target: pc; property: "scale"; from: 0.94; to: 1; duration: Style.duration(350); easing.type: Easing.OutCubic }
-    }
-    SequentialAnimation {
-      id: leaveAnim
-      PauseAnimation { duration: Style.duration(1000) }
-      ParallelAnimation {
-        NumberAnimation { target: pc; property: "opacity"; to: 0; duration: Style.duration(450); easing.type: Easing.OutCubic }
-        NumberAnimation { target: pc; property: "slide"; to: -Style.space(60); duration: Style.duration(450); easing.type: Easing.OutCubic }
-      }
-    }
-    NumberAnimation { id: wordIn; targets: [bigWord, smallWord]; property: "opacity"; from: 0; to: 1; duration: Style.duration(300); easing.type: Easing.OutCubic }
-    onMarkChanged: {
-      if (!big || !view.warm || Style.reduceMotion) return
-      if (word) wordIn.restart()
-      if (mark === "merged") leaveAnim.restart()
-    }
-    Component.onCompleted: if (big && view.warm && !Style.reduceMotion) enterAnim.start()
-    CutMeasure { id: titleMeasure; of: titleText }
-    Plain {  // the sign of the checks: small ones at the left in a field of 22, the big one below, from the left edge of the title
-      objectName: "prSign"
-      visible: !pc.ring
-      x: pc.big ? Style.space(12) : Style.space(10)
-      y: pc.big ? pc.height - height - Style.space(10) : pc.tall ? pc.tallTop + (Style.space(20) - height) / 2 : (pc.height - height) / 2
-      width: Style.space(pc.big ? 24 : 22)
-      horizontalAlignment: pc.big ? Text.AlignLeft : Text.AlignHCenter
-      elide: Text.ElideNone
-      font.pixelSize: Style.space(pc.big ? 22 : 18)
-      color: pc.signInk
-      text: pc.sign
-      scale: pc.fxOn ? view.fxPop : 1
-      transform: Translate { x: pc.fxOn ? Style.space(5) * Math.sin(view.fxShake * 23.8) * (1 - view.fxShake) : 0 }
-    }
-    PrRing {
-      objectName: "prRing"
-      visible: pc.ring
-      width: Style.space(pc.big ? 24 : 20)
-      x: pc.big ? Style.space(12) : Style.space(10) + (Style.space(22) - width) / 2
-      y: pc.big ? pc.height - height - Style.space(10) + Style.space(1) : pc.tall ? pc.tallTop : (pc.height - height) / 2
-      line: Style.space(pc.big ? 3 : 2.5)
-      tint: pc.signInk
-      done: pc.done
-      total: pc.total
-    }
-    Plain {  // the word of the big card, beside its sign
-      id: bigWord
-      objectName: "prWord"
-      visible: pc.big && pc.word !== ""
-      x: Style.space(12) + Style.space(30)
-      y: pc.height - Style.space(10) - Style.space(22) / 2 - height / 2 - Style.space(3)
-      width: pc.width - x - Style.space(12)
-      font.pixelSize: Style.font.subtitle
-      font.bold: true
-      color: pc.signInk
-      text: pc.word
-    }
-    Rectangle {  // the big card while checks run: a light line along the bottom (not with Style.reduceMotion)
-      objectName: "prLine"
-      visible: pc.big && pc.ring && !Style.reduceMotion
-      x: Style.space(16); y: pc.height - Style.space(4)
-      width: pc.width - Style.space(32); height: Style.space(3)
-      color: "transparent"
-      clip: true
-      Rectangle {
-        id: runner
-        width: Style.space(100); height: parent.height; radius: Theme.radius(height / 2)
-        gradient: Gradient {
-          orientation: Gradient.Horizontal
-          GradientStop { position: 0; color: Util.alpha(pc.signInk, 0) }
-          GradientStop { position: 0.5; color: pc.signInk }
-          GradientStop { position: 1; color: Util.alpha(pc.signInk, 0) }
-        }
-        NumberAnimation on x { running: pc.big && pc.ring && !Style.reduceMotion && view.live; from: -runner.width; to: pc.width - Style.space(32); duration: 1800; loops: Animation.Infinite }
-      }
-    }
-    Plain {
-      id: numberText
-      objectName: "prNumber"
-      visible: pc.big || pc.tall
-      x: Style.space(pc.tall ? 10 : 12)
-      y: pc.tall ? pc.tallTop + Style.space(22) : Style.space(11)
-      width: pc.tall ? pc.titleX - x - Style.space(4) : pc.width - Style.space(24) - Style.space(104)
-      font.pixelSize: pc.tall ? Style.font.caption : Style.space(19)
-      font.bold: true
-      color: pc.tall ? view.soft : Commons.Color.popups.text
-      text: pc.number
-    }
-    Tag {  // the author or the repository
-      visible: pc.big
-      width: pc.face !== "" ? Style.space(22) : natural
-      height: Style.space(16)
-      x: pc.width - Style.space(12) - width
-      y: Style.space(11) + (Style.space(19) * 1.3 - height) / 2
-      text: pc.face !== "" ? "" : pc.tag
-      KarloFace {
-        objectName: "prTagFace"
-        visible: pc.face !== ""
-        anchors.centerIn: parent
-        size: Style.space(14)
-        badge: false
-        job: ({ avatar: pc.face })
-      }
-    }
-    Plain {
-      id: titleText
-      objectName: "prTitle"
-      x: pc.titleX
-      y: pc.big ? Style.space(11) + Style.space(19) * 1.3 + Style.space(10) : (pc.height - height - (pc.tall ? 0 : underText.height)) / 2
-      width: pc.titleW
-      font.pixelSize: Style.font.body
-      font.bold: pc.big
-      wrapMode: pc.big || pc.tall ? Text.Wrap : Text.NoWrap
-      // Four lines, fewer where the card is not high enough for them above the sign.
-      maximumLineCount: pc.big ? Math.max(1, Math.min(4, Math.floor((pc.height - y - Style.space(36)) / Math.max(1, Math.ceil(boldBodyFont.height))))) : pc.tall ? 2 : 1
-      text: pc.modelData.text || ""
-    }
-    Plain {  // under the title of a small card: the number and the tag (or the word, where there is one)
-      id: underText
-      objectName: "prUnder"
-      visible: !pc.big && !pc.tall
-      x: pc.titleX
-      y: titleText.y + titleText.height
-      width: pc.titleW
-      font.pixelSize: Style.font.caption
-      color: view.soft
-      text: pc.face !== "" || pc.mark === "conf" && pc.word === "" && !pc.author ? pc.number : pc.number + " \u00B7 " + (pc.word !== "" ? "" : pc.tag)
-    }
-    TextMetrics { id: underHead; font: underText.font; text: pc.number + (pc.face !== "" ? " " : " \u00B7 ") }  // where the word or the picture begins
-    KarloFace {
-      id: smallFace
-      objectName: "prFace"
-      visible: !pc.big && pc.face !== ""
-      x: !pc.tall ? underText.x + underHead.advanceWidth : pc.faceCorner ? pc.width - width - Style.space(6) : numberText.x + numberText.implicitWidth + Style.space(3)
-      y: !pc.tall ? underText.y + (underText.height - height) / 2 : pc.faceCorner ? pc.height - height - Style.space(4) : numberText.y + (numberText.height - height) / 2
-      size: Style.space(14)
-      badge: false
-      job: ({ avatar: pc.face })
-    }
-    Plain {
-      id: smallWord
-      objectName: "prWordSmall"
-      visible: !pc.big && !pc.tall && pc.word !== ""
-      readonly property real beside: pc.face !== "" ? smallFace.width + Style.space(5) : 0  // the picture, when there is one, stands before the word
-      x: underText.x + underHead.advanceWidth + beside
-      y: underText.y
-      width: Math.max(0, pc.titleW - underHead.advanceWidth - beside)
-      font.pixelSize: Style.font.caption
-      font.bold: true
-      color: pc.signInk
-      text: pc.word
-    }
-  }
-  // One open PR as a row (1.81.0; the view "Redci"): the sign of what it is (open, draft, merged), the number, the title; at the right Karlo's picture (his name
-  // while there is none), then the signs of what is the matter: a conflict, the comments not settled and how many, the checks (failed, run, passed). What the
-  // small card said in words is in the bubble, with the repository.
-  component PrRow: PrBase {
-    id: pr
-    cut: titleMeasure.truncated
-    rowTip: true
-    objectName: "prRow"
-    round: Theme.radius(Style.space(6))
-    readonly property bool merged: mark === "merged"
-    readonly property real numberX: Style.space(30)
-    readonly property real titleX: numberX + view.numberRoom + Style.space(8)
-    readonly property real titleW: Math.max(0, width - Style.space(9) - tail.width - (tail.width > 0 ? Style.space(8) : 0) - titleX)
-    readonly property color stateInk: draft ? view.soft : view.signInk.prs
-    readonly property bool plainChecks: !ring && (kind === "prfail" || kind === "prwait" || kind === "prdone")
-    CutMeasure { id: titleMeasure; of: titleText }
-    Plain {  // what the PR is
-      objectName: "prSign"
-      x: Style.space(8); width: Style.space(18)
-      y: (pr.height - height) / 2
-      horizontalAlignment: Text.AlignHCenter
-      elide: Text.ElideNone
-      font.pixelSize: Style.space(14)
-      color: pr.merged ? view.signInk.prs : pr.stateInk
-      text: pr.merged ? "\u{F062D}" : pr.draft ? "\u{F4DD}" : "\u{F04C2}"
-    }
-    Plain {
-      objectName: "prNumber"
-      x: pr.numberX; y: (pr.height - height) / 2
-      font.pixelSize: Style.font.bodySmall
-      color: view.soft
-      text: pr.number
-    }
-    Plain {
-      id: titleText
-      objectName: "prTitle"
-      x: pr.titleX; y: (pr.height - height) / 2
-      width: pr.titleW
-      font.pixelSize: Style.font.body
-      wrapMode: Text.NoWrap
-      maximumLineCount: 1
-      text: pr.modelData.text || ""
-    }
-    Row {
-      id: tail
-      objectName: "prTail"
-      anchors { right: parent.right; rightMargin: Style.space(9); verticalCenter: parent.verticalCenter }
-      spacing: Style.space(8)
-      Tag {  // Karlo's name while his picture is not there (it is the author, not the repository)
-        visible: pr.author !== "" && pr.face === ""
-        height: Style.space(14)
-        anchors.verticalCenter: parent.verticalCenter
-        text: pr.author
-      }
-      KarloFace {
-        objectName: "prTagFace"
-        visible: pr.face !== ""
-        anchors.verticalCenter: parent.verticalCenter
-        size: Style.space(15)
-        badge: false
-        job: ({ avatar: pr.face })
-      }
-      Plain {  // a conflict: gray for Karlo's
-        objectName: "prConflict"
-        visible: pr.conflict
-        anchors.verticalCenter: parent.verticalCenter
-        elide: Text.ElideNone
-        font.pixelSize: Style.space(13)
-        color: pr.author ? view.soft : view.otok.ink(Theme.urgent)
-        text: "\u{F0026}"
-      }
-      Row {  // comments not settled, with their number (Damir's own)
-        objectName: "prComments"
-        visible: pr.comments > 0 && !pr.author
-        anchors.verticalCenter: parent.verticalCenter
-        spacing: Style.space(3)
-        Plain { objectName: "prCommentSign"; elide: Text.ElideNone; font.pixelSize: Style.space(13); color: view.otok.ink(Theme.warning); text: "\u{F0188}"; anchors.verticalCenter: parent.verticalCenter }
-        Plain { objectName: "prCommentCount"; font.pixelSize: Style.font.caption; font.bold: true; color: view.otok.ink(Theme.warning); text: String(pr.comments); anchors.verticalCenter: parent.verticalCenter }
-      }
-      PrRing {  // Damir's own PR whose checks run
-        objectName: "prRing"
-        visible: pr.ring
-        anchors.verticalCenter: parent.verticalCenter
-        width: Style.space(13)
-        line: Style.space(2)
-        tint: view.otok.ink(Theme.accent)
-        done: pr.done
-        total: pr.total
-      }
-      Plain {  // how far they are ("5 / 7"), beside the ring
-        objectName: "prProgress"
-        visible: pr.ring && pr.total > 1
-        anchors.verticalCenter: parent.verticalCenter
-        font.pixelSize: Style.font.caption
-        font.bold: true
-        color: view.otok.ink(Theme.accent)
-        text: pr.done + " / " + pr.total
-      }
-      Plain {  // the checks: failed (red while it was not looked at), run (Karlo's), passed
-        objectName: "prChecks"
-        visible: pr.plainChecks
-        anchors.verticalCenter: parent.verticalCenter
-        elide: Text.ElideNone
-        font.pixelSize: Style.space(13)
-        color: pr.kind === "prfail" ? (pr.red ? view.otok.ink(Theme.urgent) : view.soft) : pr.kind === "prdone" ? view.otok.ink(Theme.accent) : view.soft
-        text: pr.kind === "prfail" ? "\u{F015A}" : pr.kind === "prwait" ? "\u{F0150}" : "\u{F05E1}"
-      }
-      Plain {  // merged
-        objectName: "prMerged"
-        visible: pr.merged
-        anchors.verticalCenter: parent.verticalCenter
-        font.pixelSize: Style.font.caption
-        font.bold: true
-        color: view.signInk.prs
-        text: pr.word
-      }
-    }
-  }
   // The strip of choices (1.82.0): a click on the state or the importance of a task opens it at the sign, the current choice marked, its name in the bubble on the mouse; the same click
   // or the mouse going away closes it without a change. One strip at a time (`pickKey`). While the answer of Linear is awaited the sign pulses.
   property string pickKey: ""
@@ -1757,36 +878,10 @@ Item {
       }
     }
   }
-  // "Vrati" (1.82.0): the arrow that stays for 6 s after a change that went through.
-  component UndoButton: Rectangle {
-    id: ub
-    property var task: null
-    property string field: ""
-    property real size: Style.space(17)
-    property alias mouseArea: ubMouse
-    readonly property bool hovered: ubMouse.containsMouse
-    objectName: "linearUndo"
-    width: size; height: size; radius: Theme.radius(size / 2)
-    color: Theme.fill(ubMouse.containsMouse ? Theme.fg(0.28) : Theme.fg(0.14))
-    border.width: Theme.edgeWidth(0, false)
-    border.color: Theme.edge("transparent", ubMouse.containsMouse, false)
-    Accessible.role: Accessible.Button
-    Accessible.name: "Vrati"
-    Accessible.onPressAction: view.otok.linearUndo(ub.task, ub.field)
-    onHoveredChanged: view.tipHover(ub, "Vrati")
-    Component.onDestruction: view.tipOff(ub)
-    Plain { anchors.centerIn: parent; elide: Text.ElideNone; font.pixelSize: ub.size * 0.7; color: Commons.Color.popups.text; text: "\u21B6" }
-    MouseArea {
-      id: ubMouse
-      anchors.fill: parent
-      hoverEnabled: true
-      cursorShape: Qt.PointingHandCursor
-      onClicked: { view.tipOff(ub); view.otok.linearUndo(ub.task, ub.field) }
-    }
-  }
   // What a task of Linear's is, for its card and for its row (1.81.0): the readings of it, the words of its bubble, and what a click does. The title is somebody
   // else's text: it is only ever shown as plain text.
   component TaskBase: ListCard {
+    overview: view
     id: tb
     required property var modelData
     // What Linear said with what was just chosen on top of it (1.82.0); a service without the choices (a test) shows what it was told.
@@ -2024,7 +1119,7 @@ Item {
       Component.onDestruction: view.tipOff(branchButton)
       onClicked: view.copyTaskBranch(lc.branch, branchButton)
     }
-    LinearButton {  // the round button of the big card: the task opens in Linear
+    LinearButton { otok: view.otok;  // the round button of the big card: the task opens in Linear
       objectName: "linearOpenButton"
       visible: lc.big
       opacity: lc.textPart
@@ -2032,7 +1127,7 @@ Item {
       y: lc.height - Style.space(10) - height
       task: lc.modelData
     }
-    UndoButton {  // for 6 s after a change: the big card has it beside the round button, a small one at its right edge
+    UndoButton { otok: view.otok; tips: view;  // for 6 s after a change: the big card has it beside the round button, a small one at its right edge
       visible: lc.lv.undo !== ""
       opacity: lc.textPart
       task: lc.modelData; field: lc.lv.undo
@@ -2083,37 +1178,6 @@ Item {
             font.pixelSize: Style.font.caption; font.bold: true; color: view.soft; elide: Text.ElideNone }
         }
       }
-    }
-  }
-  // The round button with Linear's mark that opens a task in Linear (the big card, and a row on the mouse).
-  component LinearButton: Rectangle {
-    id: lb
-    property real size: Style.space(B.SIZE)
-    property var task: null
-    readonly property bool containsMouse: lbMouse.containsMouse
-    width: size; height: size; radius: Theme.radius(size / 2)
-    color: Theme.fill(lbMouse.containsMouse ? view.linearInk.card : view.linearInk.lilac)
-    border.width: Theme.edgeWidth(0, false)
-    border.color: Theme.edge("transparent", lbMouse.containsMouse, false, view.linearInk.lilac)
-    scale: lbMouse.pressed ? 0.94 : 1
-    Behavior on color { ColorAnimation { duration: Style.duration(140) } }
-    Behavior on scale { NumberAnimation { duration: Style.duration(120); easing.type: Easing.OutCubic } }
-    Accessible.role: Accessible.Button
-    Accessible.name: "Otvori " + (task ? String(task.id || "") : "") + " u Linearu"
-    Accessible.onPressAction: view.otok.linearOpen(lb.task)
-    LinearSign { anchors.centerIn: parent; kind: "logo"; size: lb.size * 0.56; tone: Theme.wire ? view.linearInk.lilac : view.linearInk.onLilac }
-    MouseArea {
-      id: lbMouse
-      objectName: parent.objectName + "Mouse"
-      anchors.fill: parent
-      hoverEnabled: true
-      cursorShape: Qt.PointingHandCursor
-      onClicked: view.otok.linearOpen(lb.task)
-    }
-    Tip {
-      open: lbMouse.containsMouse
-      anchors { right: parent.left; rightMargin: Style.space(6); verticalCenter: parent.verticalCenter }
-      text: "Otvori u Linearu"
     }
   }
   // The board (1.84.0, "Ploča", sketch 21): a column for each state, and a task taken by the mouse to another column is given that state, the same change as a click
@@ -2362,6 +1426,7 @@ Item {
         text: bc.prSign; font.pixelSize: Style.space(13); color: bc.prInk; elide: Text.ElideNone
       }
       UndoButton {
+        otok: view.otok; tips: view
         id: undo
         visible: bc.lv.undo !== ""
         task: bc.modelData; field: bc.lv.undo
@@ -2435,6 +1500,7 @@ Item {
       elide: Text.ElideNone
     }
     LinearButton {
+      otok: view.otok
       id: rowButton
       objectName: "linearRowButton"
       size: tr.button
@@ -2445,61 +1511,12 @@ Item {
       enabled: opacity > 0
       Behavior on opacity { NumberAnimation { duration: Style.duration(120) } }
     }
-    UndoButton {  // in the place of that button for 6 s after a change
+    UndoButton { otok: view.otok; tips: view;  // in the place of that button for 6 s after a change
       visible: tr.lv.undo !== ""
       task: tr.modelData; field: tr.lv.undo
       size: tr.button
       x: tr.width - Style.space(9) - tr.prRoom - width
       y: (tr.height - height) / 2
-    }
-  }
-  // The picture of a thing of the day: the icon of its app (a glyph while there is none) and a small picture in its corner (T3 on
-  // the face of Claude); the same box and the same corner for every picture of the day.
-  component DayPic: Item {
-    id: pic
-    property string source: ""
-    property string glyph: ""
-    property string corner: ""
-    property real radius: Theme.radius(Style.space(5))
-    property real cornerSize: Style.space(9)
-    property real glyphSize: Style.space(13)
-    objectName: "entryIcon"
-    readonly property bool pictured: source !== "" && img.status === Image.Ready
-    // Without a picture (or while it does not load) the box has the ground of a face (Face.qml) and the glyph in its middle.
-    Rectangle {
-      objectName: "entryIconGround"
-      anchors.fill: parent
-      visible: !pic.pictured
-      radius: pic.radius
-      color: Theme.fill(Theme.fg(0.10))
-      border.width: Theme.edgeWidth(0, false)
-      border.color: Theme.edge("transparent", false, false)
-    }
-    ClippingRectangle {
-      objectName: "entryIconClip"
-      anchors.fill: parent
-      visible: pic.pictured
-      radius: pic.radius
-      color: "transparent"
-      Image { id: img; anchors.fill: parent; source: pic.source; fillMode: Image.PreserveAspectCrop; mipmap: true }
-    }
-    Small {
-      objectName: "entryGlyph"
-      anchors.centerIn: parent
-      visible: !pic.pictured && pic.glyph !== ""
-      elide: Text.ElideNone
-      font.pixelSize: pic.glyphSize
-      color: view.soft
-      text: pic.glyph
-    }
-    Image {
-      objectName: "entryCorner"
-      visible: pic.corner !== ""
-      x: parent.width - width + Style.space(2); y: parent.height - height + Style.space(2)
-      width: pic.cornerSize; height: width
-      source: pic.corner
-      sourceSize: Qt.size(width * 2, height * 2)
-      mipmap: true
     }
   }
   // One step of a job under it (1.75.0): 21 high, the time in a field of 32, the words in one line; a click opens its chat.
@@ -2544,6 +1561,7 @@ Item {
   // or more and "+N" are lines without a card (16 high). What it says is read live by its id: the line is built again only when its
   // key changes.
   component DayCard: ListCard {
+    overview: view
     id: dc
     required property var item  // what the line says of it: kind, id, the agent, the words of a pause
     property bool wide: false  // the view of small ones: the whole width, in one line
@@ -2627,6 +1645,7 @@ Item {
     }
     CutMeasure { id: titleMeasure; of: titleText; width: dc.titleFull }  // without the room of the cross
     DayPic {
+      soft: view.soft
       visible: dc.counted
       x: dc.tall ? Style.space(12) : dc.imgX
       y: dc.tall ? Style.space(11) : (dc.headH - height) / 2
@@ -2831,247 +1850,7 @@ Item {
     width: parent ? parent.width : 0
     height: baseHeight + (open && counted ? steps.length * Style.space(21) + Style.space(6) : 0)
   }
-  // Rows of a part that scroll in their own place: as tall as its first `rows` rows, the rest under the wheel, the
-  // bottom fading while there is more. The card does not grow with the list.
-  component ScrollList: Flickable {
-    id: list
-    property var model: []
-    property Component row: null
-    property int rows: 5
-    property int keep: 0
-    property real fixed: 0  // a height of its own, whatever the rows are (the notes: the area is as high as the limits)
-    property real gap: 0  // between the rows
-    property bool fades: true  // the notes show a whole row at the bottom, the track says there is more
-    property bool fadeOnCut: false  // fades only while a row is cut at the bottom: whole cards at the edge need no fade (1.75.0)
-    property real minHeight: 0  // the list is at least this high, whatever its rows are
-    property real growTo: 0  // with fewer than 3 rows the list may grow to this height, or the open one would not show
-    readonly property real out: Style.space(6)  // the rows' hover reaches this far past both sides, so the clip leaves it
-    x: -out
-    width: parent ? parent.width + 2 * out : 0
-    // A row may have a baseHeight (it is closed): the list is as tall as its first rows closed, an open one scrolls. A row
-    // that is `counted: false` (a pause in the line of the day) is no row of the `rows`, but has its height when it lies
-    // between two that are; "+N" (`leads`) has its height also as the first, or it would push the last row out of the list.
-    // `keep` rows of the first one's height are the least it is, so it does not shrink under
-    // something typed beside it.
-    // The height of the first `count` rows (and the pauses between them), by the rules above.
-    function heightOf(count) {
-      var h = 0, n = 0, first = 0, any = false, kids = col.children
-      for (var i = 0; i < kids.length; i++) {
-        if (!kids[i].visible || kids[i].height <= 0) continue
-        var b = kids[i].baseHeight !== undefined ? kids[i].baseHeight : kids[i].height
-        if (kids[i].counted === false) { if ((n > 0 || kids[i].leads === true) && n < count) { h += b + (any ? gap : 0); any = true } continue }
-        if (n < count) { h += b + (any ? gap : 0); any = true }
-        if (n === 0) first = b
-        n++
-      }
-      h = Math.max(h, keep > 0 ? keep * first + (keep - 1) * gap : 0)
-      return growTo > 0 && n < 3 ? Math.max(h, Math.min(contentHeight, growTo)) : h
-    }
-    height: fixed > 0 ? fixed : Math.max(minHeight, heightOf(rows))
-    contentHeight: col.implicitHeight
-    // Clipped only while there is more under the wheel: with all rows in view the tips of their buttons are whole.
-    clip: most > 0
-    // The wheel is handled below: what this list cannot take goes on to the overview's own scroll.
-    interactive: false
-    readonly property real most: Math.max(0, contentHeight - height)
-    readonly property bool more: contentY < most - 1
-    signal wheeled()  // Damir scrolled it
-    function rowOf(ident) {
-      var kids = col.children
-      for (var i = 0; i < kids.length; i++) if (kids[i].visible && kids[i].ident === ident) return kids[i]
-      return null
-    }
-    // How much one more row takes: the first row and the gap before the next.
-    function firstHeight() {
-      var kids = col.children
-      for (var i = 0; i < kids.length; i++) if (kids[i].visible && kids[i].height > 0) return (kids[i].baseHeight !== undefined ? kids[i].baseHeight : kids[i].height) + gap
-      return 0
-    }
-    // A row that is cut by the bottom edge (not one that ends there or lies under it).
-    readonly property bool cutBottom: {
-      var edge = contentY + height, kids = col.children
-      for (var i = 0; i < kids.length; i++) if (kids[i].visible && kids[i].y < edge - 0.5 && kids[i].y + kids[i].height > edge + 0.5) return true
-      return false
-    }
-    function keepIn() { if (contentY > most) contentY = most; if (contentY < 0) contentY = 0 }
-    // A list that is scrolled keeps what is in view where it is when rows come or go above it (a model that says
-    // when it changes its rows: KeyedModel); at the top a new row comes in at the top.
-    property Item pinned: null
-    property real pinnedAt: 0
-    function pin() {
-      pinned = null
-      if (contentY <= 0) return
-      var kids = col.children
-      for (var i = 0; i < kids.length; i++) {
-        var k = kids[i]
-        if (!k.visible || k.height <= 0 || k.y + k.height <= contentY) continue
-        pinned = k; pinnedAt = k.y - contentY
-        return
-      }
-    }
-    function unpin() {
-      if (!pinned) return
-      col.forceLayout()
-      var at = pinned.y - pinnedAt
-      contentY = Math.max(0, Math.min(most, at))
-      pinned = null
-    }
-    Connections {
-      target: list.model && list.model.aboutToSync !== undefined ? list.model : null
-      function onAboutToSync() { list.pin() }
-      function onSynced() { list.unpin() }
-    }
-    onHeightChanged: keepIn()
-    onContentHeightChanged: keepIn()
-    // Over the rows, but it takes no clicks and no hover, so those still reach the rows. A WheelHandler here got
-    // no wheel in the real shell (only in tests), so a MouseArea it is (Damir, 15.12.2026.: "scrol ne radi").
-    MouseArea {
-      objectName: "listWheel"
-      parent: list
-      anchors.fill: parent
-      acceptedButtons: Qt.NoButton
-      onWheel: function(e) {
-        var dy = e.pixelDelta.y !== 0 ? e.pixelDelta.y : e.angleDelta.y / 2
-        var next = Math.max(0, Math.min(list.most, list.contentY - dy))
-        e.accepted = next !== list.contentY
-        if (e.accepted) { list.contentY = next; list.wheeled() }
-      }
-    }
-    Column { id: col; x: list.out; width: list.width - 2 * list.out; spacing: list.gap; Repeater { model: list.model; delegate: list.row } }
-    // A thin track on the right says how much more there is and where in it the list stands.
-    Rectangle {
-      objectName: "listTrack"
-      parent: list
-      visible: list.most > 0
-      x: list.width - width - Style.space(1)
-      width: Style.space(2); radius: Theme.radius(width / 2)
-      height: list.height
-      color: Theme.fg(0.08)
-      Rectangle {
-        objectName: "listThumb"
-        width: parent.width; radius: Theme.radius(width / 2)
-        height: Math.max(Style.space(12), parent.height * list.height / Math.max(1, list.contentHeight))
-        y: list.most > 0 ? (parent.height - height) * list.contentY / list.most : 0
-        color: Theme.fg(0.35)
-      }
-    }
-    layer.enabled: list.more && list.fades && (!list.fadeOnCut || list.cutBottom)  // the bottom fades while there is more
-    layer.effect: BottomFade { fade: Style.space(18) }
-  }
 
-  // Limit bar: short label on left, percent (or red locked capsule) on right, thin 5 px bar below.
-  // Renew / blocked / paused details show only in hover Tip. Color always follows actual remaining (limitLeft).
-  component LimitBar: Column {
-    id: limit
-    objectName: "limitBar"
-    required property var modelData
-    readonly property bool stale: modelData.stale === true
-    readonly property bool blocked: modelData.blocked === true
-    readonly property bool muted: stale || blocked
-    readonly property int rest: view.otok.limitLeft(modelData)
-    readonly property int shown: view.otok.limitShown(modelData)
-    readonly property bool locked: rest === 0 && !stale
-    readonly property color tone: muted ? view.soft : view.otok.limitTint(rest)
-    readonly property bool low: rest <= 20 && !muted
-    readonly property bool runs: !muted && view.otok.runsOut(modelData)  // it will not last until it is renewed (1.66.0)
-    readonly property string hoverTip: {
-      if (modelData.paused === true || stale) return "Pauzirano"
-      if (blocked) return modelData.blockedUntil ? ("Čeka tjedni limit · " + modelData.blockedUntil) : "Čeka tjedni limit"
-      if (runs) return String(modelData.forecast.tip || "")
-      var r = view.otok.renewsIn(modelData)
-      return r ? ("\u{F0150} Obnova za " + r) : ""
-    }
-    width: parent.width
-    spacing: Style.space(4)
-    Beat { id: beat; objectName: "limitBeat"; beating: limit.rest <= 5 && limit.rest > 0 && !limit.muted && limit.visible }
-    Item {
-      id: head
-      width: parent.width
-      height: Math.max(named.implicitHeight, lockedPill.visible ? lockedPill.height : Style.space(16))
-      z: aim.hovered ? 20 : 0
-      Small {
-        id: named
-        objectName: "limitName"
-        anchors.verticalCenter: parent.verticalCenter
-        font.bold: true
-        elide: Text.ElideRight
-        width: Math.max(0, parent.width - (lockedPill.visible ? lockedPill.width : pctText.implicitWidth) - (runsText.visible ? runsText.implicitWidth + Style.space(8) : 0) - Style.space(6))
-        color: limit.muted ? view.soft : Commons.Color.popups.text
-        text: view.limitLabel(limit.modelData)
-      }
-      Rectangle {
-        id: lockedPill
-        objectName: "limitLockedPill"
-        visible: limit.locked
-        anchors { right: parent.right; verticalCenter: parent.verticalCenter }
-        height: Style.space(18)
-        width: lockedRow.implicitWidth + Style.space(10)
-        radius: Theme.radius(height / 2)
-        color: Theme.fill(Util.alpha(Theme.urgent, 0.18))
-        border.width: 1
-        border.color: Theme.edge(Util.alpha(Theme.urgent, 0.45), false, false, Theme.urgent)
-        Row {
-          id: lockedRow
-          anchors.centerIn: parent
-          spacing: Style.space(4)
-          Small { anchors.verticalCenter: parent.verticalCenter; elide: Text.ElideNone; text: "\u{F033E}"; color: view.otok.ink(Theme.urgent) }
-          Small { objectName: "limitLockedPct"; anchors.verticalCenter: parent.verticalCenter; font.bold: true; elide: Text.ElideNone; text: view.otok.percent(limit.shown); color: view.otok.ink(Theme.urgent) }
-        }
-      }
-      // When it runs out, before the percent: the triangle says it, the time or the day when (F, 1.66.0).
-      Small {
-        id: runsText
-        objectName: "limitForecast"
-        visible: limit.runs && !limit.locked
-        anchors { right: pctText.left; rightMargin: Style.space(8); verticalCenter: parent.verticalCenter }
-        font.bold: true
-        elide: Text.ElideNone
-        text: limit.runs ? "\u25B2 " + modelData.forecast.text : ""
-        color: view.otok.ink(Theme.urgent)
-      }
-      Small {
-        id: pctText
-        objectName: "limitPct"
-        visible: !limit.locked
-        anchors { right: parent.right; verticalCenter: parent.verticalCenter }
-        opacity: 1 - 0.4 * beat.value
-        font.bold: true
-        elide: Text.ElideNone
-        text: view.otok.percent(limit.shown)
-        color: limit.muted ? view.soft : limit.low ? view.otok.ink(limit.tone) : view.otok.dim(0.95)
-      }
-      HoverHandler { id: aim }
-      Tip {
-        objectName: "limitTip"
-        open: aim.hovered && text !== ""
-        anchors { bottom: parent.top; bottomMargin: Style.space(4); horizontalCenter: parent.horizontalCenter }
-        text: limit.hoverTip
-      }
-    }
-    Rectangle {
-      width: parent.width
-      height: Style.space(5)
-      radius: Theme.radius(height / 2)
-      color: Theme.fg(0.12)
-      Rectangle {
-        objectName: "limitFill"
-        height: parent.height
-        radius: parent.radius
-        width: limit.shown > 0 ? Math.max(height, parent.width * limit.shown / 100) : 0
-        color: limit.muted ? Theme.fg(0.28) : limit.tone
-        Behavior on width { enabled: !Style.reduceMotion; NumberAnimation { duration: 260; easing.type: Easing.OutCubic } }
-      }
-      Blocks { objectName: "meterBlocks" }
-      // A soft glow under the bar while it beats.
-      Rectangle {
-        visible: beat.value > 0
-        x: -Style.space(2); y: -Style.space(2)
-        width: Math.max(parent.height, parent.width * limit.shown / 100) + Style.space(4); height: parent.height + Style.space(4); radius: Theme.radius(height / 2)
-        color: "transparent"
-        border { width: Style.space(2); color: Util.alpha(limit.tone, 0.45 * beat.value) }
-      }
-    }
-  }
 
   // While the top slides down the row is cut where the columns under it are, so its cards are not drawn over them.
   Item {
@@ -3165,6 +1944,7 @@ Item {
           extra: listHead.extra
         }
         Head {
+          soft: view.soft
           id: prsHead
           width: Style.space(28)
           sign: "\u{F04C2}"; tint: view.linearOn ? view.soft : view.signInk.prs; text: "Otvoreni PR-ovi"
@@ -3293,6 +2073,7 @@ Item {
       Component {
         id: prRow
         PrCard {
+          overview: view
           width: parent ? parent.width : 0
           height: view.prCardH
         }
@@ -3300,6 +2081,7 @@ Item {
       Component {
         id: prLine
         PrRow {
+          overview: view
           width: parent ? parent.width : 0
           height: view.lineH
         }
@@ -3330,6 +2112,7 @@ Item {
         NumberAnimation { id: prsFade; target: prsArea; property: "opacity"; from: 0; to: 1; duration: Style.duration(120) }
         // A list with nothing in it while the other one has something: a quiet sign, not a hole. What it means is said by the bubble.
         EmptyMark {
+          soft: view.soft
           objectName: "linearEmpty"
           shown: view.linearEmpty
           name: tipText
@@ -3338,6 +2121,7 @@ Item {
           logo: true
         }
         EmptyMark {
+          soft: view.soft
           objectName: "prsEmpty"
           shown: view.prsEmpty
           name: view.searching ? "Nema pogodaka u PR-ovima" : "Nema otvorenih PR-ova"
@@ -3355,6 +2139,7 @@ Item {
             width: view.prListN > 0 ? Style.space(202) : prsArea.width
             height: prsArea.height
             PrCard {
+              overview: view
               big: true
               anchors.fill: parent
               modelData: slot.found || slot.kept
@@ -3475,6 +2260,7 @@ Item {
         Repeater {
           model: underPrs
           PrCard {
+            overview: view
             required property string rid
             required property int index
             tall: true
@@ -3512,6 +2298,7 @@ Item {
         readonly property real fieldX: Style.space(B.SIZE + B.GAP) + view.jotExtra * reveal
         JotMenu { x: jotSign.x; reveal: view.jotGone ? (view.jotPick && !prsPart.visible ? 1 : 0) : jotHead.reveal }
         Head {
+          soft: view.soft
           id: jotSign
           width: Style.space(28)
           sign: view.jotNow.glyph; signSize: Style.space(15); tint: view.signInk.jot; hue: view.signInk.jot; text: view.jotView === "notes" ? "Zapiši" : view.jotNow.words
@@ -3621,6 +2408,7 @@ Item {
         Repeater {
           model: view.jotShots
           ShotCard {
+            otok: view.otok
             id: shotIn
             property real enterRow: -1
             opacity: view.come(enterRow)
@@ -3648,7 +2436,7 @@ Item {
           spacing: Style.space(3)  // five of 30 and four gaps make the 162 of the area
           Repeater {
             model: view.jotClips
-            ClipRow { required property var modelData; entry: modelData }
+            ClipRow { otok: view.otok; soft: view.soft; ago: view.ago; required property var modelData; entry: modelData }
           }
         }
         Hint {
@@ -3737,6 +2525,7 @@ Item {
 
   // Both sides are as wide: 470 each (1.70.0), whatever a question says (1.107.0).
   readonly property real leftWidth: Style.space(470)
+  readonly property alias bodyBold: boldBodyFont
   FontMetrics { id: boldBodyFont; font.family: Style.font.family; font.pixelSize: Style.font.body; font.bold: true }  // the line of a bold title
 
   readonly property real factsWidth: leftWidth
@@ -3940,13 +2729,13 @@ Item {
           id: orbsSide
           width: Style.space(108)
           z: orbsFleet.hot ? 1 : 0
-          Head { shape: "orb"; iconName: "orbsIcon"; jobs: view.otok.ampOrbs; text: "Orbovi"; end: view.otok.ampOrbs.length + "/" + view.otok.orbsMost }
+          Head { soft: view.soft; shape: "orb"; iconName: "orbsIcon"; jobs: view.otok.ampOrbs; text: "Orbovi"; end: view.otok.ampOrbs.length + "/" + view.otok.orbsMost }
           Fleet { id: orbsFleet; bound: facts; otok: view.otok; jobs: view.otok.ampOrbs; slots: view.otok.orbsMost; shape: "orb"; meter: true; live: view.live; freeTip: "Slobodan orb" }
         }
         Column {
           width: parent.width - orbsSide.width - parent.spacing
           z: runnerFleet.hot ? 1 : 0
-          Head { shape: "cube"; iconName: "runnerIcon"; jobs: view.otok.ampRunner; text: "Runner"; end: view.otok.ampRunner.length }
+          Head { soft: view.soft; shape: "cube"; iconName: "runnerIcon"; jobs: view.otok.ampRunner; text: "Runner"; end: view.otok.ampRunner.length }
           Fleet { id: runnerFleet; bound: facts; otok: view.otok; jobs: view.otok.ampRunner; slots: 1; shape: "cube"; size: Style.space(30); live: view.live }
         }
       }
@@ -3969,6 +2758,7 @@ Item {
         height: Style.space(26)
         z: clearNotes.hovered ? 20 : 0
         Head {
+          soft: view.soft
           sign: "\u{F02DA}"; tint: Commons.Color.popups.text; text: "Danas"
           button: true; buttonName: "todayHeadButton"
           onClicked: view.changeTodayView()
@@ -4041,6 +2831,7 @@ Item {
           extra: Style.space(93)
         }
         Head {
+          soft: view.soft
           id: gauge
           width: Style.space(28)
           sign: "\u{F04C5}"; tint: view.signInk.limits; hue: view.signInk.limits; text: "Limiti"
@@ -4247,7 +3038,7 @@ Item {
           Repeater {
             objectName: "otherLimitsRepeater"
             model: otherLimitsCol.visible ? view.restLimits : []
-            LimitBar {}
+            LimitBar { otok: view.otok; soft: view.soft }
           }
         }
       }
