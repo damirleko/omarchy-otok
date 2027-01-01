@@ -9,9 +9,11 @@ Item {
   property color tint: "white"
   property bool live: true
   property real k: 1  // how much larger than in its box of 18 x 14 (the pill of 1.114.0 is 30 instead of 20)
+  property real line: Style.spaceReal(1.8)  // of the ring of the tests
   readonly property int mark: 2 * Math.floor(Style.space(14) * k / 2)  // the ring of the tests and the check
   readonly property int dot: Style.space(4) + Math.round(Style.space(2) * (k - 1))
-  width: kind === "" ? 0 : Math.max(Style.space(18), kind === "ask" ? 3 * dot + 2 * Style.space(3) : kind === "test" || kind === "done" ? mark : 0)
+  // One width whatever it says, so that the clock does not step aside: wide enough for the three dots, the widest of them.
+  width: kind === "" ? 0 : 2 * Math.ceil(Math.max(Style.space(18), 3 * dot + 2 * Style.space(3)) / 2)
   height: Math.round(Style.space(14) * k)
 
   Row {
@@ -40,7 +42,7 @@ Item {
     }
   }
   // Tests run: a ring that turns a quarter every 4 s, in the green of the tests.
-  Checks { objectName: "rhythmTest"; visible: root.kind === "test"; anchors.centerIn: parent; tint: root.tint; live: root.live; width: root.mark; line: Style.spaceReal(1.8) * root.k }
+  Checks { objectName: "rhythmTest"; visible: root.kind === "test"; anchors.centerIn: parent; tint: root.tint; live: root.live; width: root.mark; line: root.line }
   Dots { visible: root.kind === "ask"; anchors.centerIn: parent; ink: root.tint; live: root.live; size: root.dot; spacing: Style.space(3) }
   Rectangle {
     visible: root.kind === "error"

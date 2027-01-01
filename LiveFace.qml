@@ -47,7 +47,7 @@ Item {
     Plain { objectName: "quietMissed"; visible: root.hush && root.missed > 0; anchors.verticalCenter: parent.verticalCenter; elide: Text.ElideNone; font.pixelSize: root.fit.word; color: root.soft; text: root.missed }
     Rectangle { visible: root.films; anchors.verticalCenter: parent.verticalCenter; width: root.fit.icon(8); height: width; radius: Theme.dot(width); color: Theme.urgent }
     Plain { visible: root.films; anchors.verticalCenter: parent.verticalCenter; width: Math.ceil(wide.advanceWidth); elide: Text.ElideNone; font.pixelSize: Style.font.bodySmall; text: root.films ? root.live.recTime : "" }
-    Gauge { visible: !!root.next; anchors.verticalCenter: parent.verticalCenter; width: root.fit.icon(12); line: Style.spaceReal(1.8) * root.fit.k; tint: Theme.accent; pct: root.next ? root.live.part(root.next) : 0 }
+    Gauge { visible: !!root.next; anchors.verticalCenter: parent.verticalCenter; width: root.fit.icon(12); line: root.fit.stroke; tint: Theme.accent; pct: root.next ? root.live.part(root.next) : 0 }
     Plain { visible: !root.films && !!root.next; anchors.verticalCenter: parent.verticalCenter; width: Math.ceil(wide.advanceWidth); elide: Text.ElideNone; font.pixelSize: Style.font.bodySmall; text: root.next ? root.live.until(root.next) : "" }
   }
   Rectangle { visible: root.divider; anchors { right: parent.right; verticalCenter: parent.verticalCenter } width: 1; height: parent.height - root.trim; color: root.edge }

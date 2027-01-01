@@ -4,10 +4,10 @@ import qs.Commons
 import qs.Commons as Commons
 import "theme"
 
-// A face in the small island, in a ring that says how its job is doing: working, working long,
-// asking, or stopped by an error (d.tone, from Service.qml).
+// A face in the small island. How its job is doing (working, working long, asking, or stopped by an error: d.tone, from Service.qml)
+// is a ring in the drops and the island, and in the pill a dot, or only the rhythm beside it (1.114.0, `fit`).
 // Claude and Amp (d.sign) are not pictures: a picture of the app's icon is cut down from 256 px to about 17, and it is blurred.
-// Their sign is drawn, on whole points, in a ring of one point: a star of lines for Claude, the word "amp" for Amp (otok 1.62.0).
+// Their sign is drawn, on whole points: a star of lines for Claude, the word "amp" for Amp (otok 1.62.0).
 Rectangle {
   id: face
   property var d: null  // a line of Service.qml: avatar, worker, tone, sign
@@ -48,6 +48,7 @@ Rectangle {
         antialiasing: true
         x: (parent.width - width) / 2; y: (parent.height - height) / 2
         width: slanted ? Style.spaceReal(2 + (face.fit.sign - Style.space(14)) / 8) : Style.space(2)
+        // A slanted arm of the same length looks longer than a straight one, so it is a little shorter.
         height: parent.height - (slanted ? 0.4 : 0); radius: width / 2
         color: face.claudeInk
         rotation: index * 45
@@ -87,8 +88,10 @@ Rectangle {
       mipmap: true
     }
     Rectangle {
+      objectName: "workerMark"
       visible: !!face.d && face.d.worker === true && !!face.d.avatar
-      anchors { right: parent.right; bottom: parent.bottom; margins: Style.space(1) }
+      // In the pill the lower right is the dot of the state, so the worker's mark is at the lower left.
+      anchors { right: face.fit ? undefined : parent.right; left: face.fit ? parent.left : undefined; bottom: parent.bottom; margins: Style.space(1) }
       width: face.fit ? Math.round(face.fit.sign * 8 / 22) : Style.space(6); height: width; radius: width / 2
       color: "#D97757"
       border { width: 1; color: face.cut }
@@ -101,8 +104,8 @@ Rectangle {
     visible: !!face.fit && face.dotted && face.ringed
     x: face.width - width + Style.space(4); y: face.height - height + Style.space(2)
     width: Style.space(8); height: width; radius: width / 2
-    color: face.ring
+    color: Theme.ink(face.ring)  // darker on a light capsule, where the yellow was hardly seen
     border { width: 1; color: face.cut }
-    Behavior on color { id: dotFill; ColorAnimation { duration: face.turn(dotFill.targetValue) } }
+    Behavior on color { ColorAnimation { duration: face.turn(face.ring) } }
   }
 }

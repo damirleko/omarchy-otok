@@ -49,6 +49,7 @@ Item {
     Rhythm {
       objectName: "pillRhythm"
       k: root.fit.k
+      line: root.fit.stroke
       visible: root.shown && !root.linear
       anchors.verticalCenter: parent.verticalCenter
       kind: root.face ? root.face.rhythm : ""
@@ -71,10 +72,10 @@ Item {
       most: root.fit.icon(17)
     }
     Sign { visible: root.shown && root.face.checks === "prfail"; text: "\u{F05D6}"; color: Theme.urgent; font.pixelSize: root.fit.icon(12) }
-    Checks { visible: root.shown && root.face.checks === "prwait"; live: root.live; width: root.fit.icon(12); line: Style.spaceReal(1.8) * root.fit.k; anchors.verticalCenter: parent.verticalCenter }
+    Checks { visible: root.shown && root.face.checks === "prwait"; live: root.live; width: root.fit.icon(12); line: root.fit.stroke; anchors.verticalCenter: parent.verticalCenter }
     // Who else works or asks: a circle of its own.
     MiniFace { objectName: "pillSecond"; fit: root.fit; cut: root.cut; compact: true; visible: root.shown && !!root.face.second; d: root.face ? root.face.second : null; anchors.verticalCenter: parent.verticalCenter }
-    Glyph { visible: root.shown && text !== ""; font.pixelSize: root.fit.word; text: root.face && root.face.more > 0 ? "+" + root.face.more : "" }
+    Glyph { visible: root.shown && text !== ""; renderType: Text.NativeRendering; font.pixelSize: root.fit.word; text: root.face && root.face.more > 0 ? "+" + root.face.more : "" }
     // The trail: the picture, and its number over its upper right corner (sketch 1.79.0/trag.png, as small as the capsule).
     Item {
       id: trailPic

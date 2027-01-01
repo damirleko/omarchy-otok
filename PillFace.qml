@@ -20,8 +20,9 @@ Item {
   property string art: ""
   property PillSize fit: PillSize {}
   readonly property bool shown: !!face && !face.idle
-  // The rhythm speaks of the first agent in its color; during a run of tests it is green, and the agent's own color is a dot.
-  readonly property bool toneLost: shown && !!face.line.tone && !Qt.colorEqual(face.line.tone, face.rhythmTone)
+  // The rhythm speaks of the first agent in its color. During a long run of tests it is green, and the yellow of "working long"
+  // is a dot; the blue of a short one would say nothing new.
+  readonly property bool toneLost: shown && !!face.line.tone && Qt.colorEqual(face.line.tone, Theme.warning) && !Qt.colorEqual(face.line.tone, face.rhythmTone)
   readonly property bool withCover: music && !shown
   readonly property real rest: withCover ? fit.sign + Style.space(14) : 0  // what is left of it when nothing is told
   implicitWidth: shown ? now.x + now.needs + Style.space(8) : rest
@@ -58,13 +59,15 @@ Item {
       Glyph { visible: !!one.d && one.d.pin === true; text: "\u{F0403}"; color: Theme.accent; font.pixelSize: root.fit.icon(11) }
       MiniFace { objectName: "pillMini"; fit: root.fit; dotted: root.toneLost && !!one.d && one.d.id === root.face.line.id; visible: one.icon === "face"; d: one.d; cut: root.cut; anchors.verticalCenter: parent.verticalCenter; transform: Translate { x: root.jolt } }
       Glyph { visible: one.icon === "pr"; text: "\u{F04C2}"; font.pixelSize: root.fit.icon(14) }
-      Checks { visible: one.icon === "checks"; live: root.live; width: root.fit.icon(14); line: Style.spaceReal(1.8) * root.fit.k; anchors.verticalCenter: parent.verticalCenter }
-      Glyph { visible: one.icon === "failed"; text: "\u{F05D6}"; color: Theme.urgent; font.pixelSize: root.fit.icon(14) }
+      Checks { visible: one.icon === "checks"; live: root.live; width: root.fit.icon(14); line: root.fit.stroke; anchors.verticalCenter: parent.verticalCenter }
+      // The font sets this circle high: at its largest size it needs 1 px down to stand in the middle.
+      Glyph { visible: one.icon === "failed"; text: "\u{F05D6}"; color: Theme.urgent; font.pixelSize: root.fit.icon(14); anchors.verticalCenterOffset: root.fit.sign > Style.space(18) ? 1 : 0 }
       LinearSign { objectName: "pillLinear"; visible: one.icon === "linear"; kind: "logo"; tone: LI.ink.card; size: root.fit.icon(15); anchors.verticalCenter: parent.verticalCenter }
     }
     Small {
       id: name
       objectName: "pillName"
+      renderType: Text.NativeRendering  // as "amp": no coloured edges at scale 1
       x: lead.width + Style.space(5)
       width: Math.min(implicitWidth, Style.space(120))
       font.bold: true

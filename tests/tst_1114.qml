@@ -2,6 +2,7 @@ import QtQuick
 import QtTest
 import Quickshell
 import qs.Commons
+import qs.Commons as Commons
 import ".."
 import "../theme"
 
@@ -150,6 +151,9 @@ Item {
       tryVerify(function() { return dot().visible }, 2000, "točka uz duge testove")
       tryVerify(function() { return Qt.colorEqual(dot().color, Theme.warning) }, 2000, "žuta: " + dot().color)
       verify(Qt.colorEqual(part("pillRhythm").tint, Theme.green))
+      // A short run keeps the blue of the work: it says nothing new.
+      s.active = [running(1000)]
+      none("test")
       s.active = []
       s.rawWait = [root.need("q")]; s.applyWait()
       none("ask")
@@ -158,6 +162,48 @@ Item {
       s.rawWait = []; s.applyWait()
       s.nudge([root.job("z", "claude")])
       none("done")
+    }
+
+    // One width for every rhythm, so that the clock does not step aside when work turns into a question or tests.
+    function test_the_rhythm_is_as_wide_whatever_it_says_data() { return [{ tag: "34", bar: 34, wide: 22 }, { tag: "28", bar: 28, wide: 18 }, { tag: "26", bar: 26, wide: 18 }] }
+    function test_the_rhythm_is_as_wide_whatever_it_says(d) {
+      var r = Qt.createQmlObject('import QtQuick; import "../"; Rhythm { live: false; property PillSize p: PillSize { bar: ' + d.bar + ' } k: p.k }', root, "r.qml")
+      ;["work", "ask", "test", "error", "done"].forEach(function(kind) { r.kind = kind; compare(r.width, d.wide, kind) })
+      r.destroy()
+    }
+
+    // The dot on the light capsule is dark enough to be seen (3 : 1), on the dark one it keeps its color.
+    function test_the_dot_is_seen_on_both_themes() {
+      var was = Commons.Color.background
+      function contrast(a, b) { var x = Theme.luminance(a) + 0.05, y = Theme.luminance(b) + 0.05; return Math.max(x, y) / Math.min(x, y) }
+      var make = 'import QtQuick; import "../"; MiniFace { property PillSize p: PillSize { bar: 34 } fit: p; compact: true; cut: "%1"; d: ({ sign: "claude", tone: "%2" }) }'
+      var tones = ["#e5a50a", "#3584e4", "#ff5a1f", "#e01b24"]
+      Commons.Color.background = "#fffcf0"
+      tones.forEach(function(tone) {
+        var f = Qt.createQmlObject(make.arg("#fffcf0").arg(tone), root, "l.qml")
+        var c = root.all(f, "stateDot")[0].color
+        verify(contrast(c, Qt.color("#fffcf0")) >= 3, tone + " na svijetloj: " + contrast(c, Qt.color("#fffcf0")).toFixed(2))
+        f.destroy()
+      })
+      Commons.Color.background = "#08090a"
+      tones.forEach(function(tone) {
+        var f = Qt.createQmlObject(make.arg("#000000").arg(tone), root, "d.qml")
+        verify(Qt.colorEqual(root.all(f, "stateDot")[0].color, tone), "tamna ista: " + tone)
+        f.destroy()
+      })
+      Commons.Color.background = was
+    }
+
+    // A worker's own mark moves to the lower left in the pill: the dot of the state has the lower right.
+    function test_the_dot_does_not_cover_the_mark_of_a_worker() {
+      var make = 'import QtQuick; import "../"; MiniFace { %1 compact: true; cut: "#000000"; d: ({ avatar: "Doktor", worker: true, tone: "#ff5a1f" }) }'
+      var inPill = Qt.createQmlObject(make.arg("property PillSize p: PillSize { bar: 34 } fit: p;"), root, "p.qml"), outside = Qt.createQmlObject(make.arg(""), root, "o.qml")
+      var a = root.all(inPill, "workerMark")[0], b = root.all(outside, "workerMark")[0], dot = root.all(inPill, "stateDot")[0]
+      var at = a.mapToItem(inPill, 0, 0)
+      compare(at.x, 1, "dolje lijevo")
+      verify(at.x + a.width <= dot.mapToItem(inPill, 0, 0).x, "točka ga ne prekriva")
+      compare(b.x + b.width, b.parent.width - 1, "izvan pilule dolje desno")
+      inPill.destroy(); outside.destroy()
     }
 
     // The cover and the dashes of the music grow with the pill and stay inside it.
