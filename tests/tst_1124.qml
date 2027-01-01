@@ -167,6 +167,7 @@ Item {
     function ids(o) { return lines(o).map(function(l) { return l.itemId }) }
     function hover(item) { mouseMove(item, 40, 10); mouseMove(item, 42, 10) }
 
+    function init() { failOnWarning(/MiniFace\.qml.*TypeError/) }
     function test_01_one_job_is_a_line_on_a_wide_card() {
       var o = open([job(1, { text: "otok popup", steps: { n: 2, of: 5, text: "Skratiti popup agenta" }, doing: "write" })])
       compare(findByName(o.island, "islandPill").width, 540)
@@ -234,10 +235,11 @@ Item {
       var gone = ids(o)[2]
       o.svc.active = o.svc.active.filter(function(j) { return j.key !== gone })
       tryVerify(function() { return lines(o).length === 2 }, 1500)
-      wait(100)
-      var tip = findByName(o.island, "runTip")
+      wait(600)
+      var tip = findByName(o.island, "runTip"), box = findByName(o.island, "runLines")
       verify(!tip || findByName(o.island, "runTipTitle").text !== "posao " + gone.split(":")[1], "nema oblačića nestalog posla")
-      verify(lines(o).every(function(l) { return l.opacity === 1 }) || !!tip)
+      verify(box.picked !== gone)
+      verify(lines(o).every(function(l) { return l.opacity === 1 === (box.picked === "" || l.itemId === box.picked) }), "istaknuta je samo linija pod mišem")
       done(o)
     }
     function test_07_a_click_opens_the_right_job_after_a_change_of_order() {
@@ -385,9 +387,9 @@ Item {
       var o = open(jobs)
       var l = lines(o)[which], at = l.mapToItem(root, 60, which ? 4 : 40)
       mouseMove(root, at.x, at.y); wait(100)
-      o.svc.movedAt = 0
+      var moved = o.island.linesMovedAt
       change(o.svc); wait(120)
-      verify(o.svc.movedAt > 0, "pomak je zabilježen")
+      verify(o.island.linesMovedAt > moved, "pomak je zabilježen")
       o.svc.opened = []
       mouseClick(root, at.x, at.y)
       compare(o.svc.opened, [])
@@ -422,39 +424,94 @@ Item {
       compare(places(), was)
       done(o)
     }
-    function reach(jobs, which) {
-      var o = open(jobs)
-      var l = lines(o)[which], id = l.itemId, box = findByName(o.island, "runLines")
-      var from = l.mapToItem(root, 200, 11)
-      mouseMove(root, from.x, from.y); mouseMove(root, from.x + 2, from.y)
-      tryVerify(function() { return !!findByName(o.island, "runTip") }, 1000)
-      wait(500)
-      var tip = findByName(o.island, "runTip")
-      verify(tip.mapToItem(box, 0, 0).y >= l.mapToItem(box, 0, 0).y + l.height, "oblačić ne pokriva svoju liniju")
-      var to = tip.mapToItem(root, 0, tip.height - 6).y
-      for (var y = from.y; y <= to; y += 4) {
-        mouseMove(root, from.x + 2, y)
-        verify(!!findByName(o.island, "runTip"), "bez treperenja na " + y)
-        compare(box.picked, id, "bez prelaska na drugu liniju na " + y)
-      }
-      wait(300)
-      compare(box.picked, id)
-      var tb = tip.mapToItem(box, 0, 0)
-      verify(tb.x >= 0 && tb.x + tip.width <= box.width && tb.y + tip.height <= box.height + 1, "oblačić je u kartici")
-      mouseClick(root, from.x + 2, to - 4)
-      compare(o.svc.opened, [id], "klik u oblačiću")
-      o.svc.opened = []
-      mouseClick(findByName(o.island, "runTipOpen"))
-      compare(o.svc.opened, [id], "strelica")
+    // The mouse travels, it does not jump: every few pixels the line under it is told.
+    function path(from, to) {
+      for (var i = 1, n = Math.ceil(Math.abs(to.y - from.y) / 4); i <= n; i++) mouseMove(root, to.x, from.y + (to.y - from.y) * i / n)
+    }
+    function away(o) {
       mouseMove(root, root.width - 5, root.height - 5)
-      tryVerify(function() { return !findByName(o.island, "runTip") }, 1000)
+      tryVerify(function() { return findByName(o.island, "runLines").picked === "" && !findByName(o.island, "runTip") }, 1000)
+    }
+    function test_24_from_above_the_click_opens_the_line_under_the_mouse_and_no_bubble_takes_it() {
+      ;[2, 3, 4].forEach(function(n) {
+        var jobs = []
+        for (var i = 1; i <= n; i++) jobs.push(job(i, { said: i % 2 ? "Gotovo, sve prolazi." : "" }))
+        var o = open(jobs), box = findByName(o.island, "runLines")
+        for (var target = 0; target < n; target++) {
+          ;[0, 500].forEach(function(rest) {
+            var ls = lines(o), id = ls[target].itemId, say = "linija " + target + " od " + n + ", " + rest
+            var top = ls[0].mapToItem(root, 200, -30), p = ls[target].mapToItem(root, 200, 30)
+            mouseMove(root, top.x, top.y)
+            path(top, p)
+            if (rest) wait(rest)
+            compare(box.picked, id, say)
+            o.svc.opened = []
+            mouseClick(root, p.x, p.y)
+            compare(o.svc.opened, [id], say)
+            away(o)
+          })
+        }
+        done(o)
+      })
+    }
+    function test_25_the_bubble_waits_for_the_mouse_to_rest_and_then_follows_at_once() {
+      var o = open([job(1), job(2), job(3)]), box = findByName(o.island, "runLines")
+      var ls = lines(o), p = ls[0].mapToItem(root, 200, 30)
+      for (var i = 0; i < 6; i++) { mouseMove(root, p.x + i * 3, p.y); wait(100) }
+      compare(box.picked, ls[0].itemId, "isticanje ide odmah")
+      compare(findByName(o.island, "runTip"), null, "miš se još miče")
+      wait(400)
+      var tip = findByName(o.island, "runTip")
+      verify(!!tip)
+      verify(tip.mapToItem(box, 0, 0).y >= ls[0].mapToItem(box, 0, 0).y + ls[0].height, "ne pokriva svoju liniju")
+      var q = ls[1].mapToItem(root, 200, 30)
+      mouseMove(root, q.x, q.y)
+      compare(box.picked, ls[1].itemId)
+      compare(findByName(o.island, "runTipTitle").text, "posao 2", "otvoreni se zamijeni odmah")
       done(o)
     }
-    function test_24_the_mouse_reaches_the_bubble_of_the_only_job() {
-      reach([job(1, { steps: { n: 2, of: 5, text: "Skratiti" }, doing: "write", said: "Zadnja poruka" })], 0)
+    function test_27_the_arrow_in_the_name_row_opens_its_line() {
+      var o = open([job(1), job(2)])
+      var line = lines(o)[1], open_ = findByName(line, "runOpen")
+      compare(open_.opacity, 0)
+      hover(line)
+      tryVerify(function() { return open_.opacity === 1 }, 1000)
+      compare(findByName(o.island, "runTipOpen"), null, "u oblačiću nema strelice")
+      var a = open_.mapToItem(root, open_.width / 2, open_.height / 2)
+      mouseMove(root, a.x, a.y)
+      compare(open_.opacity, 1)
+      mouseClick(root, a.x, a.y)
+      compare(o.svc.opened, [line.itemId])
+      done(o)
     }
-    function test_25_the_mouse_reaches_the_bubble_of_each_of_three() {
-      ;[0, 1, 2].forEach(function(i) { reach([job(1), job(2), job(3)], i) })
+    function test_28_the_station_and_the_arrow_of_a_pull_request_open_it() {
+      var o = open([job(1, { branch: "damir/x7", repo: "damir/otok" })], [pr(7)], function(s) { s.openPrs = [{ url: pr(7).url, done: 3, total: 5 }] })
+      var box = findByName(o.island, "runLines")
+      ;["runPr", "runPrOpen"].forEach(function(name) {
+        var it = findByName(o.island, name), c = it.mapToItem(root, it.width / 2, it.height / 2)
+        mouseMove(root, c.x, c.y); mouseMove(root, c.x + 1, c.y)
+        wait(500)
+        compare(box.picked, "pr:u7", name)
+        compare(findByName(o.island, "runTipTitle").text, "PR #7", name)
+        o.svc.opened = []
+        mouseClick(root, c.x, c.y)
+        compare(o.svc.opened, ["pr:u7"], name)
+        away(o)
+      })
+      done(o)
+    }
+    function test_29_a_job_under_a_permission_leaves_its_buttons_working() {
+      var svc = loadRealService(); svc.rawWait = [perm()]; svc.applyWait(); svc.active = [job(1)]
+      var o = openAsk(svc)
+      wait(700)
+      var allow = findByName(o.island, "permAllow"), at = centre(allow)
+      svc.movedAt = 0
+      svc.active = [job(1, { steps: { n: 1, of: 3, text: "t" } }), job(2)]; wait(500)
+      compare(centre(findByName(o.island, "permAllow")), at)
+      compare(svc.movedAt, 0, "ništa od dozvole nije pomaknuto")
+      mouseClick(root, at.x, at.y)
+      verify(Object.keys(svc.picks).length > 0, "Dozvoli radi")
+      done(o)
     }
     function test_26_the_last_words_of_the_job_are_in_the_bubble() {
       var words = "Gotovo je, a testovi prolaze. ".repeat(12)

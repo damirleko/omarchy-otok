@@ -51,31 +51,21 @@ Item {
   function find(key) {
     return model.items.find(function(i) { return i.id === key || !!i.pr && i.pr.key === key }) || null
   }
-  // The bubble lies over other lines: while the mouse is on it nothing else is picked. Leaving a line counts a moment later,
-  // so the way from the line into its bubble does not lose it.
+  // The line under the mouse is picked at once; its bubble opens when the mouse rests there, and once open follows it to the
+  // next line. Leaving a line counts a moment later, so the gap between two lines does not close the bubble.
   property var pickedLine: null  // the item that set `picked`; one that leaves later takes nothing from the next
   property real pointer: 0  // where along its line the mouse is: the bubble stands there
-  readonly property bool onTip: tip.visible && tipHover.hovered
+  property point last: Qt.point(0, 0)  // where the mouse was: Qt tells of it again while the drawing moves under a still one
+  property bool told: false  // the mouse has rested: the bubble is open
+  onPickedChanged: if (picked === "") { rest.stop(); told = false } else stirred()
+  function stirred() { if (!told && picked !== "") rest.restart() }
+  Timer { id: rest; interval: 300; onTriggered: box.told = true }
   function holds(line, key) {
-    if (onTip) return
     if (key !== "") { letGo.stop(); pickedLine = line; picked = key }
     else if (pickedLine === line) letGo.restart()
   }
   function drop(line) { if (pickedLine === line) { pickedLine = null; picked = "" } }
-  onOnTipChanged: if (onTip) letGo.stop(); else letGo.restart()
-  Timer {
-    id: letGo
-    interval: 150
-    onTriggered: {
-      if (box.onTip) return
-      for (var i = 0; i < list.count; i++) {
-        var l = list.itemAt(i)
-        if (l && l.over !== "") { box.holds(l, l.over); return }
-      }
-      box.pickedLine = null
-      box.picked = ""
-    }
-  }
+  Timer { id: letGo; interval: 150; onTriggered: { box.pickedLine = null; box.picked = "" } }
 
   // Under everything, the song: a wave behind its cover and words. A line, not a fill: it stays clear of the round corners of
   // the card without cutting them, which made the drawing cost a third more while it moves (measured, 1.124.0).
@@ -157,10 +147,11 @@ Item {
         }
         width: box.width
         height: head.height + railRoom + (words !== "" || dots ? Style.space(18) : 0)
-        opacity: box.picked === "" || box.picked === rid || (!!pr && box.picked === pr.key) ? 1 : 0.25
+        readonly property bool here: box.picked === rid || (!!pr && box.picked === pr.key)
+        opacity: box.picked === "" || here ? 1 : 0.25
         Behavior on opacity { NumberAnimation { duration: Style.duration(160) } }
         // What of it the mouse is on: the line, or the station of its pull request.
-        readonly property string over: !lineHover.hovered ? "" : pr && station.containsMouse ? pr.key : rid
+        readonly property string over: !lineHover.hovered ? "" : pr && (station.containsMouse || prArrow.hovered) ? pr.key : rid
         onOverChanged: box.holds(line, over)
         Component.onDestruction: { box.drop(line); box.shifted() }
         // A pull request changes where a click on the line goes, as a move does.
@@ -169,7 +160,13 @@ Item {
 
         HoverHandler {
           id: lineHover
-          onPointChanged: if (hovered && !box.onTip) box.pointer = point.position.x
+          onPointChanged: {
+            var p = point.scenePosition
+            if (!hovered || (p.x === box.last.x && p.y === box.last.y)) return
+            box.last = p
+            box.pointer = point.position.x
+            box.stirred()
+          }
         }
         MouseArea {
           anchors.fill: parent
@@ -196,7 +193,7 @@ Item {
             objectName: "runName"
             x: (line.it.job ? face.x + face.width : prIcon.x + prIcon.width) + Style.space(8)
             anchors.verticalCenter: parent.verticalCenter
-            width: Math.min(implicitWidth, Math.max(0, (prText.visible ? prText.x - Style.space(8) : line.width - box.side) - x - extras.width - Style.space(8)))
+            width: Math.min(implicitWidth, Math.max(0, (prArrow.visible ? prArrow.x - Style.space(8) : line.width - box.side) - x - extras.width - Style.space(8)))
             font.pixelSize: Style.font.bodySmall
             font.bold: true
             color: line.tone
@@ -235,7 +232,7 @@ Item {
               visible: !!line.it.job
               anchors.verticalCenter: parent.verticalCenter
               width: Style.space(22); height: width
-              opacity: on || box.picked === line.rid ? 1 : 0
+              opacity: on || line.here ? 1 : 0
               Plain { anchors.centerIn: parent; elide: Text.ElideNone; font.pixelSize: Style.font.body; color: pin.on ? Theme.accent : Commons.Color.popups.text; text: pin.on ? "\u{F0403}" : "\u{F0931}" }
               MouseArea {
                 id: pinArea
@@ -250,6 +247,23 @@ Item {
                 text: pin.on ? "Otkvači" : "Prikvači uz sat"
               }
             }
+            // The arrow stands where a click opens: in the row of the name, not in the bubble.
+            Arrow {
+              objectName: "runOpen"
+              visible: !!line.it.job
+              opacity: line.here ? 1 : 0
+              tone: line.tone
+              onClicked: box.open(line.rid)
+            }
+          }
+          Arrow {
+            id: prArrow
+            objectName: "runPrOpen"
+            visible: !!line.pr
+            x: prText.x - width - Style.space(2)
+            opacity: line.here ? 1 : 0
+            tone: line.prTone
+            onClicked: box.open(line.pr.key)
           }
           Plain {
             id: prText
@@ -463,8 +477,25 @@ Item {
     text: "+" + box.model.hidden
   }
 
-  // The bubble of the line under the mouse: all of its name, what goes on and what the job said last. It stands right under
-  // its line and where the mouse is, so the mouse comes into it without crossing another line; a click in it opens its job.
+  component Arrow: Item {
+    id: arrow
+    required property color tone
+    readonly property alias hovered: press.containsMouse
+    signal clicked()
+    anchors.verticalCenter: parent.verticalCenter
+    width: Style.space(22); height: width
+    Plain { anchors.centerIn: parent; elide: Text.ElideNone; font.pixelSize: Style.font.body; color: arrow.tone; text: "\u{F0054}" }
+    MouseArea {
+      id: press
+      anchors.fill: parent
+      hoverEnabled: true
+      cursorShape: Qt.PointingHandCursor
+      onClicked: arrow.clicked()
+    }
+  }
+
+  // The bubble of the line under the mouse: all of its name, what goes on and what the job said last. It only shows: it stands
+  // under its line and takes no mouse, so what it covers is picked and clicked as if it were not there.
   Rectangle {
     id: tip
     objectName: "runTip"
@@ -479,26 +510,19 @@ Item {
       }
       return null
     }
-    visible: !!it && !!at
+    visible: box.told && !!it && !!at
     z: 2
     width: Style.space(300)
-    height: told.implicitHeight + Style.space(20)
+    height: bubble.implicitHeight + Style.space(20)
     x: Math.max(box.side, Math.min(box.pointer - width / 2, box.width - box.side - width))
     y: at || 0
     radius: Theme.radius(Style.space(12))
     color: Theme.solid
     border { width: 1; color: it ? box.alpha(box.colorOf(it), 0.6) : "transparent" }
-    HoverHandler { id: tipHover }
-    MouseArea {
-      anchors.fill: parent
-      hoverEnabled: true
-      cursorShape: Qt.PointingHandCursor
-      onClicked: box.open(box.picked)
-    }
     Column {
-      id: told
+      id: bubble
       x: Style.space(14); y: Style.space(10)
-      width: tip.width - x - Style.space(52)
+      width: tip.width - 2 * x
       spacing: Style.space(3)
       Plain {
         objectName: "runTipTitle"
@@ -545,21 +569,6 @@ Item {
           return [it.steps ? it.steps.n + "/" + it.steps.of : "", does, box.otok.duration(Math.max(60000, box.otok.now - it.since)),
             it.agents ? "podagenti " + it.agents.done + "/" + it.agents.n : ""].filter(Boolean).join(" · ")
         }
-      }
-    }
-    Rectangle {
-      anchors { right: parent.right; rightMargin: Style.space(12); verticalCenter: parent.verticalCenter }
-      width: Style.space(28); height: width; radius: width / 2
-      color: !tip.it ? "transparent" : openIt.containsMouse ? Qt.lighter(box.colorOf(tip.it), 1.2) : box.colorOf(tip.it)
-      scale: openIt.pressed ? 0.94 : 1
-      Plain { anchors.centerIn: parent; elide: Text.ElideNone; text: "\u{F0054}"; color: Theme.solid; font.pixelSize: Style.font.title }
-      MouseArea {
-        id: openIt
-        objectName: "runTipOpen"
-        anchors.fill: parent
-        hoverEnabled: true
-        cursorShape: Qt.PointingHandCursor
-        onClicked: box.open(box.picked)
       }
     }
   }

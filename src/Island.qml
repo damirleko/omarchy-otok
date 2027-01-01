@@ -35,16 +35,22 @@ PanelWindow {
   // What goes on now, of the card of the mouse on the small island (1.124.0): those that work and their pull requests are not
   // rows but one drawing under them (Lines.qml). Kept while closing, as the rows are.
   property var lineRows: []
+  // Whether rows stand over that drawing. Said by fill() before the lines: `rows` is not yet what it will be then.
+  property bool underRows: false
   readonly property var running: R.model(lineRows, otok.openPrs,
     otok.musicPlays ? { title: String(otok.music.trackTitle || ""), artist: String(otok.music.trackArtist || ""), art: W.artOf(otok.music) } : null)
+  // When a line of that drawing was last somewhere else: a click on it waits, the answers of a question above do not.
+  property double linesMovedAt: 0
+  function linesMoved() { linesMovedAt = Date.now() }
+  function linesSettled() { return Date.now() - Math.max(otok.movedAt, linesMovedAt) > 400 }
   function holdRunning(key) {
     var i = running.items.find(function(i) { return i.id === key })
-    if (i && i.job && Date.now() - otok.movedAt > 400) otok.pin(i.job)
+    if (i && i.job && linesSettled()) otok.pin(i.job)
   }
   // `key` is a line of the drawing or its pull request.
   function openRunning(key) {
     var i = running.items.find(function(i) { return i.id === key || !!i.pr && i.pr.key === key })
-    if (!i || Date.now() - otok.movedAt <= 400) return
+    if (!i || !linesSettled()) return
     otok.openJob(i.pr && (i.pr.key === key || !i.job) ? i.pr.job : i.job)
   }
   readonly property bool micUp: up && pill.sign === "mic"
@@ -223,6 +229,7 @@ PanelWindow {
         l = l.slice(0, most)
       }
     }
+    underRows = l.length > 0
     lineRows = drawn
     // The same rows with news in them stay as they are, also under the mouse.
     var f = {}
@@ -507,7 +514,7 @@ PanelWindow {
     // never widens it (Damir, 15.12.2026.; this replaces the card that grew to its rows, 9.12.).
     // The drawing of those that work is wider (1.124.0), but only alone: under a question or a permission the card stays as it
     // is, or its buttons would move under the mouse when a job starts.
-    readonly property real rowsWidth: Style.space(sign ? 250 : wordy && (!win.alerting || win.reading) ? 600 : win.running.items.length && !win.rows.length ? 540 : 400)
+    readonly property real rowsWidth: Style.space(sign ? 250 : wordy && (!win.alerting || win.reading) ? 600 : win.running.items.length && !win.underRows ? 540 : 400)
     // A card that gets wider or narrower moves what is in it: no click at once.
     onRowsWidthChanged: if (win.up) win.otok.moved()
     readonly property real openWidth: win.all ? (overview.item ? overview.item.wanted : Style.space(720)) : rowsWidth
@@ -645,11 +652,11 @@ PanelWindow {
         }
       }
       Loader {
-        onYChanged: if (active) win.otok.moved()  // what is over the lines grew or shrank
+        onYChanged: if (active) win.linesMoved()  // what is over the lines grew or shrank
         active: win.running.items.length > 0 && win.up
         visible: active
         width: parent.width
-        sourceComponent: Lines { otok: win.otok; model: win.running; live: win.up && win.wanted && win.out; onOpen: function(key) { win.openRunning(key) }; onHold: function(key) { win.holdRunning(key) }; onShifted: win.otok.moved() }
+        sourceComponent: Lines { otok: win.otok; model: win.running; live: win.up && win.wanted && win.out; onOpen: function(key) { win.openRunning(key) }; onHold: function(key) { win.holdRunning(key) }; onShifted: win.linesMoved() }
       }
       Plain {
         visible: win.more > 0
