@@ -1,6 +1,5 @@
 import QtQuick
 import qs.Commons
-import qs.Commons as Commons
 import "theme"
 
 // The screen recording has started (Damir, 8.12.2026.): a drop leaves the clock's capsule, a red dot blinks in

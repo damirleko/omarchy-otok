@@ -6,7 +6,6 @@ import Quickshell.Io
 import Quickshell.Services.Mpris
 import Quickshell.Wayland
 import qs.Commons
-import qs.Commons as Commons
 import "theme"
 import "Notes.js" as N
 import "Bar.js" as Bar

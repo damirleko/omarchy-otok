@@ -1,7 +1,6 @@
 import QtQuick
 import QtQuick.Shapes
 import qs.Commons
-import qs.Commons as Commons
 import "theme"
 
 // How much of a limit is used, as a ring; empty for checks that still run.

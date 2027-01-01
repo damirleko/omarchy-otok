@@ -1,6 +1,5 @@
 import QtQuick
 import qs.Commons
-import qs.Commons as Commons
 import "theme"
 
 // The headset just turned on (1.108.0, LHub's hint x-lhub-headset; sketch 6 without words): its picture, the battery as

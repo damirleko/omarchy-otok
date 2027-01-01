@@ -1,6 +1,5 @@
 import QtQuick
 import qs.Commons
-import qs.Commons as Commons
 import "theme"
 
 // A limit that will not last until it is renewed (1.66.0): a line from now to the renewal, a mark where it runs

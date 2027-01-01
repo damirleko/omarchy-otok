@@ -1,6 +1,5 @@
 import QtQuick
 import qs.Commons
-import qs.Commons as Commons
 
 // Somebody began to use the microphone or camera (Damir, 13.12.2026.): a drop with its sign leaves the clock's
 // capsule, one ring goes out of it, and it goes back in. Service.qml moves it.
