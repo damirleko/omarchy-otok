@@ -490,6 +490,102 @@ def DAYS_OF(ts):
     return n.DAYS[datetime.fromtimestamp(ts).weekday()]
 
 
+class ChecksProgress(unittest.TestCase):
+    """1.126.0: the pill draws how far the checks of a pull request are, and how many failed."""
+
+    def rollup(self, runs=(), contexts=()):
+        row = lambda pairs: [{"state": s, "count": c} for s, c in pairs]
+        return {"state": "PENDING", "contexts": {"checkRunCountsByState": row(runs), "statusContextCountsByState": row(contexts)}}
+
+    def test_failed_checks_are_counted_from_both_kinds(self):
+        got = n.pr_checks({}, {"statusCheckRollup": self.rollup([("SUCCESS", 2), ("FAILURE", 1), ("TIMED_OUT", 1), ("ACTION_REQUIRED", 1), ("STARTUP_FAILURE", 1),
+                                                                ("SKIPPED", 3), ("NEUTRAL", 1), ("CANCELLED", 1), ("IN_PROGRESS", 2)], [("ERROR", 1), ("FAILURE", 1), ("PENDING", 1)])})
+        self.assertEqual((got["done"], got["total"], got["failed"]), (13, 16, 6))
+
+    def test_no_counts_are_no_failures(self):
+        got = n.pr_checks({}, {})
+        self.assertEqual((got["done"], got["total"], got["failed"]), (0, 0, 0))
+
+    def test_the_row_of_the_list_says_how_far_they_are(self):
+        c = n.Checks(None)
+        c.update([], NOW)
+        p = {"url": URL, "number": 7, "text": "Gumb", "oid": "a", "check": "wait", "updated": NOW, "done": 2, "total": 5, "failed": 0}
+        (row,), _ = c.update([p], NOW)
+        self.assertEqual((row["done"], row["total"], row["failed"]), (2, 5, 0))
+        (row,), _ = c.update([dict(p, check="fail", done=3, failed=1)], NOW + 30)
+        self.assertEqual((row["kind"], row["done"], row["total"], row["failed"]), ("prfail", 3, 5, 1))
+
+
+class ChecksPassed(unittest.TestCase):
+    """1.126.0: the pill turns green only when the pass is believed (a second reading, STEADY later); until then the row stays, running."""
+
+    def pr(self, check, done=0, total=0, failed=0, oid="a"):
+        return {"url": URL, "number": 7, "text": "Gumb", "oid": oid, "check": check, "updated": NOW, "done": done, "total": total, "failed": failed}
+
+    def start(self, check="wait", done=0, total=2, failed=0):
+        self.c = n.Checks(None)
+        self.c.update([], NOW)
+        self.at = NOW
+        return self.read(self.pr(check, done, total, failed), 0)
+
+    def read(self, p, after):
+        self.at += after
+        rows, self.events = self.c.update([p] if p else [], self.at)
+        return [(r["kind"], r["done"], r["total"], r["failed"]) for r in rows]
+
+    def test_a_quick_check_is_no_pass_and_the_row_stays(self):
+        self.assertEqual(self.start(), [("prwait", 0, 2, 0)])
+        self.assertEqual(self.read(self.pr("ok", 1, 1), 30), [("prwait", 0, 2, 0)])
+        self.assertEqual((self.c.passed, self.events), ([], []))
+        self.assertTrue(self.c.unsure())
+        self.assertEqual(self.read(self.pr("wait", 1, 6), 10), [("prwait", 1, 6, 0)])
+        self.assertEqual(self.c.passed, [])
+
+    def test_the_second_reading_says_it_passed_once(self):
+        self.start()
+        self.read(self.pr("ok", 2, 2), 30)
+        self.assertEqual(self.read(self.pr("ok", 2, 2), 5), [("prwait", 0, 2, 0)])
+        self.assertEqual(self.c.passed, [])
+        self.assertEqual(self.read(self.pr("ok", 2, 2), n.STEADY), [])
+        self.assertEqual((self.c.passed, [e["job"]["kind"] for e in self.events]), ([URL], ["prdone"]))
+        self.read(self.pr("ok", 2, 2), 30)
+        self.assertEqual(self.c.passed, [])
+
+    def test_a_run_again_on_the_same_commit_waits_for_the_second_reading_too(self):
+        self.start()
+        self.read(self.pr("ok", 2, 2), 30)
+        self.read(self.pr("ok", 2, 2), n.STEADY)
+        self.assertEqual(self.read(self.pr("wait", 0, 2), 30), [("prwait", 0, 2, 0)])
+        self.assertEqual(self.read(self.pr("ok", 1, 1), 30), [("prwait", 0, 2, 0)])
+        self.assertEqual(self.c.passed, [])
+        self.assertTrue(self.c.unsure())
+        self.assertEqual(self.read(self.pr("ok", 2, 2), n.STEADY), [])
+        self.assertEqual((self.c.passed, self.events), ([URL], []))  # no second news about it
+
+    def test_one_that_goes_away_meanwhile_is_no_pass(self):
+        self.start()
+        self.read(self.pr("ok", 2, 2), 30)
+        self.assertEqual(self.read(None, 5), [])
+        self.assertEqual(self.c.passed, [])
+        self.assertEqual(self.read(self.pr("ok", 2, 2), n.STEADY), [])
+        self.assertEqual(self.c.passed, [])
+
+    def test_a_failed_one_that_passes_when_run_again_is_held_unless_it_was_seen(self):
+        self.assertEqual(self.start("fail", 2, 2, 1), [("prfail", 2, 2, 1)])
+        self.assertEqual(self.read(self.pr("ok", 2, 2), 30), [("prwait", 2, 2, 0)])
+        self.start("fail", 2, 2, 1)
+        self.c.told[URL]["seen"] = True
+        self.assertEqual(self.read(self.pr("ok", 2, 2), 30), [])
+
+    def test_one_that_passed_before_it_was_ever_shown_gets_no_row(self):
+        self.c = n.Checks(None)
+        self.c.update([], NOW)
+        self.at = NOW
+        self.assertEqual(self.read(self.pr("ok", 2, 2), 0), [])
+        self.assertEqual(self.read(self.pr("ok", 2, 2), n.STEADY), [])
+        self.assertEqual(self.c.passed, [])
+
+
 class Checks(unittest.TestCase):
     def pr(self, check, oid="a", updated=NOW):
         return {"url": URL, "number": 7, "text": "Gumb", "oid": oid, "check": check, "updated": updated}
