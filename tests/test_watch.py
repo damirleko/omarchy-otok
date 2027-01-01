@@ -302,7 +302,15 @@ class Watching(unittest.TestCase):
     def test_true_only_for_a_running_watch_py(self):
         with open(self.dir + "/watch.py", "w") as f:
             f.write("import time\ntime.sleep(30)\n")
-        self.pidfile(self.spawn("python3", self.dir + "/watch.py").pid)
+        p = self.spawn("python3", self.dir + "/watch.py")
+        self.pidfile(p.pid)
+        # Right after Popen the command line of the child can still be empty.
+        end = time.monotonic() + 10
+        while time.monotonic() < end:
+            with open("/proc/%d/cmdline" % p.pid, "rb") as f:
+                if b"watch.py" in f.read():
+                    break
+            time.sleep(0.01)
         self.assertTrue(w.watching())
 
     def test_another_process_is_not_watching(self):
