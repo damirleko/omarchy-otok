@@ -524,7 +524,10 @@ Item {
       var s = service(), isl = island(s)
       s.at = "DP-1"
       s.active = [job(0, { doing: "write", steps: { n: 2, of: 6, text: "x" }, agents: { n: 4, done: 2, text: "" } })]
-      s.toggleList("DP-1", false)
+      // The card of rows is the one the mouse brings (a left click opens drops since 1.115.0).
+      s.looking = true
+      s.lookJob = { key: "" }
+      s.open("list", [], "DP-1")
       wait(300)
       var t = find(isl, "rowAgentsText").filter(function(x) { return x.visible })
       compare(t.length, 1)

@@ -2,7 +2,7 @@ import QtQuick
 import qs.Commons
 import "Wave.js" as W
 
-// What the song says, for the small card (Music.qml) and the card of the big overview (ActivityCard.qml): the one place of
+// What the song says, for the drops of a left click (Drops.qml) and the card of the big overview (ActivityCard.qml): the one place of
 // its length, its place in it, the cover on this machine and the clock. It draws nothing.
 Item {
   id: info

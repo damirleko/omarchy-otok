@@ -83,7 +83,7 @@ Rectangle {
     // Claude or Amp as a picture (a drop, which has no sign): the icon of the installed app, without its empty edge.
     Image {
       id: logo
-      anchors { fill: parent; margins: -Style.space(2) }
+      anchors { fill: parent; margins: -Math.max(Style.space(2), face.width / 9) }
       source: !face.sign && face.d && face.d.appIcon || ""
       mipmap: true
     }

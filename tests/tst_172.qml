@@ -169,6 +169,14 @@ Item {
     s.toggleList("DP-1", false)
     return { s: s, isl: isl }
   }
+  // The card with rows stays for the mouse on the small island (a left click opens drops since 1.115.0).
+  function looked(act, props) {
+    var x = listed(act, props)
+    x.s.looking = true
+    x.s.lookJob = { key: "" }
+    x.s.open("list", [], "DP-1")
+    return x
+  }
   Component { id: rowComp; IslandRow { width: 500; kind: "need"; overview: true; live: true } }
   function unlist(x) { x.isl.destroy(); x.s.destroy() }
 
@@ -240,7 +248,7 @@ Item {
       var base = function(root, item) { return item.mapToItem(root, 0, item.baselineOffset).y }
       compare(base(c, load(c)), base(c, findByName(c, "cardStepsText")), "kartica: " + base(c, load(c)) + " / " + base(c, findByName(c, "cardStepsText")))
       gone(s)
-      var x = listed([job(0, { load: 82, doing: "write", steps: { n: 3, of: 6, text: "x" } })])
+      var x = looked([job(0, { load: 82, doing: "write", steps: { n: 3, of: 6, text: "x" } })])
       wait(80)
       var l = findByName(x.isl, "rowLoad"), t = findByName(x.isl, "rowStepsText")
       verify(l && t && l.visible && t.visible)
@@ -396,12 +404,11 @@ Item {
     function init() { Style.reduceMotion = false }
     function listed(act, props) { var x = root.listed(act, props); wait(300); return x }
 
-    function test_3_the_list_has_no_limits_and_the_card_stays_400() {
+    function test_3_the_drops_have_no_limits() {
       var x = listed([job(0)], { limits: eightRings() })
       compare(x.s.shown.k, "list")
       compare(find(x.isl, "limitRing").length, 0, "nema prstenova")
-      compare(find(x.isl, "islandPill")[0].rowsWidth, Style.space(400))
-      verify(find(x.isl, "rowTitle").filter(function(t) { return t.visible }).length === 1)
+      compare(find(x.isl, "drop-work").length, 1)
       unlist(x)
     }
     function test_3_limits_alone_are_no_list() {
@@ -416,18 +423,18 @@ Item {
       verify(s.listable(), "glazba je za popis")
       s.demoMusic = null
       s.prs = [{ url: "https://github.com/o/r/pull/1", repo: "r", text: "PR", kind: "pr" }]
-      verify(s.hasList)
+      verify(!s.hasList, "PR-ovi nisu kapljica (1.115.0)")
       s.destroy()
     }
     function test_3_the_music_stays_when_it_plays_and_there_are_no_limits_under_it() {
       var x = listed([job(0)], { limits: eightRings(), demoMusic: player() })
-      var art = find(x.isl, "musicArt").filter(function(a) { return a.visible })
+      var art = find(x.isl, "dropArt").filter(function(a) { return a.visible })
       compare(art.length, 1, "glazba u popisu")
       compare(find(x.isl, "limitRing").length, 0)
       unlist(x)
       x = listed([], { limits: eightRings(), demoMusic: player() })
       compare(x.s.shown.k, "list", "samo glazba je popis")
-      compare(find(x.isl, "musicArt").filter(function(a) { return a.visible }).length, 1)
+      compare(find(x.isl, "dropArt").filter(function(a) { return a.visible }).length, 1)
       unlist(x)
     }
     function paused(min, props) {
@@ -458,10 +465,10 @@ Item {
       x.s.toggleList("DP-1", false)
       wait(100)
       compare(x.s.shown.k, "list")
-      compare(find(x.isl, "musicArt").filter(function(a) { return a.visible }).length, 0, "bez stare pjesme")
+      compare(find(x.isl, "dropArt").filter(function(a) { return a.visible }).length, 0, "bez stare pjesme")
       unlist(x)
     }
-    function songs(x) { return find(x.isl, "musicArt").filter(function(a) { return a.visible }).length }
+    function songs(x) { return find(x.isl, "dropArt").filter(function(a) { return a.visible }).length }
     function test_3_an_open_list_keeps_its_song_when_the_pause_gets_old_under_the_mouse() {
       var s = service(), isl = island(s)
       s.at = "DP-1"
@@ -571,7 +578,7 @@ Item {
     name: "Klik172"
     when: windowShown
     function init() { Style.reduceMotion = false }
-    function listed(act, props) { var x = root.listed(act, props); wait(300); return x }
+    function listed(act, props) { var x = root.looked(act, props); wait(300); return x }
     function visibleIn(isl, name) { return find(isl, name).filter(function(t) { return t.visible }) }
 
     function test_4_the_working_claude_has_the_number_the_steps_and_the_sign_in_the_place_of_the_time() {
@@ -659,7 +666,7 @@ Item {
       isl.destroy(); s.destroy()
     }
     function test_4_a_click_with_something_to_list_opens_the_list_as_before() {
-      var x = listed([job(0)])
+      var x = root.listed([job(0)])
       compare(x.s.shown.k, "list")
       x.s.toggleList("DP-1", false); wait(100)
       compare(x.s.shown, null, "drugi klik zatvara popis")

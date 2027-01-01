@@ -133,7 +133,6 @@ Item {
     }
   }
   Component { id: overviewComp; Overview { width: 940; rows: []; fresh: ({}); more: 0; live: true } }
-  Component { id: musicComp; Music { width: 400 } }
   Component { id: backdropComp; Rectangle { z: -10; color: Commons.Color.popups.background; anchors.fill: parent } }
 
   readonly property string existing: Qt.resolvedUrl("../assets/Doktor.png")
@@ -402,15 +401,9 @@ Item {
       var card = cards(s.view)[0]
       compare(String(findByName(card, "cardCover").source), "")
       compare(String(findByName(card, "cardWash").source), "")
-      // the small card is of the same rule
-      var small = musicComp.createObject(root, { otok: s.otok })
-      wait(20)
-      compare(String(findByName(small, "musicArt").children[1].source), "")
       p.trackArtUrl = existing
       compare(String(findByName(card, "cardCover").source), existing)
       compare(String(findByName(card, "cardWash").source), existing)
-      compare(String(findByName(small, "musicArt").children[1].source), existing)
-      small.destroy()
       gone(s)
     }
     function test_without_a_cover_the_color_is_the_theme_s_and_the_line_stays() {

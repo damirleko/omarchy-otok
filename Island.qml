@@ -25,7 +25,7 @@ PanelWindow {
   property var fresh: ({})  // id -> the same row with what is new in it, so that its item can stay
   property int more: 0
   property bool listed: false  // the rows are of the list of all
-  property bool limited: false  // and the music comes after them
+  property bool kaps: false  // what a left click opened: separate drops, not the card (Drops.qml)
   property bool all: false  // the overview
   property bool before: false  // the recording and reminders
   property bool trailing: false  // the trail by the clock (TrailCard.qml)
@@ -52,8 +52,12 @@ PanelWindow {
   readonly property color rim: Theme.rim
 
   // Nothing to blur behind the opaque card of "Omarchy", and no glass edge may show past its corners.
-  readonly property Item blurItem: win.up && !Theme.flat ? behind : null
-  BackgroundEffect.blurRegion: Region { item: win.blurItem }
+  readonly property Item blurItem: win.up && !win.kaps && !Theme.flat ? behind : null
+  readonly property Region blurred: Region {
+    item: win.blurItem
+    Region { regions: win.up && !Theme.flat && dropsBox.item ? dropsBox.item.blurRegions : [] }
+  }
+  BackgroundEffect.blurRegion: win.blurred
   // While it flies the blur goes with it.
   readonly property rect back: flight.item ? flight.item.box : Qt.rect(pill.x, pill.y, pill.width, pill.height)
   Item { id: behind; x: win.back.x; width: win.back.width; height: win.back.y + win.back.height }
@@ -86,7 +90,8 @@ PanelWindow {
   // A drop that comes by itself does not take clicks yet.
   readonly property bool solid: out && (!drips || flow > 640 || !otok.soft)
   mask: Region {
-    item: win.solid ? pill : null
+    item: win.solid && !win.kaps ? pill : null
+    Region { regions: win.kaps && win.solid && dropsBox.item ? dropsBox.item.clickRegions : [] }
     Region { item: win.otok.catching ? beside : null }
   }
 
@@ -95,7 +100,7 @@ PanelWindow {
   onFlyingChanged: if (!flying && !wanted && up) up = false  // landed, or cut short: the next card comes from under the clock
   function findHome() {
     mini = otok.miniOn(modelData.name)
-    drips = !!mini && !Style.reduceMotion && !otok.covered && mini.spout().y < pill.openY  // no bar over fullscreen
+    drips = !!mini && !kaps && !Style.reduceMotion && !otok.covered && mini.spout().y < pill.openY  // no bar over fullscreen
     findSpout()
   }
   // Not under Damir's hands: new rows would empty the field he types in.
@@ -157,7 +162,7 @@ PanelWindow {
     noting = s.k === "note" || s.k === "urgent"
     trailing = s.k === "trail"
     if (noting) noteGroup = s.jobs[0]
-    limited = listed && !otok.looking
+    kaps = listed && !otok.looking
     if (all !== (s.k === "all")) { laying = true; rows = []; all = !all; rowsShown = 0 }  // the new words come in as it changes its width
     if (all) {
       var every = otok.askRows({}).concat(otok.busy.concat(otok.helpers).map(function(j) { return { kind: "work", jobs: [j] } }))
@@ -169,8 +174,8 @@ PanelWindow {
       l = asks.concat(works)
       more = leftOver(every, l)
     } else {
-      if (listed) l = otok.listRows()
-      else if (before || noting || trailing) l = []
+      if (kaps || before || noting || trailing) l = []
+      else if (listed) l = otok.listRows()
       else if (s.k === "alert") l = otok.askRows({ big: true })
       else if (s.k === "linear") l = linearRows(s.jobs)
       else if (s.k === "limit" || s.k === "pr") {
@@ -471,6 +476,7 @@ PanelWindow {
     radius: Theme.radius(Style.space(24))
     scale: win.out || win.drips ? 1 : 0.97
     opacity: win.up && (win.out || win.drips) ? 1 : 0
+    visible: !win.kaps
     clip: true
     color: wet || win.flying ? "transparent" : win.ground
     border.width: wet || win.flying ? 0 : 1
@@ -547,7 +553,7 @@ PanelWindow {
       width: pill.rowsWidth
       opacity: win.rowsShown
       // Away from the round corners, unless it is one line.
-      readonly property bool tall: win.rows.length !== 1 || win.rows[0].big === true || (win.limited && !!win.otok.music && win.otok.musicHeld)
+      readonly property bool tall: win.rows.length !== 1 || win.rows[0].big === true
       topPadding: Style.space(tall ? 5 : 0)
       bottomPadding: topPadding
       Loader { active: win.before; visible: active; width: parent.width; sourceComponent: LiveRows { otok: win.otok; inset: Style.space(16) } }
@@ -564,7 +570,6 @@ PanelWindow {
         Component { id: micCard; MicCard { otok: win.otok; group: win.noteGroup } }
       }
       Loader { id: trailCard; active: win.trailing && win.up; visible: active; width: parent.width; sourceComponent: TrailCard { otok: win.otok } }
-      Loader { active: win.limited && win.up && !!win.otok.music && win.otok.musicHeld; visible: active; width: parent.width; sourceComponent: Music { otok: win.otok } }
       // Rows that stay slide to their new place; only a new one fades in (Pomocnik 9.12.2026., Apple's HIG).
       move: Transition { enabled: !Style.reduceMotion; NumberAnimation { properties: "y"; duration: keyedRows.moving ? Style.duration(220) : 0; easing.type: Easing.OutCubic }
         // A row still fading in when the card widens is moved, and that stops its fade: this ends it whole.
@@ -673,6 +678,26 @@ PanelWindow {
       function tell() { if (win.wanted) win.otok.hovered = hovered && win.out }
       onHoveredChanged: tell()
       onPointChanged: if (hovered) tell()
+    }
+  }
+  // Over `beside`, so a click between two drops is one beside the island.
+  Loader {
+    id: dropsBox
+    active: win.kaps && win.up
+    width: win.width
+    height: win.height
+    sourceComponent: Drops {
+      otok: win.otok
+      open: win.wanted && win.out
+      wanted: win.wanted
+      firstY: pill.openY
+      mostHeight: pill.mostHeight
+      spout: {
+        var at = win.mini && win.mini.withClock ? win.mini.spout() : null
+        return at && at.y < pill.openY ? at : Qt.point(win.width / 2, pill.openY)
+      }
+      onHoverChanged: function(hovered) { if (win.wanted) win.otok.hovered = hovered && win.out }
+      onOpenAll: win.otok.toggleAll(win.modelData.name)  // not "on the small island": the mouse is not there
     }
   }
   Loader {

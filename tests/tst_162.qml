@@ -665,7 +665,10 @@ Item {
     }
 
     function openList(svc) {
-      svc.toggleList("")
+      // The list of rows is the card the mouse brings (a left click opens drops since 1.115.0).
+      svc.looking = true
+      svc.lookJob = { key: "" }
+      svc.open("list", [])
       tryVerify(function() { return !!svc.shown && svc.shown.k === "list" }, 2000)
       svc.at = "T"
       var island = loadIsland(svc)

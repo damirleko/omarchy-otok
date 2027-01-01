@@ -133,7 +133,6 @@ Item {
     }
   }
   Component { id: overviewComp; Overview { width: 940; rows: []; fresh: ({}); more: 0; live: true } }
-  Component { id: musicComp; Music { width: 400 } }
   Component { id: backdropComp; Rectangle { z: -10; color: Commons.Color.popups.background; anchors.fill: parent } }
 
   readonly property string existing: Qt.resolvedUrl("../assets/Doktor.png")
