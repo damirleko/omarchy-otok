@@ -359,10 +359,14 @@ Item {
   Process {
     id: clipWatch
     command: ["wl-paste", "--type", "text", "--watch", "python3", "-I", root.script("clip.py")]
-    running: !root.demo && root.jotView === "clips"
+    // The wait is in the binding: `running = true` set by hand would end the binding.
+    running: !root.demo && root.jotView === "clips" && !clipAgain.running
     onRunningChanged: if (!running) root.clips = []
     stdout: SplitParser { onRead: function(line) { root.takeClip(line) } }
+    onExited: if (!root.demo && root.jotView === "clips") clipAgain.restart()
   }
+  Timer { id: clipAgain; interval: 5000 }
+  onJotViewChanged: clipAgain.stop()
 
   // The timer: counts while the overview is closed too, and tells at the end by a notification (the island receives it
   // when it owns the notifications, else Omarchy shows it). timerEnd is 0 while paused, and timerLeft holds what is left.
