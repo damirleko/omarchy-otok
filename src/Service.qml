@@ -1752,7 +1752,7 @@ Item {
   function askOf(j) { return askState[askId(j)] || ({}) }
   function setAsk(j, state) {
     var next = Object.assign({}, askState)
-    next[askId(j)] = state
+    next[askId(j)] = Object.assign({ until: askOf(j).until }, state)
     askState = next
   }
   function heldNow() { return wait.filter(function(j) { return root.askOf(j).s === "held" }) }
@@ -1788,15 +1788,22 @@ Item {
     pings++
   }
   // What it was before its words came (watch.py sees "waiting" before ask.py's file): the same question. A permission
-  // changes its key too.
+  // changes its key too. Only a bare one that has just come and had no words before it (`until`) hands its state on:
+  // anything else is a new question, and in doubt it calls.
+  readonly property var worded: ({})  // bare id -> a question with words was seen for it
   function bareId(j) { return (j.perm ? j.key.slice(0, j.key.length - j.perm.id.length - 1) : j.key) + " " }
   function trackAsks() {
     var next = {}
     wait.forEach(function(j) {
-      var id = askId(j), was = askState[id] || askState[bareId(j)]
+      var id = askId(j), bare = bareId(j), now = Date.now(), was = askState[id]
+      if (!was && id !== bare && askState[bare] && askState[bare].until > now) was = Object.assign({}, askState[bare], { until: 0 })
       if (was) next[id] = was
-      else if (away(j)) next[id] = { s: "seen" }
-      else { next[id] = { s: "held", at: Date.now() }; callFor(j) }
+      else {
+        next[id] = away(j) ? { s: "seen" } : { s: "held", at: now }
+        if (id === bare && !worded[bare]) next[id].until = now + nearMs
+        if (next[id].s === "held") callFor(j)
+      }
+      if (id !== bare) worded[bare] = true
     })
     // While watch.py is away the list is empty: what was held is not forgotten.
     askState = snapped ? next : Object.assign({}, askState, next)

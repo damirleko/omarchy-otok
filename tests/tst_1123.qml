@@ -326,6 +326,31 @@ Item {
       read([perm], [perm])
       compare(s.calls, 2, "a permission changes the key too")
     }
+    function perm(id) { return need("cc:s:5:" + id, { to: "ask:" + id, perm: { id: id, kind: "bash", rows: ["ls"], diff: [], fits: false, why: "long" } }) }
+    function bare() { return need("cc:s:5", { ask: undefined, to: undefined, options: undefined, text: "posao" }) }
+    function test_26_a_new_permission_does_not_take_the_state_of_a_bare_one_after_another() {
+      read([perm("i1")], [perm("i1")])
+      read([bare()])
+      var before = s.calls
+      var at = Date.now()
+      read([perm("i2")], [perm("i2")])
+      compare(s.calls, before + 1, "a new one shakes")
+      compare(s.heldJobs.length, 1)
+      verify(s.askOf(s.heldJobs[0]).at >= at && !s.askOf(s.heldJobs[0]).again, "its repeat starts anew")
+    }
+    function test_27_a_late_question_does_not_inherit_the_card_of_the_bare_one() {
+      s.nearMs = 200
+      front("signal")
+      read([bare()], [bare()])
+      tryVerify(function() { return card() === "cc:s:5" }, 1500)
+      s.close()
+      wait(300)
+      front("com.anthropic.Claude")
+      read([perm("i2")], [perm("i2")])
+      wait(100)
+      compare(s.calls, 1)
+      compare(s.heldJobs.length, 1)
+    }
     function test_25_going_to_the_window_of_a_card_that_is_open() {
       front("signal")
       var a = need("a")
