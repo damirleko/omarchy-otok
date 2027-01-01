@@ -138,11 +138,8 @@ Rectangle {
     AccountMark {
       id: bigMark
       objectName: "cardMark"
-      visible: !!card.mark
+      of: card.mark; muted: card.muted
       anchors { left: parent.left; leftMargin: Style.space(13); verticalCenter: nameText.verticalCenter }
-      kind: card.mark ? card.mark.kind : ""
-      tone: card.mark ? card.mark.color : "transparent"
-      opacity: card.muted ? 0.55 : 1
     }
     Plain {
       id: nameText
@@ -488,12 +485,9 @@ Rectangle {
       AccountMark {
         id: miniMark
         objectName: "miniMark"
-        visible: !!card.mark
+        of: card.mark; muted: card.muted
         anchors { left: ring.right; leftMargin: Style.space(8); verticalCenter: parent.verticalCenter }
         width: Style.space(20); height: width
-        kind: card.mark ? card.mark.kind : ""
-        tone: card.mark ? card.mark.color : "transparent"
-        opacity: card.muted ? 0.55 : 1
       }
       Plain {
         objectName: "miniName"
@@ -521,11 +515,8 @@ Rectangle {
     sourceComponent: Item {
       AccountMark {
         id: rowMark
-        visible: !!card.mark
+        of: card.mark; muted: card.muted
         anchors { left: parent.left; leftMargin: Style.space(10); verticalCenter: parent.verticalCenter }
-        kind: card.mark ? card.mark.kind : ""
-        tone: card.mark ? card.mark.color : "transparent"
-        opacity: card.muted ? 0.55 : 1
       }
       Plain {
         objectName: "rowName"
@@ -621,11 +612,8 @@ Rectangle {
           spacing: Style.space(4)
           AccountMark {
             id: ringMark
-            visible: !!card.mark
+            of: card.mark; muted: card.muted
             anchors.verticalCenter: parent.verticalCenter
-            kind: card.mark ? card.mark.kind : ""
-            tone: card.mark ? card.mark.color : "transparent"
-            opacity: card.muted ? 0.55 : 1
           }
           Plain {
             objectName: "ringName"
