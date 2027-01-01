@@ -1947,89 +1947,87 @@ Item {
       color: lc.prInk
       elide: Text.ElideNone
     }
-    Chip {  // 1.83.0: back to the list
-      objectName: "linearBack"
-      visible: lc.detail
-      z: lc.textPart < 1 ? 1 : 0  // over the guard below: it works in the middle of the way too
-      x: Style.space(10); y: Style.space(7)
-      glyph: "\u{F0141}"; tip: "Natrag"; tipLeft: true; tipBelow: true
-      onClicked: view.otok.linearDetailClose()
-    }
-    Row {  // how many comments, left of the importance
-      objectName: "linearComments"
-      visible: lc.detail && !!lc.dv && lc.dv.comments > 0
-      opacity: lc.textPart
-      x: lc.width - Style.space(12) - Style.space(20) - Style.space(12) - width
-      y: Style.space(21) - height / 2  // on one line with the identifier and the importance
-      spacing: Style.space(4)
-      Plain { text: "\u{F017A}"; font.pixelSize: Style.space(15); color: view.linearInk.card; elide: Text.ElideNone }
-      Plain { objectName: "linearCommentsN"; text: lc.dv ? lc.dv.comments + (lc.dv.more ? "+" : "") : ""; font.pixelSize: Style.font.bodySmall; font.bold: true; color: view.soft; elide: Text.ElideNone }
-    }
-    Flickable {  // the description, in plain words: as many lines as there is room for, the rest on the wheel
-      id: descFlick
-      objectName: "linearDesc"
-      visible: lc.detail
-      opacity: lc.textPart
-      x: Style.space(12)
-      y: titleText.y + titleText.height + Style.space(6)
-      width: lc.width - Style.space(30)
-      height: Math.max(0, lc.height - Style.space(10) - Style.space(30) - Style.space(6) - y)
-      clip: true
-      contentHeight: descText.height
-      boundsBehavior: Flickable.StopAtBounds
-      Plain {
-        id: descText
-        objectName: "linearDescText"
-        width: descFlick.width
-        wrapMode: Text.Wrap
-        maximumLineCount: 400
-        font.pixelSize: Style.font.bodySmall
-        color: view.soft
-        text: !lc.dv || (lc.dv.busy && lc.dv.desc === "") ? "\u2026" : lc.dv.desc !== "" ? lc.dv.desc
-          : lc.dv.why ? "Opis se ne da pročitati" : "Bez opisa"
-      }
-    }
-    Rectangle {  // where the wheel is in the description
-      objectName: "linearDescBar"
-      visible: lc.detail && descFlick.contentHeight > descFlick.height + 1
-      opacity: lc.textPart
-      x: lc.width - Style.space(8)
-      width: Style.space(3); radius: Theme.radius(width / 2)
-      height: Math.max(Style.space(8), descFlick.height * descFlick.height / Math.max(1, descFlick.contentHeight))
-      y: descFlick.y + (descFlick.height - height) * descFlick.contentY / Math.max(1, descFlick.contentHeight - descFlick.height)
-      color: Theme.fg(0.4)
-    }
-    Row {  // the pictures of the description: three, then "+N"
-      objectName: "linearPics"
-      visible: lc.detail && lc.pics.length > 0 && lc.picAt < 0
-      opacity: lc.textPart
-      x: Style.space(12) + Style.space(30) + (lc.prSign !== "" ? Style.space(26) : 0)
-      y: lc.height - Style.space(10) - Style.space(30)
-      spacing: Style.space(6)
-      Repeater {
-        model: lc.detail ? lc.pics.slice(0, 3) : []
-        ClippingRectangle {
-          id: thumb
-          required property string modelData
-          required property int index
-          objectName: "linearPic"
-          width: Style.space(54); height: Style.space(30)
-          radius: Theme.radius(Style.space(6))
-          color: Theme.fg(0.08)
-          border.width: Theme.edgeWidth(thumbMouse.containsMouse ? 2 : 1, false)
-          border.color: Theme.edge(thumbMouse.containsMouse ? view.linearInk.card : Theme.stroke(0.18), thumbMouse.containsMouse, false)
-          Image { anchors.fill: parent; source: "file://" + thumb.modelData; fillMode: Image.PreserveAspectCrop; asynchronous: true; sourceSize.width: Style.space(108) }
-          MouseArea { id: thumbMouse; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: lc.picAt = thumb.index }
+    Loader {  // only an open card has these: a list of a hundred tasks would build them for nothing
+      anchors.fill: parent
+      active: lc.detail
+      sourceComponent: Item {
+        Row {  // how many comments, left of the importance
+          objectName: "linearComments"
+          visible: lc.detail && !!lc.dv && lc.dv.comments > 0
+          opacity: lc.textPart
+          x: lc.width - Style.space(12) - Style.space(20) - Style.space(12) - width
+          y: Style.space(21) - height / 2  // on one line with the identifier and the importance
+          spacing: Style.space(4)
+          Plain { text: "\u{F017A}"; font.pixelSize: Style.space(15); color: view.linearInk.card; elide: Text.ElideNone }
+          Plain { objectName: "linearCommentsN"; text: lc.dv ? lc.dv.comments + (lc.dv.more ? "+" : "") : ""; font.pixelSize: Style.font.bodySmall; font.bold: true; color: view.soft; elide: Text.ElideNone }
         }
-      }
-      Rectangle {
-        objectName: "linearPicsMore"
-        visible: lc.pics.length > 3
-        width: Style.space(30); height: Style.space(30); radius: Theme.radius(Style.space(6))
-        color: Theme.fill(Theme.fg(moreMouse.containsMouse ? 0.14 : 0.08))
-        border.width: 1; border.color: Theme.edge(Theme.stroke(0.14), moreMouse.containsMouse, false)
-        Plain { anchors.centerIn: parent; text: "+" + (lc.pics.length - 3); font.pixelSize: Style.font.caption; font.bold: true; color: view.soft; elide: Text.ElideNone }
-        MouseArea { id: moreMouse; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: lc.picAt = 3 }
+        Flickable {  // the description, in plain words: as many lines as there is room for, the rest on the wheel
+          id: descFlick
+          objectName: "linearDesc"
+          visible: lc.detail
+          opacity: lc.textPart
+          x: Style.space(12)
+          y: titleText.y + titleText.height + Style.space(6)
+          width: lc.width - Style.space(30)
+          height: Math.max(0, lc.height - Style.space(10) - Style.space(30) - Style.space(6) - y)
+          clip: true
+          contentHeight: descText.height
+          boundsBehavior: Flickable.StopAtBounds
+          Plain {
+            id: descText
+            objectName: "linearDescText"
+            width: descFlick.width
+            wrapMode: Text.Wrap
+            maximumLineCount: 400
+            font.pixelSize: Style.font.bodySmall
+            color: view.soft
+            text: !lc.dv || (lc.dv.busy && lc.dv.desc === "") ? "\u2026" : lc.dv.desc !== "" ? lc.dv.desc
+              : lc.dv.why ? "Opis se ne da pročitati" : "Bez opisa"
+          }
+        }
+        Rectangle {  // where the wheel is in the description
+          objectName: "linearDescBar"
+          visible: lc.detail && descFlick.contentHeight > descFlick.height + 1
+          opacity: lc.textPart
+          x: lc.width - Style.space(8)
+          width: Style.space(3); radius: Theme.radius(width / 2)
+          height: Math.max(Style.space(8), descFlick.height * descFlick.height / Math.max(1, descFlick.contentHeight))
+          y: descFlick.y + (descFlick.height - height) * descFlick.contentY / Math.max(1, descFlick.contentHeight - descFlick.height)
+          color: Theme.fg(0.4)
+        }
+        Row {  // the pictures of the description: three, then "+N"
+          objectName: "linearPics"
+          visible: lc.detail && lc.pics.length > 0 && lc.picAt < 0
+          opacity: lc.textPart
+          x: Style.space(12) + Style.space(30) + (lc.prSign !== "" ? Style.space(26) : 0)
+          y: lc.height - Style.space(10) - Style.space(30)
+          spacing: Style.space(6)
+          Repeater {
+            model: lc.detail ? lc.pics.slice(0, 3) : []
+            ClippingRectangle {
+              id: thumb
+              required property string modelData
+              required property int index
+              objectName: "linearPic"
+              width: Style.space(54); height: Style.space(30)
+              radius: Theme.radius(Style.space(6))
+              color: Theme.fg(0.08)
+              border.width: Theme.edgeWidth(thumbMouse.containsMouse ? 2 : 1, false)
+              border.color: Theme.edge(thumbMouse.containsMouse ? view.linearInk.card : Theme.stroke(0.18), thumbMouse.containsMouse, false)
+              Image { anchors.fill: parent; source: "file://" + thumb.modelData; fillMode: Image.PreserveAspectCrop; asynchronous: true; sourceSize.width: Style.space(108) }
+              MouseArea { id: thumbMouse; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: lc.picAt = thumb.index }
+            }
+          }
+          Rectangle {
+            objectName: "linearPicsMore"
+            visible: lc.pics.length > 3
+            width: Style.space(30); height: Style.space(30); radius: Theme.radius(Style.space(6))
+            color: Theme.fill(Theme.fg(moreMouse.containsMouse ? 0.14 : 0.08))
+            border.width: 1; border.color: Theme.edge(Theme.stroke(0.14), moreMouse.containsMouse, false)
+            Plain { anchors.centerIn: parent; text: "+" + (lc.pics.length - 3); font.pixelSize: Style.font.caption; font.bold: true; color: view.soft; elide: Text.ElideNone }
+            MouseArea { id: moreMouse; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: lc.picAt = 3 }
+          }
+        }
       }
     }
     Chip {  // 1.85.0: copies the task's Linear branch name (wl-copy; nothing in demo)
@@ -2064,35 +2062,49 @@ Item {
       x: lc.big ? lc.width - Style.space(10) - Style.space(B.SIZE) - Style.space(8) - (branchButton.visible ? branchButton.width + Style.space(8) : 0) - width : lc.width - Style.space(8) - width
       y: lc.big ? lc.height - Style.space(10) - Style.space(B.SIZE) + (Style.space(B.SIZE) - height) / 2 : (lc.height - height) / 2
     }
-    MouseArea {  // 1.99.0: while the details grow, a second click of a double one must not land on a button that is not seen yet
-      objectName: "linearGuard"
+    Loader {  // over everything else: back, the guard of the way there and the picture
       anchors.fill: parent
-      visible: lc.detail && lc.textPart < 1
-    }
-    Rectangle {  // 1.83.0: one picture over the whole card; ‹ › go through them, the top ‹ back to the details
-      objectName: "linearPicView"
-      visible: lc.detail && lc.picAt >= 0 && lc.picAt < lc.pics.length
-      anchors.fill: parent
-      radius: lc.round
-      color: Qt.darker(Theme.ground, 1.4)
-      border.width: 1
-      border.color: Theme.stroke(0.12)
-      MouseArea { anchors.fill: parent; hoverEnabled: true }  // nothing under it takes a click
-      Image {
-        objectName: "linearPicImage"
-        x: Style.space(46); y: Style.space(10)
-        width: parent.width - Style.space(92); height: parent.height - Style.space(20)
-        source: parent.visible ? "file://" + lc.pics[lc.picAt] : ""
-        fillMode: Image.PreserveAspectFit
-        asynchronous: true
+      active: lc.detail
+      sourceComponent: Item {
+        Chip {  // 1.83.0: back to the list
+          objectName: "linearBack"
+          visible: lc.detail
+          z: lc.textPart < 1 ? 1 : 0  // over the guard below: it works in the middle of the way too
+          x: Style.space(10); y: Style.space(7)
+          glyph: "\u{F0141}"; tip: "Natrag"; tipLeft: true; tipBelow: true
+          onClicked: view.otok.linearDetailClose()
+        }
+        MouseArea {  // 1.99.0: while the details grow, a second click of a double one must not land on a button that is not seen yet
+          objectName: "linearGuard"
+          anchors.fill: parent
+          visible: lc.detail && lc.textPart < 1
+        }
+        Rectangle {  // 1.83.0: one picture over the whole card; ‹ › go through them, the top ‹ back to the details
+          objectName: "linearPicView"
+          visible: lc.detail && lc.picAt >= 0 && lc.picAt < lc.pics.length
+          anchors.fill: parent
+          radius: lc.round
+          color: Qt.darker(Theme.ground, 1.4)
+          border.width: 1
+          border.color: Theme.stroke(0.12)
+          MouseArea { anchors.fill: parent; hoverEnabled: true }  // nothing under it takes a click
+          Image {
+            objectName: "linearPicImage"
+            x: Style.space(46); y: Style.space(10)
+            width: parent.width - Style.space(92); height: parent.height - Style.space(20)
+            source: parent.visible ? "file://" + lc.pics[lc.picAt] : ""
+            fillMode: Image.PreserveAspectFit
+            asynchronous: true
+          }
+          Chip { objectName: "linearPicBack"; x: Style.space(10); y: Style.space(7); glyph: "\u{F0141}"; tip: "Natrag"; tipLeft: true; tipBelow: true; onClicked: lc.picAt = -1 }
+          Chip { objectName: "linearPicPrev"; visible: lc.pics.length > 1; x: Style.space(10); y: (parent.height - height) / 2; glyph: "\u{F0141}"; tip: "Prethodna"; tipLeft: true
+            onClicked: lc.picAt = (lc.picAt + lc.pics.length - 1) % lc.pics.length }
+          Chip { objectName: "linearPicNext"; visible: lc.pics.length > 1; x: parent.width - Style.space(10) - width; y: (parent.height - height) / 2; glyph: "\u{F0142}"; tip: "Sljedeća"; tipRight: true
+            onClicked: lc.picAt = (lc.picAt + 1) % lc.pics.length }
+          Plain { objectName: "linearPicCount"; x: parent.width - Style.space(10) - width; y: parent.height - Style.space(12) - height; text: (lc.picAt + 1) + "/" + lc.pics.length
+            font.pixelSize: Style.font.caption; font.bold: true; color: view.soft; elide: Text.ElideNone }
+        }
       }
-      Chip { objectName: "linearPicBack"; x: Style.space(10); y: Style.space(7); glyph: "\u{F0141}"; tip: "Natrag"; tipLeft: true; tipBelow: true; onClicked: lc.picAt = -1 }
-      Chip { objectName: "linearPicPrev"; visible: lc.pics.length > 1; x: Style.space(10); y: (parent.height - height) / 2; glyph: "\u{F0141}"; tip: "Prethodna"; tipLeft: true
-        onClicked: lc.picAt = (lc.picAt + lc.pics.length - 1) % lc.pics.length }
-      Chip { objectName: "linearPicNext"; visible: lc.pics.length > 1; x: parent.width - Style.space(10) - width; y: (parent.height - height) / 2; glyph: "\u{F0142}"; tip: "Sljedeća"; tipRight: true
-        onClicked: lc.picAt = (lc.picAt + 1) % lc.pics.length }
-      Plain { objectName: "linearPicCount"; x: parent.width - Style.space(10) - width; y: parent.height - Style.space(12) - height; text: (lc.picAt + 1) + "/" + lc.pics.length
-        font.pixelSize: Style.font.caption; font.bold: true; color: view.soft; elide: Text.ElideNone }
     }
   }
   // The round button with Linear's mark that opens a task in Linear (the big card, and a row on the mouse).
