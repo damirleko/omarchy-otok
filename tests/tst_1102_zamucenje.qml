@@ -4,6 +4,7 @@ import QtQuick
 import QtTest
 import Quickshell.Hyprland
 import "../Notes.js" as N
+import "izvor.js" as Izvor
 
 Item {
   id: root
@@ -13,15 +14,15 @@ Item {
 
   function read(f) { var x = new XMLHttpRequest(); x.open("GET", Qt.resolvedUrl("../" + f), false); x.send(); return x.responseText }
   function service() {
-    var s = Qt.createQmlObject(read("Service.qml").replace("Island { otok: root }", "Item {}"), root, Qt.resolvedUrl("../Service.qml"))
+    var s = Qt.createQmlObject(Izvor.strict(read("Service.qml"), "Service.qml").replace("Island { otok: root }", "Item {}").text, root, Qt.resolvedUrl("../Service.qml"))
     s.demo = true
     s.at = "DP-1"
     return s
   }
   function island(svc) {
     testOtok = svc
-    return Qt.createQmlObject(read("Island.qml").replace(/^.*(WlrLayershell|BackgroundEffect)\..*$/mg, "").replace("anchors { top: true; left: true; right: true }", "width: 1920")
-      .replace("required property var otok", "property var otok: root.testOtok").replace("required property var modelData", "property var modelData: root.testScreen"), root, Qt.resolvedUrl("../Island.qml"))
+    return Qt.createQmlObject(Izvor.strict(read("Island.qml"), "Island.qml").replace(/^.*(WlrLayershell|BackgroundEffect)\..*$/mg, "").replace("anchors { top: true; left: true; right: true }", "width: 1920")
+      .replace("required property var otok", "property var otok: root.testOtok").replace("required property var modelData", "property var modelData: root.testScreen").text, root, Qt.resolvedUrl("../Island.qml"))
   }
   function fullscreen(on) {
     Hyprland.focusedMonitor = { name: "DP-1", activeWorkspace: { id: 1, hasFullscreen: on } }

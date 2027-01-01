@@ -4,6 +4,7 @@ import Quickshell
 import qs.Commons
 import qs.Commons as Commons
 import ".."
+import "izvor.js" as Izvor
 
 // 1.100.0: the four areas of the big overview (PRs or Linear, the day, the quick notes and what stands in their place, the limits)
 // are as high as each other, 162, with a row of cards on top and without it, whatever is in them.
@@ -159,7 +160,7 @@ Item {
       other("Gemini", "5h", 20), other("Gemini", "tj", 77), other("Google", "tj", 50)]
   }
   function loadRealService() {
-    return Qt.createQmlObject(read("Service.qml").replace("Island { otok: root }", "Item {}"), root, Qt.resolvedUrl("../Service.qml"))
+    return Qt.createQmlObject(Izvor.strict(read("Service.qml"), "Service.qml").replace("Island { otok: root }", "Item {}").text, root, Qt.resolvedUrl("../Service.qml"))
   }
   function prefsOf(svc) {
     for (var i = 0; i < svc.data.length; i++)

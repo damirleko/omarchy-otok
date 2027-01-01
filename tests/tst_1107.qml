@@ -4,6 +4,7 @@ import Quickshell
 import qs.Commons
 import qs.Commons as Commons
 import ".."
+import "izvor.js" as Izvor
 
 // 1.107.0: the big overview stays calm when something arrives. A question of an agent lies over both sides (the sides stay
 // level and the overview 940 wide), the row of cards stands still under the mouse, the top slides to its new height (the
@@ -189,16 +190,16 @@ Item {
   property var testScreen: ({ name: "T", width: 1920, height: 1080 })
   function read(f) { var x = new XMLHttpRequest(); x.open("GET", Qt.resolvedUrl("../" + f), false); x.send(); return x.responseText }
   function service() {
-    var s = Qt.createQmlObject(read("Service.qml").replace("Island { otok: root }", "Item {}"), root, Qt.resolvedUrl("../Service.qml"))
+    var s = Qt.createQmlObject(Izvor.strict(read("Service.qml"), "Service.qml").replace("Island { otok: root }", "Item {}").text, root, Qt.resolvedUrl("../Service.qml"))
     s.demo = true
     return s
   }
   function loadIsland(s) {
     testOtok = s
-    var src = read("Island.qml").replace(/^.*(WlrLayershell|BackgroundEffect)\..*$/mg, "")
+    var src = Izvor.strict(read("Island.qml"), "Island.qml").replace(/^.*(WlrLayershell|BackgroundEffect)\..*$/mg, "")
       .replace("anchors { top: true; left: true; right: true }", "width: 1920")
       .replace("required property var otok", "property var otok: root.testOtok")
-      .replace("required property var modelData", "property var modelData: root.testScreen")
+      .replace("required property var modelData", "property var modelData: root.testScreen").text
     return Qt.createQmlObject(src, root, Qt.resolvedUrl("../Island.qml"))
   }
 

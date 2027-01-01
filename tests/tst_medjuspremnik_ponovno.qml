@@ -2,6 +2,7 @@ import QtQuick
 import QtTest
 import Quickshell
 import ".."
+import "izvor.js" as Izvor
 
 // wl-paste can end while the clipboard is the shown thing: it is started again after a while. The mock Process keeps `running`
 // as the binding gives it, so a start again shows as it going false and then true.
@@ -19,8 +20,8 @@ Item {
     property var s: null
 
     function init() {
-      s = Qt.createQmlObject(read("Service.qml").replace("Island { otok: root }", "Item {}")
-        .replace("function takeClip(line) {", "property alias clipProc: clipWatch\n  function takeClip(line) {"), root, Qt.resolvedUrl("../Service.qml"))
+      s = Qt.createQmlObject(Izvor.strict(read("Service.qml"), "Service.qml").replace("Island { otok: root }", "Item {}")
+        .replace("function takeClip(line) {", "property alias clipProc: clipWatch\n  function takeClip(line) {").text, root, Qt.resolvedUrl("../Service.qml"))
       s.jotView = "clips"
     }
     function cleanup() { s.destroy(); wait(1) }

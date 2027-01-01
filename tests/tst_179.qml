@@ -4,6 +4,7 @@ import Quickshell
 import qs.Commons
 import qs.Commons as Commons
 import ".."
+import "izvor.js" as Izvor
 
 // 1.79.0 (cjelina B): kartice Karlovih događaja (otvoren, spojen, odobren, traži izmjene, zatvoren), popis do 3 retka, red čekanja.
 // Pravi Service, Island i IslandRow; lažni samo Quickshell (tests/mock_qs). Ne zaključava izgled: provjerava što piše i što klik otvara.
@@ -19,15 +20,15 @@ Item {
   function read(f) { var x = new XMLHttpRequest(); x.open("GET", Qt.resolvedUrl("../" + f), false); x.send(); return x.responseText }
   // Service sa špijunom: što je openPr dobio (u probnom načinu ništa ne otvara).
   function service() {
-    var src = read("Service.qml").replace("Island { otok: root }", "Item {}").replace("function openPr(job) {", "property var spied: []\n  function openPr(job) { spied = spied.concat([job.url])\n   ")
+    var src = Izvor.strict(read("Service.qml"), "Service.qml").replace("Island { otok: root }", "Item {}").replace("function openPr(job) {", "property var spied: []\n  function openPr(job) { spied = spied.concat([job.url])\n   ").text
     var s = Qt.createQmlObject(src, root, Qt.resolvedUrl("../Service.qml"))
     s.demo = true
     return s
   }
   function island(svc) {
     testOtok = svc
-    return Qt.createQmlObject(read("Island.qml").replace(/^.*(WlrLayershell|BackgroundEffect)\..*$/mg, "").replace("anchors { top: true; left: true; right: true }", "width: 1920")
-      .replace("required property var otok", "property var otok: root.testOtok").replace("required property var modelData", "property var modelData: root.testScreen"), root, Qt.resolvedUrl("../Island.qml"))
+    return Qt.createQmlObject(Izvor.strict(read("Island.qml"), "Island.qml").replace(/^.*(WlrLayershell|BackgroundEffect)\..*$/mg, "").replace("anchors { top: true; left: true; right: true }", "width: 1920")
+      .replace("required property var otok", "property var otok: root.testOtok").replace("required property var modelData", "property var modelData: root.testScreen").text, root, Qt.resolvedUrl("../Island.qml"))
   }
   function find(item, name, out) { out = out || []; if (!item) return out; if (item.objectName === name) out.push(item); var k = item.children || []; for (var i = 0; i < k.length; i++) find(k[i], name, out); return out }
   function shownOf(item, name) { return find(item, name).filter(function(t) { return t.visible }) }

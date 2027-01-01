@@ -4,6 +4,7 @@ import Quickshell
 import qs.Commons
 import qs.Commons as Commons
 import ".."
+import "izvor.js" as Izvor
 
 // Odgovori na Claudeova pitanja s više pitanja i s više dopuštenih odgovora (1.65.0): skice A (kvačice), B (jedan odgovor vodi dalje),
 // C (pregled prije slanja). Pravi Service, Island i Overview; odabir živi u Service.drafts.
@@ -34,7 +35,7 @@ Item {
     var xhr = new XMLHttpRequest()
     xhr.open("GET", Qt.resolvedUrl("../Service.qml"), false)
     xhr.send()
-    var src = xhr.responseText.replace("Island { otok: root }", "Item {}")
+    var src = Izvor.strict(xhr.responseText, "Service.qml").replace("Island { otok: root }", "Item {}").text
     var svc = Qt.createQmlObject(src, root, Qt.resolvedUrl("../Service.qml"))
     if (!svc) throw new Error("Service.qml se ne može učitati (QML_XHR_ALLOW_FILE_READ=1)")
     svc.demo = true
@@ -47,10 +48,10 @@ Item {
     xhr.open("GET", Qt.resolvedUrl("../Island.qml"), false)
     xhr.send()
     testOtok = svc
-    var src = xhr.responseText.replace(/^.*(WlrLayershell|BackgroundEffect)\..*$/mg, "")
+    var src = Izvor.strict(xhr.responseText, "Island.qml").replace(/^.*(WlrLayershell|BackgroundEffect)\..*$/mg, "")
       .replace("anchors { top: true; left: true; right: true }", "width: 1920")
       .replace("required property var otok", "property var otok: root.testOtok")
-      .replace("required property var modelData", "property var modelData: root.testScreen")
+      .replace("required property var modelData", "property var modelData: root.testScreen").text
     return Qt.createQmlObject(src, root, Qt.resolvedUrl("../Island.qml"))
   }
 

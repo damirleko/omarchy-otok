@@ -2,6 +2,7 @@ import QtQuick
 import QtTest
 import Quickshell
 import ".."
+import "izvor.js" as Izvor
 
 // 1.93.0: a row of the day has the sign of its state at its end and writes no time; the time of a job and of a notification is in
 // the bubble on the mouse.
@@ -47,7 +48,7 @@ Item {
   readonly property var agentRows: [{ id: "a1", kind: "work", jobs: [{ key: "amp:T-1", name: "Amp", app: "amp", avatar: "", text: "Sređujem palete", said: "Zadnja riječ", since: Date.now() - 90000 }] }]
 
   function setup(opts) {
-    var s = Qt.createQmlObject(read("Service.qml").replace("Island { otok: root }", "Item {}"), root, Qt.resolvedUrl("../Service.qml"))
+    var s = Qt.createQmlObject(Izvor.strict(read("Service.qml"), "Service.qml").replace("Island { otok: root }", "Item {}").text, root, Qt.resolvedUrl("../Service.qml"))
     s.demo = true
     s.todayView = opts.view || "rows"
     s.listKind = "prs"

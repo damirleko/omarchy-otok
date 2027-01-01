@@ -4,6 +4,7 @@ import Quickshell
 import Quickshell.Wayland
 import qs.Commons
 import ".."
+import "izvor.js" as Izvor
 
 // 1.112.0: a job that made a pull request turns its drop into the sign of it, and jobs that are done together are one drop
 // with their number. The real Service and AgentDrop.
@@ -16,7 +17,7 @@ Item {
   function find(item, name, out) { out = out || []; if (!item) return out; if (item.objectName === name) out.push(item); var k = item.children || []; for (var i = 0; i < k.length; i++) find(k[i], name, out); return out }
   function shown(item, name) { return find(item, name).filter(function(x) { return x.visible && x.opacity > 0.01 }) }
   function service() {
-    var s = Qt.createQmlObject(read("Service.qml").replace("Island { otok: root }", "Item {}"), root, Qt.resolvedUrl("../Service.qml"))
+    var s = Qt.createQmlObject(Izvor.strict(read("Service.qml"), "Service.qml").replace("Island { otok: root }", "Item {}").text, root, Qt.resolvedUrl("../Service.qml"))
     s.addMini({ withClock: true, screenName: "DP-1", calendarOpen: false, clock: null,
       spout: function() { return Qt.point(100, 26) }, box: function() { return Qt.rect(80, 0, 100, 26) } })
     return s

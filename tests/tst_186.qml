@@ -4,6 +4,7 @@ import Quickshell
 import qs.Commons
 import qs.Commons as Commons
 import ".."
+import "izvor.js" as Izvor
 
 // 1.86.0: a click on the gauge of the limits chooses their view: cards, rows or rings.
 Item {
@@ -126,7 +127,7 @@ Item {
       other("Gemini", "5h", 20), other("Gemini", "tj", 77), other("Google", "tj", 50)]
   }
   function loadRealService() {
-    return Qt.createQmlObject(read("Service.qml").replace("Island { otok: root }", "Item {}"), root, Qt.resolvedUrl("../Service.qml"))
+    return Qt.createQmlObject(Izvor.strict(read("Service.qml"), "Service.qml").replace("Island { otok: root }", "Item {}").text, root, Qt.resolvedUrl("../Service.qml"))
   }
   function prefsOf(svc) {
     for (var i = 0; i < svc.data.length; i++)

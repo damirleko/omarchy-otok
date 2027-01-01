@@ -6,6 +6,7 @@ import Quickshell
 import qs.Commons
 import qs.Commons as Commons
 import ".."
+import "izvor.js" as Izvor
 
 // 1.70.0: the activities (the recording, the music, the agents that work, the reminders) as cards over both sides of the big
 // overview, and both sides as wide. First the pure part (Activities.js, TestCase "Activities170"); then the real
@@ -1145,7 +1146,7 @@ Item {
       xhr.open("GET", Qt.resolvedUrl("../Service.qml"), false)
       xhr.send()
       verify(xhr.responseText.indexOf("Island { otok: root }") >= 0, "../Service.qml ne sadrži očekivani Island { otok: root } (pokreni s QML_XHR_ALLOW_FILE_READ=1)")
-      return Qt.createQmlObject(xhr.responseText.replace("Island { otok: root }", "Item {}"), root, Qt.resolvedUrl("../Service.qml"))
+      return Qt.createQmlObject(Izvor.strict(xhr.responseText, "Service.qml").replace("Island { otok: root }", "Item {}").text, root, Qt.resolvedUrl("../Service.qml"))
     }
     function test_the_moment_of_the_pause_is_kept_while_the_island_runs() {
       var svc = loadRealService()

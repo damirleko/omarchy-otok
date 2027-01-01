@@ -5,6 +5,7 @@ import qs.Commons
 import qs.Commons as Commons
 import ".."
 import "../Notes.js" as N
+import "izvor.js" as Izvor
 
 // 1.75.0: dva prikaza otvorenih PR-ova (velika i male kartice, ili samo male), izbor se pamti. Overview, mock otoka i pravi Service.
 Item {
@@ -20,23 +21,23 @@ Item {
   // demo: no processes of its own; without it the service starts the watchers (mocks here) and asks inbox.py.
   function service(demo) {
     // Besides: the runs of inbox.py are kept in `ran`, for a test to end them.
-    var src = read("Service.qml").replace("Island { otok: root }", "Item {}").replace("property int inboxCalls: 0", "property int inboxCalls: 0; property var ran: []")
-      .replace(".concat(args); p.running = true }", ".concat(args); p.running = true; root.ran = root.ran.concat([p]) }")
+    var src = Izvor.strict(read("Service.qml"), "Service.qml").replace("Island { otok: root }", "Item {}").replace("property int inboxCalls: 0", "property int inboxCalls: 0; property var ran: []")
+      .replace(".concat(args); p.running = true }", ".concat(args); p.running = true; root.ran = root.ran.concat([p]) }").text
     var s = Qt.createQmlObject(src, root, Qt.resolvedUrl("../Service.qml"))
     s.demo = demo !== false
     return s
   }
   function island(svc) {
     testOtok = svc
-    return Qt.createQmlObject(read("Island.qml").replace(/^.*(WlrLayershell|BackgroundEffect)\..*$/mg, "").replace("anchors { top: true; left: true; right: true }", "width: 1920")
-      .replace("required property var otok", "property var otok: root.testOtok").replace("required property var modelData", "property var modelData: root.testScreen"), root, Qt.resolvedUrl("../Island.qml"))
+    return Qt.createQmlObject(Izvor.strict(read("Island.qml"), "Island.qml").replace(/^.*(WlrLayershell|BackgroundEffect)\..*$/mg, "").replace("anchors { top: true; left: true; right: true }", "width: 1920")
+      .replace("required property var otok", "property var otok: root.testOtok").replace("required property var modelData", "property var modelData: root.testScreen").text, root, Qt.resolvedUrl("../Island.qml"))
   }
   function bar(svc) {
     fakeBar = { shell: { serviceFor: function() { return svc } } }
-    var src = read("BarWidget.qml").replace("import qs.Ui\n", "").replace("BarWidget {", "Item { property var bar: root.fakeBar; property bool vertical: false; property real barSize: 26; property string moduleName2")
+    var src = Izvor.strict(read("BarWidget.qml"), "BarWidget.qml").replace("import qs.Ui\n", "").replace("BarWidget {", "Item { property var bar: root.fakeBar; property bool vertical: false; property real barSize: 26; property string moduleName2")
       .replace("property string moduleName2\n", "\n").replace('moduleName: "damir.otok"', "")
       .replace(/readonly property string screenName:.*$/m, 'readonly property string screenName: "DP-1"').replace("id: root", "id: bw").replace(/\broot\./g, "bw.").replace(/target: root\b/g, "target: bw").replace(/bw\.fakeBar/g, "root.fakeBar")
-      .replace(/(add|remove)Mini\(root\)/g, "$1Mini(bw)").replace(/: root\b(?!\.)/g, ": bw")
+      .replace(/(add|remove)Mini\(root\)/g, "$1Mini(bw)").replace(/: root\b(?!\.)/g, ": bw").text
     return Qt.createQmlObject(src, root, Qt.resolvedUrl("../BarWidget.qml"))
   }
   function find(item, name, out) { out = out || []; if (!item) return out; if (item.objectName === name) out.push(item); var k = item.children || []; for (var i = 0; i < k.length; i++) find(k[i], name, out); return out }
@@ -171,7 +172,7 @@ Item {
   }
   function jots(n) { var out = []; for (var i = 0; i < n; i++) out.push({ id: "n" + i, text: "bilješka " + i, at: "2025-12-13 22:40" }); return out }
   function loadRealService() {
-    var src = read("Service.qml").replace("Island { otok: root }", "Item {}")
+    var src = Izvor.strict(read("Service.qml"), "Service.qml").replace("Island { otok: root }", "Item {}").text
     return Qt.createQmlObject(src, root, Qt.resolvedUrl("../Service.qml"))
   }
   function prefsOf(svc) {
@@ -480,9 +481,8 @@ Item {
       gone(s)
     }
     function test_43_the_colors_of_the_cards_are_from_the_theme_and_there_is_no_hex_in_them() {
-      var src = read("Overview.qml"), from = src.indexOf("component ListCard"), to = src.indexOf("component DayPic")
-      verify(from > 0 && to > from)
-      var part = src.substring(from, to)
+      var part = ["ListCard", "PrRing", "Tag", "PrBase", "PrCard", "PrRow", "Pulse", "PickSign", "UndoButton", "TaskBase", "TaskCard",
+                  "LinearButton", "TaskBoard", "BoardCard", "TaskRow"].map(function(name) { return Izvor.component(read, name) }).join("\n")
       compare(part.match(/"#[0-9A-Fa-f]{3,8}"/g), null, "nema upisanih heksova u karticama")
       var s = setup({ openPrs: prs(3) }, [])
       mouseMove(s.view, 890, 5); wait(400)
@@ -868,9 +868,8 @@ Item {
       gone(r)
     }
     function test_18_the_cards_of_the_day_use_only_the_colors_of_the_theme() {
-      var src = read("Overview.qml"), from = src.indexOf("component DayCard"), to = src.indexOf("component ScrollList")
-      verify(from > 0 && to > from)
-      compare(src.substring(from, to).match(/"#[0-9A-Fa-f]{3,8}"/g), null)
+      var part = ["DayCard", "TodayRow"].map(function(name) { return Izvor.component(read, name) }).join("\n")
+      compare(part.match(/"#[0-9A-Fa-f]{3,8}"/g), null)
       var s = setup({ todayView: "cards", doneToday: jobsN(3, 1) }, []); wait(60)
       mouseMove(s.view, 890, 5); wait(400)
       var big = dbig(s), g = findByName(big, "cardGround")

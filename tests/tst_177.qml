@@ -7,6 +7,7 @@ import qs.Commons
 import qs.Commons as Commons
 import ".."
 import "../Wave.js" as W
+import "izvor.js" as Izvor
 
 // 1.77.0: ritam glazbe. Prvo čisti dio (Wave.js, "Wave177"), zatim Sound.qml i Wave.qml s lažnim PipeWireom ("Sound177"), pilula s pravim
 // Serviceom i BarWidgetom ("Pill177") i kartica glazbe u pravom Overviewu ("Card177").
@@ -20,17 +21,17 @@ Item {
   function find(item, name, out) { out = out || []; if (!item) return out; if (item.objectName === name) out.push(item); var k = item.children || []; for (var i = 0; i < k.length; i++) find(k[i], name, out); return out }
   function findByName(item, name) { var r = find(item, name); return r.length ? r[0] : null }
   function service() {
-    var src = read("Service.qml").replace("Island { otok: root }", "Item {}")
+    var src = Izvor.strict(read("Service.qml"), "Service.qml").replace("Island { otok: root }", "Item {}").text
     var s = Qt.createQmlObject(src, root, Qt.resolvedUrl("../Service.qml"))
     s.demo = true
     return s
   }
   function bar(svc) {
     fakeBar = { shell: { serviceFor: function() { return svc } } }
-    var src = read("BarWidget.qml").replace("import qs.Ui\n", "").replace("BarWidget {", "Item { property var bar: root.fakeBar; property bool vertical: false; property real barSize: 26; property string moduleName2")
+    var src = Izvor.strict(read("BarWidget.qml"), "BarWidget.qml").replace("import qs.Ui\n", "").replace("BarWidget {", "Item { property var bar: root.fakeBar; property bool vertical: false; property real barSize: 26; property string moduleName2")
       .replace("property string moduleName2\n", "\n").replace('moduleName: "damir.otok"', "")
       .replace(/readonly property string screenName:.*$/m, 'readonly property string screenName: "DP-1"').replace("id: root", "id: bw").replace(/\broot\./g, "bw.").replace(/target: root\b/g, "target: bw").replace(/bw\.fakeBar/g, "root.fakeBar")
-      .replace(/(add|remove)Mini\(root\)/g, "$1Mini(bw)").replace(/: root\b(?!\.)/g, ": bw")
+      .replace(/(add|remove)Mini\(root\)/g, "$1Mini(bw)").replace(/: root\b(?!\.)/g, ": bw").text
     return Qt.createQmlObject(src, root, Qt.resolvedUrl("../BarWidget.qml"))
   }
   function setWait(s, l) { s.rawWait = l; s.applyWait() }

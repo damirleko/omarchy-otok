@@ -3,6 +3,7 @@ import QtTest
 import Quickshell
 import qs.Commons as Commons
 import ".."
+import "izvor.js" as Izvor
 
 // Otok 1.67.0: otok zna kad je slijep. Pravi Service: popis `blind` iz onoga što javljaju watch.py i news.py, prag, nestajanje i točka u PillEnd.
 Item {
@@ -14,7 +15,7 @@ Item {
     var xhr = new XMLHttpRequest()
     xhr.open("GET", Qt.resolvedUrl("../Service.qml"), false)
     xhr.send()
-    var src = xhr.responseText.replace("Island { otok: root }", "Item {}")
+    var src = Izvor.strict(xhr.responseText, "Service.qml").replace("Island { otok: root }", "Item {}").text
     var svc = Qt.createQmlObject(src, root, Qt.resolvedUrl("../Service.qml"))
     if (!svc) throw new Error("Service.qml se ne može učitati (QML_XHR_ALLOW_FILE_READ=1)")
     svc.demo = true
@@ -268,10 +269,10 @@ Item {
       xhr.open("GET", Qt.resolvedUrl("../Island.qml"), false)
       xhr.send()
       root.testOtok = svc
-      var src = xhr.responseText.replace(/^.*(WlrLayershell|BackgroundEffect)\..*$/mg, "")
+      var src = Izvor.strict(xhr.responseText, "Island.qml").replace(/^.*(WlrLayershell|BackgroundEffect)\..*$/mg, "")
         .replace("anchors { top: true; left: true; right: true }", "width: 1920")
         .replace("required property var otok", "property var otok: root.testOtok")
-        .replace("required property var modelData", "property var modelData: root.testScreen")
+        .replace("required property var modelData", "property var modelData: root.testScreen").text
       return Qt.createQmlObject(src, root, Qt.resolvedUrl("../Island.qml"))
     }
   }

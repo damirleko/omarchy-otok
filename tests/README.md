@@ -15,6 +15,13 @@ Izlaz 0 samo kad je svaka datoteka stvarno pokrenula barem jedan test i nijedan 
 ispišu i ne broje; iz Orce se skripta sama pokrene izvan nje, da se `test_ask.py` ne preskoči. Nova datoteka
 `tst_*.qml` ili `test_*.py` ulazi sama. `qmllint` i dalje ide zasebno.
 
+## Izmijenjeni izvor (`izvor.js`)
+
+Test koji prije stvaranja mijenja izvor dodatka piše `Izvor.strict(read("Service.qml"), "Service.qml").replace(…).text`:
+zamjena koja ne nađe ništa baci „Zamjena nije našla ništa u …”, umjesto da test tiho radi s pravim kodom (pravi
+prozor, prava čekanja). Komponentu iz `Overview.qml` test traži po imenu, `Izvor.component(read, "ListCard")`: vrati
+njezin tekst iz `Overview.qml` ili cijelu `ListCard.qml` kad je preseljena, a inače baci „Nema komponente …”.
+
 ## Pokretanje iz korijena repozitorija
 
 Prije i poslije svake promjene otoka:

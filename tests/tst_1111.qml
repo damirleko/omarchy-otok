@@ -3,6 +3,7 @@ import QtTest
 import Quickshell
 import qs.Commons
 import ".."
+import "izvor.js" as Izvor
 
 // 1.111.0: the gap over Zapiši holds small cards of the list that is not chosen above (Linear under the PRs, PRs under Linear),
 // two by two, without making the overview higher. The real Service under the real Overview; Amp's row of the right side is what
@@ -35,10 +36,10 @@ Item {
   property var testScreen: ({ name: "T", width: 1000, height: 1100 })
   function loadIsland(s) {
     testOtok = s
-    var src = read("Island.qml").replace(/^.*(WlrLayershell|BackgroundEffect)\..*$/mg, "")
+    var src = Izvor.strict(read("Island.qml"), "Island.qml").replace(/^.*(WlrLayershell|BackgroundEffect)\..*$/mg, "")
       .replace("anchors { top: true; left: true; right: true }", "width: 1000")
       .replace("required property var otok", "property var otok: root.testOtok")
-      .replace("required property var modelData", "property var modelData: root.testScreen")
+      .replace("required property var modelData", "property var modelData: root.testScreen").text
     return Qt.createQmlObject(src, root, Qt.resolvedUrl("../Island.qml"))
   }
   Component { id: overviewComp; Overview { width: 940; rows: []; fresh: ({}); more: 0; live: true } }
@@ -52,7 +53,7 @@ Item {
     // opts: list ("prs" | "linear"), tasks (number), prs (number), amp (false: no gap).
     function open(opts) {
       opts = opts || {}
-      var s = Qt.createQmlObject(read("Service.qml").replace("Island { otok: root }", "Item {}"), root, Qt.resolvedUrl("../Service.qml"))
+      var s = Qt.createQmlObject(Izvor.strict(read("Service.qml"), "Service.qml").replace("Island { otok: root }", "Item {}").text, root, Qt.resolvedUrl("../Service.qml"))
       s.demo = true
       s.listKind = opts.list || "prs"
       s.limits = [limit("max", "5h", 21, true), limit("max", "tj", 40, true), limit("pro", "5h", 30, false), limit("pro", "tj", 10, false)]

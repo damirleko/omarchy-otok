@@ -5,6 +5,7 @@ import qs.Commons
 import qs.Commons as Commons
 import ".."
 import "../theme"
+import "izvor.js" as Izvor
 
 // 1.114.0: a bigger pill with bigger signs, and no rings. Real Service and BarWidget, on bars of 34, 28 and 26.
 Item {
@@ -17,16 +18,16 @@ Item {
 
   function read(f) { var x = new XMLHttpRequest(); x.open("GET", Qt.resolvedUrl("../" + f), false); x.send(); return x.responseText }
   function service() {
-    var s = Qt.createQmlObject(read("Service.qml").replace("Island { otok: root }", "Item {}"), root, Qt.resolvedUrl("../Service.qml"))
+    var s = Qt.createQmlObject(Izvor.strict(read("Service.qml"), "Service.qml").replace("Island { otok: root }", "Item {}").text, root, Qt.resolvedUrl("../Service.qml"))
     s.demo = true
     return s
   }
   function bar(svc) {
     fakeBar = { shell: { serviceFor: function() { return svc } } }
-    var src = read("BarWidget.qml").replace("import qs.Ui\n", "").replace("BarWidget {", "Item { property var bar: root.fakeBar; property bool vertical: false; property real barSize: root.tall; property string moduleName2")
+    var src = Izvor.strict(read("BarWidget.qml"), "BarWidget.qml").replace("import qs.Ui\n", "").replace("BarWidget {", "Item { property var bar: root.fakeBar; property bool vertical: false; property real barSize: root.tall; property string moduleName2")
       .replace("property string moduleName2\n", "\n").replace('moduleName: "damir.otok"', "")
       .replace(/readonly property string screenName:.*$/m, 'readonly property string screenName: "DP-1"').replace("id: root", "id: bw").replace(/\broot\./g, "bw.").replace(/target: root\b/g, "target: bw").replace(/bw\.fakeBar/g, "root.fakeBar").replace(/bw\.tall/g, "root.tall")
-      .replace(/(add|remove)Mini\(root\)/g, "$1Mini(bw)").replace(/: root\b(?!\.)/g, ": bw")
+      .replace(/(add|remove)Mini\(root\)/g, "$1Mini(bw)").replace(/: root\b(?!\.)/g, ": bw").text
     return Qt.createQmlObject(src, root, Qt.resolvedUrl("../BarWidget.qml"))
   }
   function all(item, name, out) {

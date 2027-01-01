@@ -5,6 +5,7 @@ import qs.Commons
 import qs.Commons as Commons
 import ".."
 import "../theme"
+import "izvor.js" as Izvor
 
 // 1.103.0: one place for the look (theme/Theme.qml), the choice of a theme (prefs.json), the settings screen behind the gear and
 // the themes "Omarchy boje" and "Omarchy" (corners from Style.cornerRadius, opaque, no blur). "Otok" keeps the values of 1.102.1 (bb27c36), on a dark and on a light theme.
@@ -15,8 +16,8 @@ Item {
 
   function read(f) { var x = new XMLHttpRequest(); x.open("GET", Qt.resolvedUrl("../" + f), false); x.send(); return x.responseText }
   function service() {
-    var src = read("Service.qml").replace("Island { otok: root }", "Item {}")
-      .replace("Timer { id: idle;", "property alias idleTimer: idle\n  Timer { id: idle;")  // the deadline of the keyboard, for the test
+    var src = Izvor.strict(read("Service.qml"), "Service.qml").replace("Island { otok: root }", "Item {}")
+      .replace("Timer { id: idle;", "property alias idleTimer: idle\n  Timer { id: idle;").text  // the deadline of the keyboard, for the test
     var s = Qt.createQmlObject(src, root, Qt.resolvedUrl("../Service.qml"))
     s.demo = true
     return s
@@ -48,16 +49,16 @@ Item {
   }
   function island(svc) {
     testOtok = svc
-    return Qt.createQmlObject(read("Island.qml").replace(/^.*(WlrLayershell|BackgroundEffect)\..*$/mg, "").replace("anchors { top: true; left: true; right: true }", "width: 1920")
-      .replace("required property var otok", "property var otok: root.testOtok").replace("required property var modelData", "property var modelData: root.testScreen"), root, Qt.resolvedUrl("../Island.qml"))
+    return Qt.createQmlObject(Izvor.strict(read("Island.qml"), "Island.qml").replace(/^.*(WlrLayershell|BackgroundEffect)\..*$/mg, "").replace("anchors { top: true; left: true; right: true }", "width: 1920")
+      .replace("required property var otok", "property var otok: root.testOtok").replace("required property var modelData", "property var modelData: root.testScreen").text, root, Qt.resolvedUrl("../Island.qml"))
   }
   function bar(svc) {
     fakeBar = { shell: { serviceFor: function() { return svc } } }
     var row = barRow.createObject(root)
-    var src = read("BarWidget.qml").replace("import qs.Ui\n", "").replace("BarWidget {", "Item { property var bar: root.fakeBar; property bool vertical: false; property real barSize: 26; property string moduleName2")
+    var src = Izvor.strict(read("BarWidget.qml"), "BarWidget.qml").replace("import qs.Ui\n", "").replace("BarWidget {", "Item { property var bar: root.fakeBar; property bool vertical: false; property real barSize: 26; property string moduleName2")
       .replace("property string moduleName2\n", "\n").replace('moduleName: "damir.otok"', "")
       .replace(/readonly property string screenName:.*$/m, 'readonly property string screenName: "DP-1"').replace("id: root", "id: bw").replace(/\broot\./g, "bw.").replace(/target: root\b/g, "target: bw").replace(/bw\.fakeBar/g, "root.fakeBar")
-      .replace(/(add|remove)Mini\(root\)/g, "$1Mini(bw)").replace(/: root\b(?!\.)/g, ": bw")
+      .replace(/(add|remove)Mini\(root\)/g, "$1Mini(bw)").replace(/: root\b(?!\.)/g, ": bw").text
     var w = Qt.createQmlObject(src, row.slot, Qt.resolvedUrl("../BarWidget.qml"))
     w.findClock()
     return { item: w, row: row }

@@ -3,6 +3,7 @@ import QtTest
 import Quickshell
 import qs.Commons
 import ".."
+import "izvor.js" as Izvor
 
 // 1.98.0: as the overview opens its cards come in from the top (fade, 16 px up into place) and the bars of the limits fill.
 // The real Service under the real Island (stripped of WlrLayershell/BackgroundEffect) and the real Overview.
@@ -19,10 +20,10 @@ Item {
   property var testScreen: ({ name: "T", width: 1100, height: 950 })
   function loadIsland(s) {
     testOtok = s
-    var src = read("Island.qml").replace(/^.*(WlrLayershell|BackgroundEffect)\..*$/mg, "")
+    var src = Izvor.strict(read("Island.qml"), "Island.qml").replace(/^.*(WlrLayershell|BackgroundEffect)\..*$/mg, "")
       .replace("anchors { top: true; left: true; right: true }", "width: 1100")
       .replace("required property var otok", "property var otok: root.testOtok")
-      .replace("required property var modelData", "property var modelData: root.testScreen")
+      .replace("required property var modelData", "property var modelData: root.testScreen").text
     return Qt.createQmlObject(src, root, Qt.resolvedUrl("../Island.qml"))
   }
 
@@ -55,7 +56,7 @@ Item {
     // The island with the overview asked for but not on the screen yet (its window is not there).
     function setup(opts) {
       opts = opts || {}
-      var s = Qt.createQmlObject(read("Service.qml").replace("Island { otok: root }", "Item {}"), root, Qt.resolvedUrl("../Service.qml"))
+      var s = Qt.createQmlObject(Izvor.strict(read("Service.qml"), "Service.qml").replace("Island { otok: root }", "Item {}").text, root, Qt.resolvedUrl("../Service.qml"))
       s.demo = true
       s.listKind = opts.list || "linear"
       s.limits = limits(21)

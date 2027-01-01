@@ -3,6 +3,7 @@ import QtTest
 import Quickshell
 import qs.Commons
 import ".."
+import "izvor.js" as Izvor
 
 // news.py says everything again with every message: the lists of the island change only when their content does. The real Service
 // under the real Overview, so that what comes while the overview is open is shown.
@@ -37,7 +38,7 @@ Item {
 
     function init() {
       mouseMove(root, root.width - 2, root.height - 2)
-      s = Qt.createQmlObject(read("Service.qml").replace("Island { otok: root }", "Item {}"), root, Qt.resolvedUrl("../Service.qml"))
+      s = Qt.createQmlObject(Izvor.strict(read("Service.qml"), "Service.qml").replace("Island { otok: root }", "Item {}").text, root, Qt.resolvedUrl("../Service.qml"))
       s.demo = true
     }
     function cleanup() { s.destroy(); wait(1) }
