@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # reply <to> <text>: answer from the island. To an Orca session id it goes to that
-# chat as if typed there; to ask:<id>, to the hook (ask.py) of a question Claude asks.
+# chat as if typed there; to t3:<thread>, on to that thread of T3 Code; to ask:<id>, to the hook (ask.py) of a question Claude asks.
 # Prints "ok", or "error: <why>".
 to="$1"; text="$2"
 # The shell may start this without a UTF-8 locale: bash would cut by bytes and the end of "čćšž" would be lost.
@@ -19,6 +19,28 @@ if [[ "$to" =~ ^ask:([0-9a-f]{32})$ ]]; then
     [[ -e "$file" ]] || { echo ok; exit 0; }
   done
   rm "$file" 2>/dev/null && echo "error: Claude ovdje više ne čeka odgovor" || echo ok
+  exit 0
+fi
+if [[ "$to" =~ ^t3:((mcp:)?[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})$ ]]; then
+  thread="${BASH_REMATCH[1]}"
+  command -v t3 >/dev/null 2>&1 || { echo "error: T3 nije instaliran"; exit 0; }
+  err=$(mktemp) || { echo "error: T3 Code nije primio poruku"; exit 0; }
+  # The words go through stdin ("-"), so they are never taken for an option; the options come before the arguments.
+  out=$(cd /tmp && printf %s "$text" | timeout 15 t3 thread send --json "$thread" - 2>"$err")
+  code=$?
+  said="$out $(<"$err")"
+  rm -f "$err"
+  if [[ $code == 0 ]] && printf %s "$out" | jq -e '.threadId | type == "string"' >/dev/null 2>&1; then
+    echo ok
+  elif [[ $code == 124 ]]; then
+    echo "error: T3 Code nije potvrdio, provjeri nit"  # stopped by timeout: the message may have arrived
+  elif [[ "$said" == *"No running T3 Code server"* ]]; then
+    echo "error: T3 Code nije upaljen"
+  elif [[ "$said" == *"The thread was not found"* ]]; then
+    echo "error: nit nije pronađena"
+  else
+    echo "error: T3 Code nije primio poruku"
+  fi
   exit 0
 fi
 [[ "$to" =~ ^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$ ]] || { echo "error: chat nije pronađen"; exit 0; }

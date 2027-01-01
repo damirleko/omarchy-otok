@@ -11,7 +11,7 @@ A Dynamic Island for the Omarchy bar: the clock in a pill that shows which AI ag
 <table>
 <tr>
 <td width="50%" valign="top"><img src="docs/slike/pill.png" alt="The pill at rest and while agents work"><br><b>Pill</b>: just a clock at rest, agent icons while they work.</td>
-<td width="50%" valign="top"><img src="docs/slike/question.png" alt="Card with a question from Claude and three answers"><br><b>Questions</b>: answer Claude and Orca right from the island.</td>
+<td width="50%" valign="top"><img src="docs/slike/question.png" alt="Card with a question from Claude and three answers"><br><b>Questions</b>: answer Claude, Orca and T3 Code right from the island.</td>
 </tr>
 <tr>
 <td width="50%" valign="top"><img src="docs/slike/pull-requests.png" alt="List of pull requests with check status"><br><b>Pull requests</b>: your open PRs and their checks.</td>
