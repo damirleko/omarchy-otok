@@ -744,66 +744,6 @@ Item {
       onClicked: if (jotRow.note) view.otok.tick(jotRow.note)
     }
   }
-  // The card of the upper lists (1.75.0), small (gray) or big (the color of its kind): its ground, its mouse and its bubble; what stands
-  // in it is the card's own (a PR below, the day). The colors are the theme's, a ground and an edge that grow while the
-  // mouse is on it or its steps are open. The ground of the big PR card grows stronger on news of it (1.76.0, `heat`).
-  component ListCard: Item {
-    id: card
-    property real enterRow: -1
-    readonly property real come: view.come(enterRow)
-    property bool away: false  // 1.99.0: the details are on their way out of it, or back into it
-    opacity: away ? 0 : come
-    property real groundW: width   // 1.99.0: the ground and what it shows may be smaller than the card (the details while they grow)
-    property real groundH: height
-    property real contentOpacity: 1
-    property alias slide: shift.x  // to the side, for a card that leaves
-    transform: Translate { id: shift; y: (1 - card.come) * Style.space(16) }  // drawn lower, the layout does not move
-    property bool big: false
-    property color ink: view.signInk.prs  // the color of the kind, for the big card
-    property bool lit: false  // open: it looks as if the mouse were on it
-    property real round: Theme.radius(Style.space(big ? 16 : 14))  // the radius of its ground
-    property real heat: 0  // the big card's ground grows stronger (a conflict that just came, a merge)
-    property string tipWords: ""  // what its bubble says (the overview's own bubble)
-    property bool bare: false  // no card: a line of the list that only stands there (a quiet of 3 h or more)
-    property real hitHeight: -1  // the mouse is on this much of the top of it (the steps of an open job have their own); -1: all
-    readonly property bool hovered: cardMouse.containsMouse
-    readonly property bool cardTip: true
-    property bool tipInside: false  // 1.83.0: its bubble stays inside it, over its foot (the big card of Linear: above it are the signs of the lists)
-    readonly property bool on: hovered || lit
-    default property alias content: inner.data
-    signal clicked()
-    signal rightClicked()
-    signal moved()
-    Rectangle {
-      objectName: "cardGround"
-      visible: !card.bare
-      width: card.groundW
-      height: card.groundH
-      radius: card.round
-      color: Theme.fill(card.big ? Util.alpha(card.ink, (card.on ? 0.16 : 0.11) + 0.17 * card.heat) : Theme.fg(card.on ? 0.12 : 0.07))
-      border.width: 1
-      border.color: Theme.edge(card.big ? Util.alpha(card.ink, card.on ? 0.50 : 0.36) : Theme.stroke(card.on ? 0.20 : 0.12), card.on, false, card.big ? card.ink : "")
-      Behavior on color { ColorAnimation { duration: Style.duration(140) } }
-      Behavior on border.color { ColorAnimation { duration: Style.duration(140) } }
-    }
-    // Under what stands in it, so a button in the card (a cross, a step) gets its own clicks.
-    MouseArea {
-      id: cardMouse
-      enabled: !card.bare
-      width: card.groundW
-      height: card.hitHeight >= 0 ? card.hitHeight : card.groundH
-      hoverEnabled: true
-      cursorShape: Qt.PointingHandCursor
-      acceptedButtons: Qt.LeftButton | Qt.RightButton
-      onPositionChanged: function(m) { if (view.mouseMoved(cardMouse, m)) card.moved() }
-      onClicked: function(e) { if (e.button === Qt.RightButton) card.rightClicked(); else card.clicked() }
-    }
-    Item { id: inner; width: card.groundW; height: card.groundH; opacity: card.contentOpacity; clip: card.groundW < card.width || card.groundH < card.height }
-    onHoveredChanged: view.tipHover(card, tipWords)
-    onMoved: view.tipMove(card, tipWords)
-    onTipWordsChanged: if (view.tipRow === card && tipWords) view.tipText = tipWords
-    Component.onDestruction: view.tipOff(card)
-  }
   // Karlo's picture: the trail's (news.py caches it) or, when the trail has none, the standing cache file; "" while neither loads, so that
   // his name stays. The two probes are never shown.
   property string avatarCache: Quickshell.env("HOME") + "/.cache/otok/avatar-karlocicko.png"
@@ -812,346 +752,6 @@ Item {
   Image { id: trailProbe; visible: false; cache: false; width: 1; height: 1; sourceSize: Qt.size(1, 1); source: view.trailAvatar.charAt(0) === "/" ? "file://" + view.trailAvatar : "" }
   Image { id: cacheProbe; visible: false; cache: false; width: 1; height: 1; sourceSize: Qt.size(1, 1); source: view.avatarCache.charAt(0) === "/" ? "file://" + view.avatarCache : "" }
   Timer { interval: 30000; repeat: true; running: view.live && cacheProbe.status === Image.Error; onTriggered: { var u = cacheProbe.source; cacheProbe.source = ""; cacheProbe.source = u } }  // the file may come after the island opened
-  // What a PR is, for its card and for its row (1.81.0): the readings of it, the words of its bubble, and what a click does.
-  component PrBase: ListCard {
-    required property var modelData
-    readonly property string author: modelData.author || ""  // empty for Damir's own
-    readonly property string kind: modelData.kind || ""
-    readonly property string number: "#" + String(modelData.url || "").split("/").pop()
-    readonly property string tag: author || view.prRepo(modelData)
-    readonly property bool draft: view.prDraft(modelData)
-    readonly property bool conflict: modelData.conflict === true
-    readonly property int comments: Math.max(0, Math.floor(Number(modelData.comments) || 0))
-    readonly property int total: Math.max(0, Math.floor(Number(modelData.total) || 0))
-    readonly property int done: Math.max(0, Math.min(total, Math.floor(Number(modelData.done) || 0)))
-    readonly property string mark: kind === "prmerged" ? "merged" : draft ? "draft" : kind === "prfail" ? "fail" : kind === "prwait" ? "wait"
-      : conflict ? "conf" : comments > 0 && !author ? "comm" : kind === "prdone" ? "ok" : "none"
-    readonly property bool ring: mark === "wait" && !author  // Damir's own PR whose checks run: a ring in place of the sign
-    readonly property bool red: kind === "prfail" && !author && !view.seenHere[modelData.url]  // Damir's own, failing, not seen yet
-    readonly property string checks: ({ prfail: "Provjere su pale", prwait: "Provjere traju", prdone: "Provjere su prošle", prmerged: "Spojen" })[kind] || "bez provjera"
-    readonly property string sign: ({ merged: "\u{F062D}", draft: "\u{F4DD}", fail: "\u{F015A}", wait: "\u{F0150}", conf: "\u{F0026}", comm: "\u{F0188}", ok: "\u{F05E1}" })[mark] || "\u{F09DE}"
-    // The conflict has no word (1.80.1): its sign says it, and the bubble has "sukob s mainom".
-    readonly property string word: mark === "merged" ? "spojeno" : author ? ""
-      : mark === "comm" ? comments + " " + N.plural(comments, "komentar", "komentara", "komentara") : mark === "wait" && total > 1 ? done + " / " + total : ""
-    readonly property color signInk: mark === "merged" ? view.signInk.prs : red ? view.otok.ink(Theme.urgent)
-      : mark === "conf" && !author ? view.otok.ink(Theme.urgent) : mark === "comm" ? view.otok.ink(Theme.warning)
-      : ring || mark === "ok" ? view.otok.ink(Theme.accent) : view.soft
-    // Karlo's round picture in place of his name (1.80.1); without a picture (none cached yet) his name stays.
-    readonly property string face: ["karlo", "karlocicko"].indexOf(author.toLowerCase()) >= 0 ? view.karloAvatar : ""
-    readonly property string stateText: {
-      var s = (face || authorTip ? author + " \u00B7 " : "") + (author ? view.prRepo(modelData) + " \u00B7 " : "") + (modelData.draft === true ? "nacrt \u00B7 " : "") + checks.toLowerCase()
-      return author ? s : s.charAt(0).toUpperCase() + s.slice(1)
-    }
-    // What the bubble adds to it: the conflict, the comments not settled (Damir's own), how far the checks are.
-    readonly property string moreText: [
-      conflict ? "sukob s mainom" : "",
-      comments > 0 && !author ? comments + " " + N.plural(comments, "neriješen komentar", "neriješena komentara", "neriješenih komentara") : "",
-      kind === "prwait" && total > 1 ? done + " od " + total + " provjera gotovo" : ""
-    ].filter(function(t) { return t !== "" }).join("\n")
-    property bool cut: false  // the title is cut, so the bubble has it whole
-    property bool authorTip: false  // the card shows neither Karlo's picture nor a name: the bubble says whose it is
-    // A row has no repository (1.81.0): for Damir's own PRs it is the first line of the bubble.
-    property bool rowTip: false
-    tipWords: (cut ? modelData.text + "\n" : "") + (rowTip && !author ? view.prRepo(modelData) + "\n" : "") + stateText + (moreText ? "\n" + moreText : "")
-    Accessible.name: number + " " + (modelData.text || "") + (word ? " " + word : "")
-    onClicked: view.otok.openPr(modelData)
-    onRightClicked: { view.otok.seenPr(modelData); var s = Object.assign({}, view.seenHere); s[modelData.url] = true; view.seenHere = s }
-  }
-  // One open PR as a card (1.75.0). Small (the number and the repository or author under the title) and the big one (the number, the tag,
-  // the title in up to four lines, the sign of the checks below) stand beside each other; the view of rows is PrRow (1.81.0).
-  // 1.76.0: the sign is the heaviest of what is the matter (checks failed, checks run, a conflict, comments not settled, checks passed),
-  // with its word ("2 komentara", "5 / 7", "spojeno") beside it, in the line under the title of a small card.
-  // Karlo's PR shows no comments, and its conflict is a gray sign without a word.
-  component PrCard: PrBase {
-    id: pc
-    cut: titleMeasure.truncated
-    property bool tall: false  // 1.111.0: the small card under Linear's list: the title in two lines, the number under the sign, nothing else
-    rowTip: tall  // it names no repository
-    authorTip: tall && author !== "" && face === ""
-    // Karlo's picture on a tall card stands after the number; with no room there before the title, in the bottom right corner, which the title leaves free.
-    readonly property bool faceCorner: tall && face !== "" && Style.space(10) + view.boldNumberRoom + Style.space(3 + 14 + 2) > titleX
-    readonly property real tallTop: (height - Style.space(20) - Style.space(2) - numberText.height) / 2  // of the sign with the number under it
-    readonly property real titleX: big ? Style.space(12) : tall ? Math.max(Style.space(50), Style.space(10 + 4) + view.boldNumberRoom) : Style.space(41)
-    readonly property real titleW: big ? width - Style.space(24) : width - titleX - Style.space(tall ? 8 : 11) - (faceCorner ? Style.space(16) : 0)
-    // The motion of the big card, only for the card the overview played it for (Overview: playFx).
-    readonly property bool fxOn: big && view.fxUrl === String(modelData.url)
-    objectName: big ? "prBig" : tall ? "underPr" : "prCard"
-    ink: big ? (red ? Theme.urgent : fxOn && mark === "conf" ? Qt.tint(view.signInk.prs, Util.alpha(Theme.urgent, view.fxHot)) : view.signInk.prs) : view.signInk.prs
-    heat: !big ? 0 : fxOn && mark === "conf" ? view.fxHot : mark === "merged" ? 0.88 : 0
-    // A new big card comes in, the merged one goes (a second after it says so). Never when the overview has only just opened.
-    ParallelAnimation {
-      id: enterAnim
-      NumberAnimation { target: pc; property: "opacity"; from: 0; to: 1; duration: Style.duration(350); easing.type: Easing.OutCubic }
-      NumberAnimation { target: pc; property: "scale"; from: 0.94; to: 1; duration: Style.duration(350); easing.type: Easing.OutCubic }
-    }
-    SequentialAnimation {
-      id: leaveAnim
-      PauseAnimation { duration: Style.duration(1000) }
-      ParallelAnimation {
-        NumberAnimation { target: pc; property: "opacity"; to: 0; duration: Style.duration(450); easing.type: Easing.OutCubic }
-        NumberAnimation { target: pc; property: "slide"; to: -Style.space(60); duration: Style.duration(450); easing.type: Easing.OutCubic }
-      }
-    }
-    NumberAnimation { id: wordIn; targets: [bigWord, smallWord]; property: "opacity"; from: 0; to: 1; duration: Style.duration(300); easing.type: Easing.OutCubic }
-    onMarkChanged: {
-      if (!big || !view.warm || Style.reduceMotion) return
-      if (word) wordIn.restart()
-      if (mark === "merged") leaveAnim.restart()
-    }
-    Component.onCompleted: if (big && view.warm && !Style.reduceMotion) enterAnim.start()
-    CutMeasure { id: titleMeasure; of: titleText }
-    Plain {  // the sign of the checks: small ones at the left in a field of 22, the big one below, from the left edge of the title
-      objectName: "prSign"
-      visible: !pc.ring
-      x: pc.big ? Style.space(12) : Style.space(10)
-      y: pc.big ? pc.height - height - Style.space(10) : pc.tall ? pc.tallTop + (Style.space(20) - height) / 2 : (pc.height - height) / 2
-      width: Style.space(pc.big ? 24 : 22)
-      horizontalAlignment: pc.big ? Text.AlignLeft : Text.AlignHCenter
-      elide: Text.ElideNone
-      font.pixelSize: Style.space(pc.big ? 22 : 18)
-      color: pc.signInk
-      text: pc.sign
-      scale: pc.fxOn ? view.fxPop : 1
-      transform: Translate { x: pc.fxOn ? Style.space(5) * Math.sin(view.fxShake * 23.8) * (1 - view.fxShake) : 0 }
-    }
-    PrRing {
-      live: view.live
-      objectName: "prRing"
-      visible: pc.ring
-      width: Style.space(pc.big ? 24 : 20)
-      x: pc.big ? Style.space(12) : Style.space(10) + (Style.space(22) - width) / 2
-      y: pc.big ? pc.height - height - Style.space(10) + Style.space(1) : pc.tall ? pc.tallTop : (pc.height - height) / 2
-      line: Style.space(pc.big ? 3 : 2.5)
-      tint: pc.signInk
-      done: pc.done
-      total: pc.total
-    }
-    Plain {  // the word of the big card, beside its sign
-      id: bigWord
-      objectName: "prWord"
-      visible: pc.big && pc.word !== ""
-      x: Style.space(12) + Style.space(30)
-      y: pc.height - Style.space(10) - Style.space(22) / 2 - height / 2 - Style.space(3)
-      width: pc.width - x - Style.space(12)
-      font.pixelSize: Style.font.subtitle
-      font.bold: true
-      color: pc.signInk
-      text: pc.word
-    }
-    Rectangle {  // the big card while checks run: a light line along the bottom (not with Style.reduceMotion)
-      objectName: "prLine"
-      visible: pc.big && pc.ring && !Style.reduceMotion
-      x: Style.space(16); y: pc.height - Style.space(4)
-      width: pc.width - Style.space(32); height: Style.space(3)
-      color: "transparent"
-      clip: true
-      Rectangle {
-        id: runner
-        width: Style.space(100); height: parent.height; radius: Theme.radius(height / 2)
-        gradient: Gradient {
-          orientation: Gradient.Horizontal
-          GradientStop { position: 0; color: Util.alpha(pc.signInk, 0) }
-          GradientStop { position: 0.5; color: pc.signInk }
-          GradientStop { position: 1; color: Util.alpha(pc.signInk, 0) }
-        }
-        NumberAnimation on x { running: pc.big && pc.ring && !Style.reduceMotion && view.live; from: -runner.width; to: pc.width - Style.space(32); duration: 1800; loops: Animation.Infinite }
-      }
-    }
-    Plain {
-      id: numberText
-      objectName: "prNumber"
-      visible: pc.big || pc.tall
-      x: Style.space(pc.tall ? 10 : 12)
-      y: pc.tall ? pc.tallTop + Style.space(22) : Style.space(11)
-      width: pc.tall ? pc.titleX - x - Style.space(4) : pc.width - Style.space(24) - Style.space(104)
-      font.pixelSize: pc.tall ? Style.font.caption : Style.space(19)
-      font.bold: true
-      color: pc.tall ? view.soft : Commons.Color.popups.text
-      text: pc.number
-    }
-    Tag { soft: view.soft;  // the author or the repository
-      visible: pc.big
-      width: pc.face !== "" ? Style.space(22) : natural
-      height: Style.space(16)
-      x: pc.width - Style.space(12) - width
-      y: Style.space(11) + (Style.space(19) * 1.3 - height) / 2
-      text: pc.face !== "" ? "" : pc.tag
-      KarloFace {
-        objectName: "prTagFace"
-        visible: pc.face !== ""
-        anchors.centerIn: parent
-        size: Style.space(14)
-        badge: false
-        job: ({ avatar: pc.face })
-      }
-    }
-    Plain {
-      id: titleText
-      objectName: "prTitle"
-      x: pc.titleX
-      y: pc.big ? Style.space(11) + Style.space(19) * 1.3 + Style.space(10) : (pc.height - height - (pc.tall ? 0 : underText.height)) / 2
-      width: pc.titleW
-      font.pixelSize: Style.font.body
-      font.bold: pc.big
-      wrapMode: pc.big || pc.tall ? Text.Wrap : Text.NoWrap
-      // Four lines, fewer where the card is not high enough for them above the sign.
-      maximumLineCount: pc.big ? Math.max(1, Math.min(4, Math.floor((pc.height - y - Style.space(36)) / Math.max(1, Math.ceil(boldBodyFont.height))))) : pc.tall ? 2 : 1
-      text: pc.modelData.text || ""
-    }
-    Plain {  // under the title of a small card: the number and the tag (or the word, where there is one)
-      id: underText
-      objectName: "prUnder"
-      visible: !pc.big && !pc.tall
-      x: pc.titleX
-      y: titleText.y + titleText.height
-      width: pc.titleW
-      font.pixelSize: Style.font.caption
-      color: view.soft
-      text: pc.face !== "" || pc.mark === "conf" && pc.word === "" && !pc.author ? pc.number : pc.number + " \u00B7 " + (pc.word !== "" ? "" : pc.tag)
-    }
-    TextMetrics { id: underHead; font: underText.font; text: pc.number + (pc.face !== "" ? " " : " \u00B7 ") }  // where the word or the picture begins
-    KarloFace {
-      id: smallFace
-      objectName: "prFace"
-      visible: !pc.big && pc.face !== ""
-      x: !pc.tall ? underText.x + underHead.advanceWidth : pc.faceCorner ? pc.width - width - Style.space(6) : numberText.x + numberText.implicitWidth + Style.space(3)
-      y: !pc.tall ? underText.y + (underText.height - height) / 2 : pc.faceCorner ? pc.height - height - Style.space(4) : numberText.y + (numberText.height - height) / 2
-      size: Style.space(14)
-      badge: false
-      job: ({ avatar: pc.face })
-    }
-    Plain {
-      id: smallWord
-      objectName: "prWordSmall"
-      visible: !pc.big && !pc.tall && pc.word !== ""
-      readonly property real beside: pc.face !== "" ? smallFace.width + Style.space(5) : 0  // the picture, when there is one, stands before the word
-      x: underText.x + underHead.advanceWidth + beside
-      y: underText.y
-      width: Math.max(0, pc.titleW - underHead.advanceWidth - beside)
-      font.pixelSize: Style.font.caption
-      font.bold: true
-      color: pc.signInk
-      text: pc.word
-    }
-  }
-  // One open PR as a row (1.81.0; the view "Redci"): the sign of what it is (open, draft, merged), the number, the title; at the right Karlo's picture (his name
-  // while there is none), then the signs of what is the matter: a conflict, the comments not settled and how many, the checks (failed, run, passed). What the
-  // small card said in words is in the bubble, with the repository.
-  component PrRow: PrBase {
-    id: pr
-    cut: titleMeasure.truncated
-    rowTip: true
-    objectName: "prRow"
-    round: Theme.radius(Style.space(6))
-    readonly property bool merged: mark === "merged"
-    readonly property real numberX: Style.space(30)
-    readonly property real titleX: numberX + view.numberRoom + Style.space(8)
-    readonly property real titleW: Math.max(0, width - Style.space(9) - tail.width - (tail.width > 0 ? Style.space(8) : 0) - titleX)
-    readonly property color stateInk: draft ? view.soft : view.signInk.prs
-    readonly property bool plainChecks: !ring && (kind === "prfail" || kind === "prwait" || kind === "prdone")
-    CutMeasure { id: titleMeasure; of: titleText }
-    Plain {  // what the PR is
-      objectName: "prSign"
-      x: Style.space(8); width: Style.space(18)
-      y: (pr.height - height) / 2
-      horizontalAlignment: Text.AlignHCenter
-      elide: Text.ElideNone
-      font.pixelSize: Style.space(14)
-      color: pr.merged ? view.signInk.prs : pr.stateInk
-      text: pr.merged ? "\u{F062D}" : pr.draft ? "\u{F4DD}" : "\u{F04C2}"
-    }
-    Plain {
-      objectName: "prNumber"
-      x: pr.numberX; y: (pr.height - height) / 2
-      font.pixelSize: Style.font.bodySmall
-      color: view.soft
-      text: pr.number
-    }
-    Plain {
-      id: titleText
-      objectName: "prTitle"
-      x: pr.titleX; y: (pr.height - height) / 2
-      width: pr.titleW
-      font.pixelSize: Style.font.body
-      wrapMode: Text.NoWrap
-      maximumLineCount: 1
-      text: pr.modelData.text || ""
-    }
-    Row {
-      id: tail
-      objectName: "prTail"
-      anchors { right: parent.right; rightMargin: Style.space(9); verticalCenter: parent.verticalCenter }
-      spacing: Style.space(8)
-      Tag { soft: view.soft;  // Karlo's name while his picture is not there (it is the author, not the repository)
-        visible: pr.author !== "" && pr.face === ""
-        height: Style.space(14)
-        anchors.verticalCenter: parent.verticalCenter
-        text: pr.author
-      }
-      KarloFace {
-        objectName: "prTagFace"
-        visible: pr.face !== ""
-        anchors.verticalCenter: parent.verticalCenter
-        size: Style.space(15)
-        badge: false
-        job: ({ avatar: pr.face })
-      }
-      Plain {  // a conflict: gray for Karlo's
-        objectName: "prConflict"
-        visible: pr.conflict
-        anchors.verticalCenter: parent.verticalCenter
-        elide: Text.ElideNone
-        font.pixelSize: Style.space(13)
-        color: pr.author ? view.soft : view.otok.ink(Theme.urgent)
-        text: "\u{F0026}"
-      }
-      Row {  // comments not settled, with their number (Damir's own)
-        objectName: "prComments"
-        visible: pr.comments > 0 && !pr.author
-        anchors.verticalCenter: parent.verticalCenter
-        spacing: Style.space(3)
-        Plain { objectName: "prCommentSign"; elide: Text.ElideNone; font.pixelSize: Style.space(13); color: view.otok.ink(Theme.warning); text: "\u{F0188}"; anchors.verticalCenter: parent.verticalCenter }
-        Plain { objectName: "prCommentCount"; font.pixelSize: Style.font.caption; font.bold: true; color: view.otok.ink(Theme.warning); text: String(pr.comments); anchors.verticalCenter: parent.verticalCenter }
-      }
-      PrRing { live: view.live;  // Damir's own PR whose checks run
-        objectName: "prRing"
-        visible: pr.ring
-        anchors.verticalCenter: parent.verticalCenter
-        width: Style.space(13)
-        line: Style.space(2)
-        tint: view.otok.ink(Theme.accent)
-        done: pr.done
-        total: pr.total
-      }
-      Plain {  // how far they are ("5 / 7"), beside the ring
-        objectName: "prProgress"
-        visible: pr.ring && pr.total > 1
-        anchors.verticalCenter: parent.verticalCenter
-        font.pixelSize: Style.font.caption
-        font.bold: true
-        color: view.otok.ink(Theme.accent)
-        text: pr.done + " / " + pr.total
-      }
-      Plain {  // the checks: failed (red while it was not looked at), run (Karlo's), passed
-        objectName: "prChecks"
-        visible: pr.plainChecks
-        anchors.verticalCenter: parent.verticalCenter
-        elide: Text.ElideNone
-        font.pixelSize: Style.space(13)
-        color: pr.kind === "prfail" ? (pr.red ? view.otok.ink(Theme.urgent) : view.soft) : pr.kind === "prdone" ? view.otok.ink(Theme.accent) : view.soft
-        text: pr.kind === "prfail" ? "\u{F015A}" : pr.kind === "prwait" ? "\u{F0150}" : "\u{F05E1}"
-      }
-      Plain {  // merged
-        objectName: "prMerged"
-        visible: pr.merged
-        anchors.verticalCenter: parent.verticalCenter
-        font.pixelSize: Style.font.caption
-        font.bold: true
-        color: view.signInk.prs
-        text: pr.word
-      }
-    }
-  }
   // The strip of choices (1.82.0): a click on the state or the importance of a task opens it at the sign, the current choice marked, its name in the bubble on the mouse; the same click
   // or the mouse going away closes it without a change. One strip at a time (`pickKey`). While the answer of Linear is awaited the sign pulses.
   property string pickKey: ""
@@ -1281,6 +881,7 @@ Item {
   // What a task of Linear's is, for its card and for its row (1.81.0): the readings of it, the words of its bubble, and what a click does. The title is somebody
   // else's text: it is only ever shown as plain text.
   component TaskBase: ListCard {
+    overview: view
     id: tb
     required property var modelData
     // What Linear said with what was just chosen on top of it (1.82.0); a service without the choices (a test) shows what it was told.
@@ -1960,6 +1561,7 @@ Item {
   // or more and "+N" are lines without a card (16 high). What it says is read live by its id: the line is built again only when its
   // key changes.
   component DayCard: ListCard {
+    overview: view
     id: dc
     required property var item  // what the line says of it: kind, id, the agent, the words of a pause
     property bool wide: false  // the view of small ones: the whole width, in one line
@@ -2471,6 +2073,7 @@ Item {
       Component {
         id: prRow
         PrCard {
+          overview: view
           width: parent ? parent.width : 0
           height: view.prCardH
         }
@@ -2478,6 +2081,7 @@ Item {
       Component {
         id: prLine
         PrRow {
+          overview: view
           width: parent ? parent.width : 0
           height: view.lineH
         }
@@ -2535,6 +2139,7 @@ Item {
             width: view.prListN > 0 ? Style.space(202) : prsArea.width
             height: prsArea.height
             PrCard {
+              overview: view
               big: true
               anchors.fill: parent
               modelData: slot.found || slot.kept
@@ -2655,6 +2260,7 @@ Item {
         Repeater {
           model: underPrs
           PrCard {
+            overview: view
             required property string rid
             required property int index
             tall: true
@@ -2919,6 +2525,7 @@ Item {
 
   // Both sides are as wide: 470 each (1.70.0), whatever a question says (1.107.0).
   readonly property real leftWidth: Style.space(470)
+  readonly property alias bodyBold: boldBodyFont
   FontMetrics { id: boldBodyFont; font.family: Style.font.family; font.pixelSize: Style.font.body; font.bold: true }  // the line of a bold title
 
   readonly property real factsWidth: leftWidth
