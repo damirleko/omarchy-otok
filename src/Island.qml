@@ -33,7 +33,7 @@ PanelWindow {
   property bool noting: false  // a notification of the system (NoteCard.qml)
   property var noteGroup: null  // kept while closing, as the rows are
   // What goes on now, of the card of the mouse on the small island (1.124.0): those that work and their pull requests are not
-  // rows but one drawing under them (Lines.qml). Kept while closing, as the rows are.
+  // rows but one drawing under them (Lines.qml, Orbits.qml or Climb.qml). Kept while closing, as the rows are.
   property var lineRows: []
   // Whether rows stand over that drawing. Said by fill() before the lines: `rows` is not yet what it will be then.
   property bool underRows: false
@@ -651,12 +651,27 @@ PanelWindow {
           Component.onDestruction: win.hint(rid, "")
         }
       }
+      // The drawing of those that work, in the look chosen in the settings; one that is not known is Linije.
       Loader {
+        id: drawing
+        readonly property bool live: win.up && win.wanted && win.out
         onYChanged: if (active) win.linesMoved()  // what is over the lines grew or shrank
+        onLoaded: win.linesMoved()  // another look puts everything elsewhere: no click at once
         active: win.running.items.length > 0 && win.up
         visible: active
         width: parent.width
-        sourceComponent: Lines { otok: win.otok; model: win.running; live: win.up && win.wanted && win.out; onOpen: function(key) { win.openRunning(key) }; onHold: function(key) { win.holdRunning(key) }; onShifted: win.linesMoved() }
+        readonly property bool atTop: y <= rowsColumn.topPadding + 0.5
+        readonly property bool atBottom: y + height >= rowsColumn.implicitHeight - rowsColumn.bottomPadding - 0.5
+        sourceComponent: win.otok.cardLook === "orbits" ? orbitsLook : win.otok.cardLook === "climb" ? climbLook : linesLook
+        Component { id: linesLook; Lines { otok: win.otok; model: win.running; live: drawing.live } }
+        Component { id: orbitsLook; Orbits { otok: win.otok; model: win.running; live: drawing.live } }
+        Component { id: climbLook; Climb { otok: win.otok; model: win.running; live: drawing.live; atTop: drawing.atTop; atBottom: drawing.atBottom; bleed: rowsColumn.topPadding } }
+      }
+      Connections {
+        target: drawing.item
+        function onOpen(key) { win.openRunning(key) }
+        function onHold(key) { win.holdRunning(key) }
+        function onShifted() { win.linesMoved() }
       }
       Plain {
         visible: win.more > 0
